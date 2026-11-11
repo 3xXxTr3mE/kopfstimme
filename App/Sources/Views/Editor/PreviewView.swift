@@ -1,0 +1,109 @@
+import SwiftUI
+import WebKit
+import KopfstimmeKit
+
+/// Blog-ähnliche Vorschau: Markdown → Gutenberg-HTML (wie in WordPress) mit lokalen Fotos als data:-URLs.
+struct PreviewView: View {
+    let html: String
+    @State private var page = WebPage()
+
+    var body: some View {
+        WebView(page)
+            .task(id: html) {
+                do {
+                    for try await _ in page.load(html: html, baseURL: URL(string: "about:blank")!) {}
+                } catch {
+                    // Vorschau ist nicht kritisch – Fehler beim Laden ignorieren.
+                }
+            }
+            .accessibilityLabel("Vorschau des Blogposts")
+    }
+}
+
+/// Baut das Vorschau-HTML.
+enum PreviewHTML {
+    struct LocalImage {
+        let mediaType: String
+        let data: Data
+        let caption: String
+    }
+
+    @MainActor
+    static func make(for draft: Draft) -> String {
+        var images: [String: LocalImage] = [:]
+        for attachment in draft.sortedAttachments where attachment.kind == .image {
+            if let data = attachment.data {
+                images[attachment.id] = LocalImage(mediaType: attachment.mediaType, data: data, caption: attachment.caption)
+            }
+        }
+        return document(title: draft.displayTitle, markdown: MarkdownTools.strippingLeadingTitle(draft.markdown), images: images)
+    }
+
+    static func document(title: String, markdown: String, images: [String: LocalImage]) -> String {
+        // Bild-Referenzen durch Platzhalter ersetzen, nach der Block-Umwandlung durch <img> mit data:-URL.
+        var text = markdown
+        var replacements: [String: String] = [:]
+        let pattern = #"!\[([^\]]*)\]\(kopfstimme-image://([^)\s]+)\)"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            for (number, match) in matches.enumerated().reversed() {
+                guard let whole = Range(match.range, in: text),
+                      let altRange = Range(match.range(at: 1), in: text),
+                      let idRange = Range(match.range(at: 2), in: text) else { continue }
+                let token = "KSIMGTOKEN\(number)ENDTOKEN"
+                let alt = String(text[altRange])
+                let id = String(text[idRange])
+                if let image = images[id] {
+                    let src = "data:\(image.mediaType);base64,\(image.data.base64EncodedString())"
+                    var figure = "<figure><img src=\"\(src)\" alt=\"\(escape(alt))\">"
+                    if let caption = image.caption.nonEmpty { figure += "<figcaption>\(escape(caption))</figcaption>" }
+                    figure += "</figure>"
+                    replacements[token] = figure
+                } else {
+                    replacements[token] = ""
+                }
+                text.replaceSubrange(whole, with: token)
+            }
+        }
+
+        var body = Gutenberg.blocks(fromMarkdown: text)
+        for (token, html) in replacements {
+            body = body.replacingOccurrences(of: token, with: html)
+        }
+
+        return """
+        <!DOCTYPE html>
+        <html lang="de"><head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>\(css)</style>
+        </head><body><article>
+        <h1>\(escape(title))</h1>
+        \(body)
+        </article></body></html>
+        """
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static let css = """
+    :root { color-scheme: light dark; --accent: #7c3aed; }
+    body { font-family: -apple-system, system-ui, sans-serif; font-size: 17px; line-height: 1.65;
+           margin: 0; padding: 28px 20px 96px; }
+    article { max-width: 680px; margin: 0 auto; }
+    h1 { font-size: 2em; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 0.8em; }
+    h2 { font-size: 1.4em; margin-top: 1.8em; } h3 { font-size: 1.15em; margin-top: 1.5em; }
+    img { max-width: 100%; height: auto; border-radius: 14px; display: block; }
+    figure { margin: 1.6em 0; }
+    figcaption { font-size: 0.85em; opacity: 0.7; text-align: center; margin-top: 0.5em; }
+    a { color: var(--accent); }
+    blockquote { border-left: 3px solid var(--accent); margin: 1.4em 0; padding: 0.1em 0 0.1em 1em; opacity: 0.85; }
+    pre { overflow-x: auto; background: rgba(127,127,127,0.12); padding: 12px; border-radius: 10px; font-size: 0.9em; }
+    hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 2em 0; }
+    """
+}
