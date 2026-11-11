@@ -60,6 +60,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tee build.log | grep -E "error:|warning: .*Sendable|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Zusammenfassung
+        if: always()
+        run: |
+          echo "Swift-Dateien kompiliert: $(grep -c 'SwiftCompile\|CompileSwift ' build.log || true)"
+          echo "Warnungen: $(grep -c 'warning:' build.log || true)"
+          grep 'warning:' build.log | sed 's|.*/kopfstimme/||' | sort -u | head -60 || true
       - name: Fehlerprotokoll
         if: failure()
         run: grep -n -B2 -A6 "error:" build.log | head -300
