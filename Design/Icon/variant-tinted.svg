@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Komposition „Tinted": Graustufen auf Schwarz. Das System färbt ein – nur Formen und Helligkeit zählen. -->
+  <defs>
+    <linearGradient id="glass" x1="0" y1="188" x2="0" y2="846" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.22"/>
+    </linearGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset in="SourceAlpha" dx="7" dy="10" result="down"/>
+      <feComposite in="SourceAlpha" in2="down" operator="out" result="edgeTL"/>
+      <feGaussianBlur in="edgeTL" stdDeviation="2.5" result="edgeTLb"/>
+      <feColorMatrix in="edgeTLb" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.5 0"/>
+    </filter>
+    <clipPath id="head-clip"><use href="layers/head.svg#head"/></clipPath>
+    <mask id="wave-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><use href="layers/wave.svg#wave"/></mask>
+  </defs>
+
+  <rect width="1024" height="1024" fill="#000000"/>
+  <g>
+    <g clip-path="url(#head-clip)"><rect width="1024" height="1024" fill="url(#glass)"/></g>
+    <use href="layers/head.svg#head" filter="url(#rim)"/>
+  </g>
+  <rect width="1024" height="1024" fill="#FFFFFF" mask="url(#wave-mask)"/>
+</svg>

@@ -21,7 +21,9 @@ jobs:
         run: xcodebuild -version && swift --version
       - name: Tests
         working-directory: Packages/KopfstimmeKit
-        run: swift test 2>&1 | tail -200
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tail -300
 
   app:
     name: App · ${{ matrix.platform }}

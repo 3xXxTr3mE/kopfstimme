@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Komposition „Light" (Fallback-Icon). Bezieht die Formen aus layers/*.svg. -->
+  <defs>
+    <linearGradient id="glass" x1="0" y1="188" x2="0" y2="846" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.50"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.33"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="wave-fill" x1="0" y1="300" x2="0" y2="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F1ECFF"/>
+    </linearGradient>
+    <!-- weicher Schatten unter dem Glaskopf -->
+    <filter id="head-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="22"/>
+      <feOffset dy="18"/>
+      <feColorMatrix values="0 0 0 0 0.16  0 0 0 0 0.08  0 0 0 0 0.45  0 0 0 0.30 0"/>
+    </filter>
+    <!-- Glaskante: hell oben/links, dezenter unten/rechts -->
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset in="SourceAlpha" dx="7" dy="10" result="down"/>
+      <feComposite in="SourceAlpha" in2="down" operator="out" result="edgeTL"/>
+      <feGaussianBlur in="edgeTL" stdDeviation="2.5" result="edgeTLb"/>
+      <feColorMatrix in="edgeTLb" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.85 0" result="hiTL"/>
+      <feOffset in="SourceAlpha" dx="-5" dy="-7" result="up"/>
+      <feComposite in="SourceAlpha" in2="up" operator="out" result="edgeBR"/>
+      <feGaussianBlur in="edgeBR" stdDeviation="2.5" result="edgeBRb"/>
+      <feColorMatrix in="edgeBRb" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.35 0" result="hiBR"/>
+      <feMerge><feMergeNode in="hiTL"/><feMergeNode in="hiBR"/></feMerge>
+    </filter>
+    <!-- inneres Leuchten oben im Glas -->
+    <radialGradient id="sheen" cx="430" cy="250" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="head-clip"><use href="layers/head.svg#head"/></clipPath>
+    <mask id="wave-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><use href="layers/wave.svg#wave"/></mask>
+    <filter id="wave-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
+      <feOffset dy="10"/>
+      <feColorMatrix values="0 0 0 0 0.20  0 0 0 0 0.10  0 0 0 0 0.55  0 0 0 0.35 0"/>
+    </filter>
+  </defs>
+
+  <image href="layers/background.svg" width="1024" height="1024"/>
+
+  <use href="layers/head.svg#head" filter="url(#head-shadow)" opacity="0.9"/>
+  <g clip-path="url(#head-clip)">
+    <rect width="1024" height="1024" fill="url(#glass)"/>
+    <rect width="1024" height="1024" fill="url(#sheen)"/>
+  </g>
+  <use href="layers/head.svg#head" filter="url(#rim)"/>
+
+  <use href="layers/wave.svg#wave" filter="url(#wave-shadow)"/>
+  <rect width="1024" height="1024" fill="url(#wave-fill)" mask="url(#wave-mask)"/>
+</svg>

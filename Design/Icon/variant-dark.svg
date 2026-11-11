@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Komposition „Dark": tiefes Pflaume/Schwarz, Glaskopf, Welle Violett → Koralle mit Glow. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2A1640"/>
+      <stop offset="1" stop-color="#0C0812"/>
+    </linearGradient>
+    <radialGradient id="bg-glow" cx="470" cy="440" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7B5CFA" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#7B5CFA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="188" x2="0" y2="846" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.07"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="430" cy="250" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave-fill" x1="300" y1="300" x2="624" y2="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B49BFF"/>
+      <stop offset="0.5" stop-color="#C77DFF"/>
+      <stop offset="1" stop-color="#FF7A66"/>
+    </linearGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset in="SourceAlpha" dx="7" dy="10" result="down"/>
+      <feComposite in="SourceAlpha" in2="down" operator="out" result="edgeTL"/>
+      <feGaussianBlur in="edgeTL" stdDeviation="2.5" result="edgeTLb"/>
+      <feColorMatrix in="edgeTLb" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0" result="hiTL"/>
+      <feOffset in="SourceAlpha" dx="-5" dy="-7" result="up"/>
+      <feComposite in="SourceAlpha" in2="up" operator="out" result="edgeBR"/>
+      <feGaussianBlur in="edgeBR" stdDeviation="2.5" result="edgeBRb"/>
+      <feColorMatrix in="edgeBRb" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.22 0" result="hiBR"/>
+      <feMerge><feMergeNode in="hiTL"/><feMergeNode in="hiBR"/></feMerge>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+    <clipPath id="head-clip"><use href="layers/head.svg#head"/></clipPath>
+    <mask id="wave-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><use href="layers/wave.svg#wave"/></mask>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#bg-glow)"/>
+
+  <g clip-path="url(#head-clip)">
+    <rect width="1024" height="1024" fill="url(#glass)"/>
+    <rect width="1024" height="1024" fill="url(#sheen)"/>
+  </g>
+  <use href="layers/head.svg#head" filter="url(#rim)"/>
+
+  <g filter="url(#glow)" opacity="0.75">
+    <rect width="1024" height="1024" fill="url(#wave-fill)" mask="url(#wave-mask)"/>
+  </g>
+  <rect width="1024" height="1024" fill="url(#wave-fill)" mask="url(#wave-mask)"/>
+</svg>

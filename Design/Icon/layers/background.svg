@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Kopfstimme – Hintergrund: Blau → Violett, randabfallend (System maskiert die Ecken) -->
+  <defs>
+    <linearGradient id="bg-gradient" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3D7BFA"/>
+      <stop offset="0.55" stop-color="#6A5CF6"/>
+      <stop offset="1" stop-color="#8E46F0"/>
+    </linearGradient>
+    <radialGradient id="bg-light" cx="300" cy="180" r="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect id="bg" width="1024" height="1024" fill="url(#bg-gradient)"/>
+  <rect width="1024" height="1024" fill="url(#bg-light)"/>
+</svg>
