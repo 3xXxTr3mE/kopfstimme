@@ -1,1 +1,53 @@
-# kopfstimme
+# Kopfstimme
+
+**Bloggen mit deiner eigenen Stimme.** Eine native App für iPhone, iPad und Mac im Liquid-Glass-Design:
+Du gibst ein paar Stichpunkte, Links und Fotos – Kopfstimme schreibt daraus einen emotionalen, gut gegliederten
+Blogpost im Stil deiner bisherigen Beiträge auf kopfnotiz.de und legt ihn als Entwurf in WordPress an.
+Du liest Korrektur und veröffentlichst oder planst.
+
+> Privates Projekt, nicht für den App Store.
+
+## Loslegen
+
+```bash
+brew install xcodegen      # einmalig
+make open                  # erzeugt Kopfstimme.xcodeproj und öffnet es
+```
+
+In Xcode beim Target **Kopfstimme → Signing & Capabilities** dein Team wählen, dann auf iPhone, iPad oder Mac starten.
+
+Beim ersten Start:
+1. **Claude-API-Key** eintragen (https://platform.claude.com → API Keys). Er liegt danach nur im Schlüsselbund.
+2. **WordPress verbinden:** Blog-Adresse eingeben, im Browser anmelden und „Kopfstimme“ erlauben.
+   WordPress erzeugt ein Anwendungspasswort, das du jederzeit unter *Benutzer → Profil* widerrufen kannst.
+   Tipp: einen eigenen Benutzer mit Rolle *Autor* oder *Redakteur* nutzen.
+3. **Stil lernen:** Kopfstimme lädt deine letzten Posts und schreibt ein Stil-Dossier, das du lesen und anpassen kannst.
+
+## Ablauf
+
+1. Briefing – Thema, Stichpunkte, Stimmung, „Was hat das mit dir gemacht?“
+2. Material – Links, Fotos, PDFs
+3. Gliederung – Vorschlag prüfen und anpassen
+4. Schreiben – Text entsteht live in deinem Stil, danach Stil- und Faktencheck
+5. Feinschliff – Absätze umschreiben, Titel, Tags, SEO
+6. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
+
+## Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `App/` | SwiftUI-App (Liquid Glass, SwiftData + iCloud, Schlüsselbund) |
+| `Packages/KopfstimmeKit/` | Kern-Bibliothek: Claude- & WordPress-Client, Markdown→Gutenberg, Stil-Engine |
+| `Design/Icon/` | App-Icon-Ebenen (SVG) und Renderings |
+| `docs/` | API-Vertrag, Konzept-Notizen |
+| `.claude/agents/` | Spezialisierte Claude-Agents für die Weiterentwicklung |
+
+## Kosten
+
+Grob 0,20–0,40 USD Claude-Gebühren pro Post (Sonnet schreibt, Opus prüft, Haiku macht Metadaten,
+Stil-Dossier per Prompt-Caching). Ein Ausgabenlimit in der Claude Console ist empfehlenswert.
+
+## SEO-Felder (optional)
+
+Yoast- bzw. Rank-Math-Felder sind per REST standardmäßig nicht beschreibbar. Das Mini-Plugin
+`docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann kann Kopfstimme sie setzen.

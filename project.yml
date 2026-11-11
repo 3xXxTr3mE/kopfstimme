@@ -1,0 +1,91 @@
+# XcodeGen-Spezifikation – erzeugt Kopfstimme.xcodeproj
+#   brew install xcodegen && xcodegen generate
+# (oder einfach: make project)
+name: Kopfstimme
+options:
+  bundleIdPrefix: de.kopfnotiz
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Eigenes Team eintragen (Xcode → Signing & Capabilities) oder hier setzen:
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+packages:
+  KopfstimmeKit:
+    path: Packages/KopfstimmeKit
+targets:
+  Kopfstimme:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+    dependencies:
+      - package: KopfstimmeKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Kopfstimme
+        CFBundleDevelopmentRegion: de
+        LSApplicationCategoryType: public.app-category.productivity
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~iphone:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: de.kopfnotiz.kopfstimme.auth
+            CFBundleURLSchemes: [kopfstimme]
+        NSPhotoLibraryUsageDescription: Kopfstimme nutzt deine Fotos als Material für Blogposts.
+        NSMicrophoneUsageDescription: Kopfstimme nimmt dein gesprochenes Briefing auf.
+        NSSpeechRecognitionUsageDescription: Kopfstimme verwandelt dein gesprochenes Briefing in Text.
+    entitlements:
+      path: App/Kopfstimme.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.personal-information.photos-library: true
+        com.apple.security.device.audio-input: true
+        com.apple.developer.icloud-container-identifiers: [iCloud.de.kopfnotiz.kopfstimme]
+        com.apple.developer.icloud-services: [CloudKit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.kopfnotiz.kopfstimme
+        PRODUCT_NAME: Kopfstimme
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+schemes:
+  Kopfstimme:
+    build:
+      targets:
+        Kopfstimme: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    archive:
+      config: Release

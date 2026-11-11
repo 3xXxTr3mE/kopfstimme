@@ -1,0 +1,23 @@
+# Xcode
+*.xcodeproj/
+!*.xcodeproj/project.pbxproj
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+.build/
+.swiftpm/
+Packages/KopfstimmeKit/.build/
+# Wir committen das generierte Projekt nicht – XcodeGen erzeugt es:
+Kopfstimme.xcodeproj/
+
+# macOS
+.DS_Store
+
+# Geheimnisse
+*.secrets
+.env
+Secrets.xcconfig
+
+# Design-Zwischenstände
+Design/Icon/tmp/
