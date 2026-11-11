@@ -70,9 +70,9 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
     /// Auf dem Mac gibt's Einstellungen im App-Menü (⌘,).
     static var visible: [SidebarSection] {
         #if os(macOS)
-        [.drafts, .scheduled, .published, .style]
+        return [.drafts, .scheduled, .published, .style]
         #else
-        allCases
+        return allCases
         #endif
     }
 }
@@ -124,7 +124,7 @@ struct SplitRootView: View {
                 .id(draft.id)
             } else {
                 ContentUnavailableView {
-                    Label("Kein Entwurf ausgewählt", systemImage: "text.page")
+                    Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
                 } description: {
                     Text("Wähl einen Entwurf aus oder fang mit ⌘N einen neuen an.")
                 }

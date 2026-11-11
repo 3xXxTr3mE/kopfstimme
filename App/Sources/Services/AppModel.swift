@@ -18,8 +18,8 @@ final class AppModel {
         }
     }
 
-    @ObservationIgnored private let keychain = KeychainStore()
-    @ObservationIgnored private let corpusStore = CorpusStore()
+    private let keychain = KeychainStore()
+    private let corpusStore = CorpusStore()
     @ObservationIgnored private var pipelines: [UUID: DraftPipeline] = [:]
 
     private(set) var claude: ClaudeClient?
