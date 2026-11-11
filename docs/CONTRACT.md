@@ -120,6 +120,11 @@ public actor ClaudeClient {
     public func sendJSON<T: Decodable & Sendable>(_ request: MessagesRequest, as type: T.Type) async throws -> T
     /// Billiger Ping (haiku, 1 Token) zum Prüfen des API-Keys.
     public func validateKey() async throws
+    /// Laufendes Kosten-Hauptbuch: jede send/sendJSON-Antwort und das finale .usage-Event von stream
+    /// werden mit dem Modell der jeweiligen Anfrage verbucht (auch validateKey und StyleEngine-Aufrufe).
+    public private(set) var totalUsage: Usage            // startet bei Usage()
+    public private(set) var totalCostUSD: Double         // startet bei 0, Summe von estimatedCostUSD(model:)
+    public func resetLedger()
 }
 ```
 Header: `x-api-key`, `anthropic-version: 2023-06-01`, `content-type: application/json`.

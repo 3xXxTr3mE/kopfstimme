@@ -5,6 +5,10 @@ public actor ClaudeClient {
     let session: URLSession
     let baseURL: URL
 
+    /// Laufendes Kosten-Hauptbuch über alle Aufrufe dieses Clients (send, sendJSON, stream).
+    public private(set) var totalUsage: Usage = Usage()
+    public private(set) var totalCostUSD: Double = 0
+
     public init(apiKey: String, session: URLSession = .shared,
                 baseURL: URL = URL(string: "https://api.anthropic.com")!) {
         self.apiKey = apiKey
@@ -18,12 +22,26 @@ public actor ClaudeClient {
         guard (200..<300).contains(http.statusCode) else {
             throw Self.apiError(data: data, status: http.statusCode)
         }
-        return try Self.decodeResponse(data)
+        let response = try Self.decodeResponse(data)
+        record(response.usage, model: request.model)
+        return response
+    }
+
+    /// Setzt `totalUsage` und `totalCostUSD` auf null zurück.
+    public func resetLedger() {
+        totalUsage = Usage()
+        totalCostUSD = 0
+    }
+
+    private func record(_ usage: Usage, model: ClaudeModel) {
+        totalUsage = totalUsage + usage
+        totalCostUSD += usage.estimatedCostUSD(model: model)
     }
 
     /// Server-Sent Events von /v1/messages mit "stream": true
     public nonisolated func stream(_ request: MessagesRequest) -> AsyncThrowingStream<StreamEvent, Error> {
         let session = self.session
+        let model = request.model
         let built: Result<URLRequest, any Error> = Result { try self.makeURLRequest(for: request, stream: true) }
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -42,10 +60,12 @@ public actor ClaudeClient {
                     for try await line in bytes.lines {
                         try Task.checkCancellation()
                         for event in try parser.consume(line: line) {
+                            if case .usage(let usage) = event { await self.record(usage, model: model) }
                             continuation.yield(event)
                         }
                     }
                     for event in parser.finish() {
+                        if case .usage(let usage) = event { await self.record(usage, model: model) }
                         continuation.yield(event)
                     }
                     continuation.finish()

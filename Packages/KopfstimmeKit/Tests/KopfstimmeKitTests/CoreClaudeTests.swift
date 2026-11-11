@@ -324,6 +324,56 @@ struct CoreClaudeTests {
         #expect(json["stream"] as? Bool == true)
     }
 
+    // MARK: Kosten-Hauptbuch
+
+    @Test func ledgerAccumulatesSendAndStreamAndResets() async throws {
+        let sendHost = CoreTestSupport.uniqueHost("claude-ledger-send")
+        CoreMockURLProtocol.register(host: sendHost) { _, _ in
+            let reply = """
+            {"content":[{"type":"text","text":"{\\"title\\":\\"T\\",\\"count\\":1}"}],
+             "stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":50}}
+            """
+            return CoreMockURLProtocol.Reply(body: Data(reply.utf8))
+        }
+        let session = CoreTestSupport.session()
+        let client = ClaudeClient(apiKey: "sk", session: session, baseURL: URL(string: "https://\(sendHost)")!)
+        #expect(await client.totalUsage == Usage())
+        #expect(await client.totalCostUSD == 0)
+
+        let perCall = Usage(inputTokens: 1000, outputTokens: 200, cacheReadInputTokens: 50)
+        _ = try await client.send(MessagesRequest(model: .haiku, messages: [.user("a")]))
+        _ = try await client.sendJSON(MessagesRequest(model: .opus, messages: [.user("b")]), as: Sample.self)
+        let afterSend = perCall + perCall
+        let sendCost = perCall.estimatedCostUSD(model: .haiku) + perCall.estimatedCostUSD(model: .opus)
+        #expect(await client.totalUsage == afterSend)
+        let sendTotal = await client.totalCostUSD
+        #expect(abs(sendTotal - sendCost) < 1e-12)
+
+        await client.resetLedger()
+        #expect(await client.totalUsage == Usage())
+        #expect(await client.totalCostUSD == 0)
+
+        let streamHost = CoreTestSupport.uniqueHost("claude-ledger-stream")
+        let canned = Self.cannedStream
+        CoreMockURLProtocol.register(host: streamHost) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let streamClient = ClaudeClient(apiKey: "sk", session: session, baseURL: URL(string: "https://\(streamHost)")!)
+        for try await _ in streamClient.stream(MessagesRequest(model: .sonnet, messages: [.user("Schreib")])) {}
+        let streamUsage = Usage(inputTokens: 25, outputTokens: 15, cacheReadInputTokens: 100, cacheCreationInputTokens: 0)
+        #expect(await streamClient.totalUsage == streamUsage)
+        let streamTotal = await streamClient.totalCostUSD
+        #expect(abs(streamTotal - streamUsage.estimatedCostUSD(model: .sonnet)) < 1e-12)
+
+        // Zweiter Stream summiert weiter.
+        for try await _ in streamClient.stream(MessagesRequest(model: .sonnet, messages: [.user("Nochmal")])) {}
+        #expect(await streamClient.totalUsage == streamUsage + streamUsage)
+
+        await streamClient.resetLedger()
+        #expect(await streamClient.totalUsage == Usage())
+        #expect(await streamClient.totalCostUSD == 0)
+    }
+
     @Test func streamSurfacesHTTPError() async throws {
         let host = CoreTestSupport.uniqueHost("claude")
         CoreMockURLProtocol.register(host: host) { _, _ in
