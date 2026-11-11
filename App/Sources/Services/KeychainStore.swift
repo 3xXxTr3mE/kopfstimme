@@ -11,7 +11,10 @@ struct KeychainStore: Sendable {
     struct KeychainError: LocalizedError {
         let status: OSStatus
         var errorDescription: String? {
-            "Der Schlüsselbund wollte gerade nicht (Fehler \(status))."
+            if status == errSecMissingEntitlement {
+                return "Die App darf nicht auf den Schlüsselbund zugreifen (Fehler -34018). Bitte in Xcode ein Signing-Team wählen und die App neu bauen."
+            }
+            return "Der Schlüsselbund wollte gerade nicht (Fehler \(status))."
         }
     }
 
@@ -46,16 +49,23 @@ struct KeychainStore: Sendable {
 
     /// Speichert den Wert – bevorzugt über den iCloud-Schlüsselbund, sonst nur lokal.
     func set(_ data: Data, for key: Key) throws {
-        delete(key)
-        var query = baseQuery(key)
-        query[kSecValueData as String] = data
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        query[kSecAttrSynchronizable as String] = true
-        var status = SecItemAdd(query as CFDictionary, nil)
-        if status != errSecSuccess {
-            // z. B. fehlendes Entitlement oder kein iCloud-Schlüsselbund → lokal speichern
-            query[kSecAttrSynchronizable as String] = false
+        // Vorhandenen Eintrag aktualisieren (egal ob synchronisiert oder lokal) – nicht erst löschen,
+        // sonst wäre der alte Wert weg, wenn das Hinzufügen danach scheitert.
+        var match = baseQuery(key)
+        match[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
+        let changes: [String: Any] = [kSecValueData as String: data]
+        var status = SecItemUpdate(match as CFDictionary, changes as CFDictionary)
+        if status == errSecItemNotFound {
+            var query = baseQuery(key)
+            query[kSecValueData as String] = data
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            query[kSecAttrSynchronizable as String] = true
             status = SecItemAdd(query as CFDictionary, nil)
+            if status != errSecSuccess {
+                // z. B. kein iCloud-Schlüsselbund → lokal speichern
+                query[kSecAttrSynchronizable as String] = false
+                status = SecItemAdd(query as CFDictionary, nil)
+            }
         }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }

@@ -85,15 +85,16 @@ private struct OutlineForm: View {
                 TextField("Womit holst du die Leser ab?", text: $outline.hook, axis: .vertical)
             }
 
-            ForEach($outline.sections) { $section in
+            // Über IDs statt Index-Bindings: Löschen/Verschieben mit Fokus im Feld darf nicht abstürzen.
+            ForEach(outline.sections.map(\.id), id: \.self) { id in
                 Section {
-                    TextField("Überschrift", text: $section.heading, axis: .vertical)
+                    TextField("Überschrift", text: headingBinding(id), axis: .vertical)
                         .font(.headline)
-                    TextEditor(text: pointsBinding($section))
+                    TextEditor(text: pointsBinding(id))
                         .frame(minHeight: 70)
-                        .accessibilityLabel("Punkte für \(section.heading)")
+                        .accessibilityLabel("Punkte für \(section(id)?.heading ?? "Abschnitt")")
                 } header: {
-                    sectionHeader(for: section)
+                    sectionHeader(for: id)
                 }
             }
 
@@ -117,26 +118,43 @@ private struct OutlineForm: View {
         }
     }
 
-    /// Punkte als Zeilen in einem Textfeld – robuster als Einzelzeilen mit Index-Bindings.
-    private func pointsBinding(_ section: Binding<Outline.Section>) -> Binding<String> {
+    private func section(_ id: UUID) -> Outline.Section? {
+        outline.sections.first { $0.id == id }
+    }
+
+    /// Schreibt nur, wenn es den Abschnitt (noch) gibt.
+    private func updateSection(_ id: UUID, _ change: (inout Outline.Section) -> Void) {
+        guard let index = outline.sections.firstIndex(where: { $0.id == id }) else { return }
+        change(&outline.sections[index])
+    }
+
+    private func headingBinding(_ id: UUID) -> Binding<String> {
         Binding(
-            get: { section.wrappedValue.points.joined(separator: "\n") },
-            set: { section.wrappedValue.points = $0.components(separatedBy: "\n") }
+            get: { section(id)?.heading ?? "" },
+            set: { value in updateSection(id) { $0.heading = value } }
         )
     }
 
-    private func sectionHeader(for section: Outline.Section) -> some View {
+    /// Punkte als Zeilen in einem Textfeld – robuster als Einzelzeilen mit Index-Bindings.
+    private func pointsBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { section(id)?.points.joined(separator: "\n") ?? "" },
+            set: { value in updateSection(id) { $0.points = value.components(separatedBy: "\n") } }
+        )
+    }
+
+    private func sectionHeader(for id: UUID) -> some View {
         HStack {
             Text("Abschnitt")
             Spacer()
             Menu {
-                Button("Nach oben", systemImage: "arrow.up") { move(section.id, by: -1) }
-                    .disabled(outline.sections.first?.id == section.id)
-                Button("Nach unten", systemImage: "arrow.down") { move(section.id, by: 1) }
-                    .disabled(outline.sections.last?.id == section.id)
+                Button("Nach oben", systemImage: "arrow.up") { move(id, by: -1) }
+                    .disabled(outline.sections.first?.id == id)
+                Button("Nach unten", systemImage: "arrow.down") { move(id, by: 1) }
+                    .disabled(outline.sections.last?.id == id)
                 Divider()
                 Button("Löschen", systemImage: "trash", role: .destructive) {
-                    withAnimation { outline.sections.removeAll { $0.id == section.id } }
+                    withAnimation { outline.sections.removeAll { $0.id == id } }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")

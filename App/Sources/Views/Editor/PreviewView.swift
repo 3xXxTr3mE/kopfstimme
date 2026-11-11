@@ -43,7 +43,8 @@ enum PreviewHTML {
         // Bild-Referenzen durch Platzhalter ersetzen, nach der Block-Umwandlung durch <img> mit data:-URL.
         var text = markdown
         var replacements: [String: String] = [:]
-        let pattern = #"!\[([^\]]*)\]\(kopfstimme-image://([^)\s]+)\)"#
+        // ![Alt](kopfstimme-image://<id> "Bildunterschrift") – die Unterschrift ist optional.
+        let pattern = #"!\[([^\]]*)\]\(kopfstimme-image://([^)\s]+)(?:\s+"([^"]*)")?\)"#
         if let regex = try? NSRegularExpression(pattern: pattern) {
             let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             for (number, match) in matches.enumerated().reversed() {
@@ -53,10 +54,13 @@ enum PreviewHTML {
                 let token = "KSIMGTOKEN\(number)ENDTOKEN"
                 let alt = String(text[altRange])
                 let id = String(text[idRange])
+                let inlineCaption = Range(match.range(at: 3), in: text).map { String(text[$0]) }
                 if let image = images[id] {
                     let src = "data:\(image.mediaType);base64,\(image.data.base64EncodedString())"
                     var figure = "<figure><img src=\"\(src)\" alt=\"\(escape(alt))\">"
-                    if let caption = image.caption.nonEmpty { figure += "<figcaption>\(escape(caption))</figcaption>" }
+                    if let caption = inlineCaption?.nonEmpty ?? image.caption.nonEmpty {
+                        figure += "<figcaption>\(escape(caption))</figcaption>"
+                    }
                     figure += "</figure>"
                     replacements[token] = figure
                 } else {

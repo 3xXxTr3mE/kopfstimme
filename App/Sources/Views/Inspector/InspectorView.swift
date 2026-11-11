@@ -73,6 +73,12 @@ struct InspectorView: View {
                     Text(pipeline.progressText).font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            // Auf dem iPhone liegt der Inspector als Sheet über der Ansicht – Fehler deshalb auch hier zeigen.
+            if let message = pipeline.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
 
             if draft.phase.isLiveOrScheduled {
                 Button("Änderungen übernehmen…", systemImage: "arrow.triangle.2.circlepath") {
@@ -87,7 +93,7 @@ struct InspectorView: View {
                           systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
             }
@@ -136,13 +142,19 @@ struct InspectorView: View {
         Section {
             TextField("Slug", text: $draft.slug)
                 .autocorrectionDisabled()
+                .disabled(draft.wpPostID != nil)
             counted("SEO-Titel", text: $draft.seoTitle, limit: 60)
             counted("Meta-Beschreibung", text: $draft.metaDescription, limit: 155)
         } header: {
             Text("SEO")
         } footer: {
-            Text(sendSEO ? "Wird an Yoast bzw. Rank Math übergeben."
-                         : "Wird nur gesendet, wenn du es in den Einstellungen einschaltest (Mini-Plugin nötig).")
+            VStack(alignment: .leading, spacing: 4) {
+                if draft.wpPostID != nil {
+                    Text("Der Slug ist fest, sobald der Post in WordPress liegt – Links sollen nicht kaputtgehen.")
+                }
+                Text(sendSEO ? "SEO-Titel und Beschreibung gehen an Yoast bzw. Rank Math."
+                             : "SEO-Titel und Beschreibung werden nur gesendet, wenn du es in den Einstellungen einschaltest (Mini-Plugin nötig).")
+            }
         }
     }
 

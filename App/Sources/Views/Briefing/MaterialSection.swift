@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct MaterialSection: View {
     @Bindable var draft: Draft
     @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showFileImporter = false
     @State private var isImporting = false
@@ -29,6 +30,11 @@ struct MaterialSection: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .contextMenu {
+                    Button("Entfernen", systemImage: "trash", role: .destructive) {
+                        remove([attachment])
+                    }
+                }
             }
             .onDelete(perform: delete)
 
@@ -83,12 +89,34 @@ struct MaterialSection: View {
 
     // MARK: Import
 
+    static let maxPDFBytes = 20_000_000
+    /// Grenze für das gesamte Material eines Entwurfs – alles geht pro Anfrage an Claude.
+    static let maxTotalBytes = 24_000_000
+
+    private var isDraftAlive: Bool {
+        draft.modelContext != nil && !draft.isDeleted
+    }
+
+    private var totalBytes: Int {
+        (draft.attachments ?? []).reduce(0) { $0 + ($1.data?.count ?? 0) }
+    }
+
+    /// Prüft, ob noch Platz ist; sonst freundliche Meldung.
+    private func fits(_ byteCount: Int, name: String) -> Bool {
+        guard totalBytes + byteCount <= Self.maxTotalBytes else {
+            importError = "Für „\(name)“ ist kein Platz mehr – pro Post passen insgesamt etwa 24 MB Material. Nimm lieber ein paar Dateien raus."
+            return false
+        }
+        return true
+    }
+
     private func importPhotos(_ items: [PhotosPickerItem]) async {
         isImporting = true
         defer { isImporting = false }
         for item in items {
             guard let raw = try? await item.loadTransferable(type: Data.self) else { continue }
             if let jpeg = await Self.process(raw) {
+                guard fits(jpeg.count, name: "Foto") else { break }
                 add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: "foto.jpg")
             }
         }
@@ -103,12 +131,14 @@ struct MaterialSection: View {
             guard let data = try? Data(contentsOf: url) else { continue }
             let type = UTType(filenameExtension: url.pathExtension)
             if type?.conforms(to: .pdf) == true {
-                guard data.count < 30_000_000 else {
-                    importError = "„\(url.lastPathComponent)“ ist zu groß (max. 30 MB)."
+                guard data.count <= Self.maxPDFBytes else {
+                    importError = "„\(url.lastPathComponent)“ ist zu groß (max. 20 MB pro PDF)."
                     continue
                 }
+                guard fits(data.count, name: url.lastPathComponent) else { continue }
                 add(kind: .pdf, mediaType: "application/pdf", data: data, filename: url.lastPathComponent)
             } else if let jpeg = await Self.process(data) {
+                guard fits(jpeg.count, name: url.lastPathComponent) else { continue }
                 add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: url.lastPathComponent)
             } else {
                 importError = "„\(url.lastPathComponent)“ kann ich nicht als Bild lesen."
@@ -124,6 +154,8 @@ struct MaterialSection: View {
     }
 
     private func add(kind: AttachmentKind, mediaType: String, data: Data, filename: String) {
+        // Der Entwurf kann während des Imports gelöscht worden sein.
+        guard isDraftAlive else { return }
         let nextOrder = (draft.attachments ?? []).map(\.order).max().map { $0 + 1 } ?? 0
         let attachment = DraftAttachment(kind: kind, mediaType: mediaType, data: data,
                                          filename: filename, order: nextOrder)
@@ -134,9 +166,19 @@ struct MaterialSection: View {
 
     private func delete(at offsets: IndexSet) {
         let sorted = draft.sortedAttachments
-        for index in offsets where sorted.indices.contains(index) {
-            context.delete(sorted[index])
+        remove(offsets.filter { sorted.indices.contains($0) }.map { sorted[$0] })
+    }
+
+    /// Wartet erst einen laufenden KI-Schritt ab (der ggf. in den Anhang schreibt), dann wird gelöscht.
+    private func remove(_ attachments: [DraftAttachment]) {
+        guard !attachments.isEmpty else { return }
+        let draftID = draft.id
+        Task {
+            await app.cancelPipelineAndWait(for: draftID)
+            for attachment in attachments where attachment.modelContext != nil && !attachment.isDeleted {
+                context.delete(attachment)
+            }
+            if isDraftAlive { draft.updatedAt = .now }
         }
-        draft.updatedAt = .now
     }
 }

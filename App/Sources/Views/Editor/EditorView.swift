@@ -29,7 +29,7 @@ struct EditorView: View {
 
             if mode == .text, !pipeline.isWriting, draft.markdown.nonEmpty != nil {
                 GlassAIButton(paragraphs: MarkdownTools.paragraphs(in: draft.markdown),
-                              isBusy: pipeline.step == .rewriting) { kind, target in
+                              isBusy: pipeline.locksText) { kind, target in
                     pipeline.rewrite(kind, target: target)
                 }
                 .padding(20)
@@ -50,6 +50,7 @@ struct EditorView: View {
     }
 
     /// Bearbeitbarer Text – angenehme Zeilenhöhe, Lesebreite max. ~720 pt.
+    /// Während Stil-Check/Umschreiben gesperrt, damit deine Änderungen nicht überschrieben werden.
     private var editor: some View {
         TextEditor(text: $draft.markdown)
             .font(.body)
@@ -58,6 +59,21 @@ struct EditorView: View {
             .frame(maxWidth: 720)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .disabled(pipeline.locksText)
+            .opacity(pipeline.locksText ? 0.6 : 1)
+            .overlay {
+                if pipeline.locksText {
+                    Label("Claude überarbeitet gerade den Text – kurz warten", systemImage: "lock")
+                        .font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: .capsule)
+                        .padding()
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .animation(.snappy, value: pipeline.locksText)
             .accessibilityLabel("Text des Blogposts")
     }
 

@@ -141,11 +141,17 @@ struct DraftListView: View {
 
     private func delete(at offsets: IndexSet) {
         let current = drafts
-        for index in offsets where current.indices.contains(index) {
-            let draft = current[index]
-            if selection?.wrappedValue == draft.id { selection?.wrappedValue = nil }
-            app.discardPipeline(for: draft.id)
-            context.delete(draft)
+        let doomed = offsets.filter { current.indices.contains($0) }.map { current[$0] }
+        for draft in doomed where selection?.wrappedValue == draft.id {
+            selection?.wrappedValue = nil
+        }
+        // Erst laufende Schritte abbrechen und abwarten – sonst schreibt eine Task in ein gelöschtes Objekt.
+        Task {
+            for draft in doomed {
+                await app.discardPipeline(for: draft.id)
+                guard draft.modelContext != nil, !draft.isDeleted else { continue }
+                context.delete(draft)
+            }
         }
     }
 }

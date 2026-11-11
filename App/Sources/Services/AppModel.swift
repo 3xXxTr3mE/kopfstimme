@@ -201,11 +201,16 @@ final class AppModel {
         return pipeline
     }
 
-    /// Vor dem Löschen eines Entwurfs aufrufen.
-    func discardPipeline(for draftID: UUID) {
-        if let pipeline = pipelines.removeValue(forKey: draftID) {
-            pipeline.cancel()
-            if activePipeline === pipeline { activePipeline = nil }
-        }
+    /// Vor dem Löschen eines Entwurfs aufrufen: bricht den laufenden Schritt ab und wartet, bis er wirklich
+    /// beendet ist – erst danach darf SwiftData das Objekt löschen.
+    func discardPipeline(for draftID: UUID) async {
+        guard let pipeline = pipelines.removeValue(forKey: draftID) else { return }
+        await pipeline.cancelAndWait()
+        if activePipeline === pipeline { activePipeline = nil }
+    }
+
+    /// Wartet auf einen laufenden Schritt des Entwurfs (z. B. bevor Material gelöscht wird).
+    func cancelPipelineAndWait(for draftID: UUID) async {
+        await pipelines[draftID]?.cancelAndWait()
     }
 }

@@ -85,7 +85,8 @@ extension Draft {
         excerpt = metadata.excerpt
         tagsText = metadata.tags.joined(separator: ", ")
         if category == nil { category = metadata.category }
-        slug = metadata.slug
+        // Liegt der Post schon in WordPress, bleibt seine URL, wie sie ist.
+        if wpPostID == nil { slug = metadata.slug }
         seoTitle = metadata.seoTitle
         metaDescription = metadata.metaDescription
         for attachment in attachments ?? [] where attachment.altText.nonEmpty == nil {

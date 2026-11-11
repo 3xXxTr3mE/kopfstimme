@@ -37,6 +37,11 @@ enum AppError: LocalizedError {
     case passageNotFound
     case wordpressRejected
     case invalidSite
+    case alreadyLive
+    case remotePrivate
+    case noLongerLive
+    case postGone
+    case scheduleTooSoon
 
     var errorDescription: String? {
         switch self {
@@ -48,6 +53,11 @@ enum AppError: LocalizedError {
         case .passageNotFound: "Den Absatz finde ich nicht mehr – hast du ihn inzwischen geändert?"
         case .wordpressRejected: "WordPress hat die Verbindung nicht freigegeben. Versuch's noch mal oder nimm ein Anwendungspasswort."
         case .invalidSite: "Das sieht nicht nach einer Blog-Adresse aus. Probier z. B. „kopfnotiz.de“."
+        case .alreadyLive: "Der Post ist in WordPress inzwischen veröffentlicht oder geplant. Ich hab nichts geändert – nimm „Änderungen übernehmen…“, wenn du ihn aktualisieren willst."
+        case .remotePrivate: "Der Post ist in WordPress auf „Privat“ gestellt. Ich lass ihn lieber in Ruhe – ändere den Status bitte direkt in WordPress."
+        case .noLongerLive: "Der Post ist in WordPress nicht mehr öffentlich. Ich hab nichts geändert und den Status hier angepasst."
+        case .postGone: "Den Post gibt's in WordPress nicht mehr. Ich hab ihn hier wieder zum Entwurf gemacht – schick ihn einfach neu rüber."
+        case .scheduleTooSoon: "Plan den Post bitte mindestens zwei Minuten in der Zukunft – sonst nimm „Jetzt veröffentlichen“."
         }
     }
 }

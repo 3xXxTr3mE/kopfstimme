@@ -9,8 +9,8 @@ struct GlassAIButton: View {
     let onRewrite: (QuickRewrite, DraftPipeline.RewriteTarget) -> Void
 
     @State private var isExpanded = false
-    /// `nil` = ganzer Text, sonst Index in `paragraphs`.
-    @State private var targetIndex: Int?
+    /// `nil` = ganzer Text, sonst der Wortlaut des gewählten Absatzes (Indizes verrutschen beim Tippen).
+    @State private var targetParagraph: String?
     @Namespace private var glassNamespace
 
     var body: some View {
@@ -60,28 +60,33 @@ struct GlassAIButton: View {
                 .accessibilityLabel(isExpanded ? "KI-Aktionen schließen" : "Mit KI umschreiben")
             }
         }
-        .onChange(of: paragraphs.count) {
-            if let index = targetIndex, index >= paragraphs.count { targetIndex = nil }
+        .onChange(of: paragraphs) {
+            if let chosen = targetParagraph, !paragraphs.contains(chosen) { targetParagraph = nil }
         }
     }
 
     private var target: DraftPipeline.RewriteTarget {
-        if let index = targetIndex, paragraphs.indices.contains(index) {
-            return .passage(paragraphs[index])
+        if let chosen = targetParagraph, paragraphs.contains(chosen) {
+            return .passage(chosen)
         }
         return .whole
     }
 
+    private var targetLabel: String {
+        guard let chosen = targetParagraph, let index = paragraphs.firstIndex(of: chosen) else { return "Ganzer Text" }
+        return "Absatz \(index + 1)"
+    }
+
     private var targetMenu: some View {
         Menu {
-            Picker("Was soll ich umschreiben?", selection: $targetIndex) {
-                Text("Den ganzen Text").tag(Int?.none)
+            Picker("Was soll ich umschreiben?", selection: $targetParagraph) {
+                Text("Den ganzen Text").tag(String?.none)
                 ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
-                    Text("Absatz \(index + 1): \(String(paragraph.prefix(50)))…").tag(Int?.some(index))
+                    Text("Absatz \(index + 1): \(String(paragraph.prefix(50)))…").tag(String?.some(paragraph))
                 }
             }
         } label: {
-            Label(targetIndex.map { "Absatz \($0 + 1)" } ?? "Ganzer Text", systemImage: "text.badge.checkmark")
+            Label(targetLabel, systemImage: "text.badge.checkmark")
                 .font(.subheadline)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)

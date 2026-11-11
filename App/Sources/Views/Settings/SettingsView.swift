@@ -60,6 +60,9 @@ struct SettingsView: View {
 
             Section("Über") {
                 LabeledContent("Version", value: appVersion)
+                Link(destination: URL(string: "https://github.com/3xXxTr3mE/kopfstimme")!) {
+                    Label("Quellcode auf GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
                 Text("Kopfstimme schreibt mit dir – veröffentlicht wird nur, wenn du es sagst.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
