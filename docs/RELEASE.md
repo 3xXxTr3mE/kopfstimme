@@ -1,0 +1,46 @@
+# Kopfstimme zu TestFlight hochladen
+
+Der Upload läuft über **fastlane** auf einem macOS-Runner von GitHub Actions (Xcode 26). Signiert wird
+automatisch über einen App-Store-Connect-API-Schlüssel – keine Zertifikate im Repo. Die App landet nur in
+TestFlight (interne Tests), nicht im App Store.
+
+## Einmalige Einrichtung (ca. 10 Minuten)
+
+### 1. API-Schlüssel anlegen
+App Store Connect → **Benutzer und Zugriff → Integrationen → App Store Connect API → Teamschlüssel** → „+“
+- Name: `Kopfstimme fastlane`, Zugriff: **Admin** (nötig für automatische Signierung)
+- `.p8` herunterladen (geht nur einmal!), **Key-ID** und **Issuer-ID** notieren.
+
+### 2. Secrets im GitHub-Repo hinterlegen
+github.com/3xXxTr3mE/kopfstimme → **Settings → Secrets and variables → Actions → New repository secret**
+
+| Name | Inhalt |
+| --- | --- |
+| `ASC_KEY_ID` | Key-ID, z. B. `AB12CD34EF` |
+| `ASC_ISSUER_ID` | Issuer-ID (UUID) |
+| `ASC_KEY_P8_BASE64` | Terminal: `base64 -i AuthKey_AB12CD34EF.p8 \| pbcopy`, dann einfügen |
+| `TEAM_ID` | 10-stellige Team-ID (developer.apple.com → Membership) |
+
+Die Werte nie in Chats, Issues oder Commits einfügen.
+
+### 3. Bundle-ID registrieren und App anlegen
+1. GitHub → **Actions → TestFlight → Run workflow**, Haken bei **„Bundle-ID vorher registrieren“**, Plattform `ios`.
+   (Der erste Lauf registriert `de.kopfnotiz.kopfstimme`; der Upload schlägt fehl, solange die App in App Store Connect fehlt – das ist ok.)
+2. App Store Connect → **Apps → „+“ → Neue App**: Plattformen iOS + macOS, Name `Kopfstimme`
+   (falls vergeben: `Kopfstimme – Blog`), Sprache Deutsch, Bundle-ID `de.kopfnotiz.kopfstimme`, SKU `kopfstimme`.
+3. Optional in developer.apple.com → Identifiers → `de.kopfnotiz.kopfstimme`: iCloud (CloudKit, Container
+   `iCloud.de.kopfnotiz.kopfstimme`) und Push Notifications aktivieren. Xcode erledigt das beim Signieren meist selbst.
+
+## Hochladen
+GitHub → **Actions → TestFlight → Run workflow** → Plattform `ios`, `mac` oder `beide`.
+Nach 10–20 Minuten Verarbeitung erscheint der Build in TestFlight. Dich selbst als internen Tester hinzufügen,
+TestFlight-App auf iPhone/iPad/Mac öffnen, installieren.
+
+Die Build-Nummer ergibt sich aus der Lauf-Nummer, die Version steht in `project.yml` (`MARKETING_VERSION`).
+
+## Lokal (alternativ)
+```bash
+cp fastlane/.env.example fastlane/.env   # ausfüllen
+brew install xcodegen && gem install fastlane
+fastlane ios beta
+```
