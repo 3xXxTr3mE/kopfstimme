@@ -21,6 +21,8 @@ struct OnboardingView: View {
     @State private var isLearning = false
     @State private var styleError: String?
     @State private var dossierPreview: String?
+    /// Live: kommt das Dossier per iCloud von einem anderen Gerät an, erscheint es hier sofort.
+    @Query private var profiles: [StyleProfile]
     @AccessibilityFocusState private var titleFocused: Bool
 
     static let privacyURL = URL(string: "https://patrickrathjen.com/kopfstimme-datenschutz.html")!
@@ -63,7 +65,9 @@ struct OnboardingView: View {
             }
             .animation(reduceMotion ? nil : .snappy, value: step)
             .onAppear {
-                if aiConsentGiven || DemoData.isActive, !consentOnly, step == .consent { step = .claude }
+                if aiConsentGiven || DemoData.isActive, !consentOnly, step == .consent {
+                    step = nextStep(after: .consent) ?? .style
+                }
             }
             .onChange(of: step) {
                 // VoiceOver: nach „Weiter“ auf den Titel des neuen Schritts springen.
@@ -100,6 +104,15 @@ struct OnboardingView: View {
         }
     }
 
+    /// Ein schon vorhandenes Dossier – hier gelernt oder per iCloud vom anderen Gerät gekommen.
+    private var existingDossier: StyleDossier? {
+        profiles.compactMap(\.dossier).max { $0.version < $1.version }
+    }
+
+    private static func preview(_ markdown: String) -> String {
+        String(markdown.prefix(600)) + (markdown.count > 600 ? "…" : "")
+    }
+
     private var styleSection: some View {
         Section {
             if let status = app.styleLearningStatus {
@@ -109,23 +122,51 @@ struct OnboardingView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+            } else if let synced = existingDossier {
+                Label {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Dein Stil ist schon da – per iCloud von deinem anderen Gerät.")
+                            .font(.callout.weight(.semibold))
+                        Text("Gelernt am \(synced.updatedAt.formatted(date: .abbreviated, time: .shortened)). Du musst nichts weiter tun.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "checkmark.icloud")
+                        .foregroundStyle(Color.accentColor)
+                }
+                Text(Self.preview(synced.markdown))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
-            Button {
-                Task { await learn() }
-            } label: {
-                Label(dossierPreview == nil ? "Stil lernen" : "Noch mal lernen", systemImage: "wand.and.sparkles")
+            if existingDossier != nil, dossierPreview == nil, app.styleLearningStatus == nil {
+                // Vorhandenes Dossier: Fertig ist der Hauptweg, neu lernen nur auf Wunsch.
+                Button {
+                    Task { await learn() }
+                } label: {
+                    Label("Trotzdem neu lernen", systemImage: "wand.and.sparkles")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isLearning || app.claude == nil || app.wordpress == nil)
+            } else {
+                Button {
+                    Task { await learn() }
+                } label: {
+                    Label(dossierPreview == nil ? "Stil lernen" : "Noch mal lernen", systemImage: "wand.and.sparkles")
+                }
+                .labelStyle(.prominent)
+                .buttonStyle(.borderedProminent)
+                .disabled(isLearning || app.claude == nil || app.wordpress == nil)
             }
-            .labelStyle(.prominent)
-            .buttonStyle(.borderedProminent)
-            .disabled(isLearning || app.claude == nil || app.wordpress == nil)
             if let styleError {
                 StatusLabel(styleError)
             }
         } footer: {
             if app.claude == nil || app.wordpress == nil {
                 Text("Dafür brauche ich Claude und WordPress – du kannst das später im Tab „Stil“ nachholen.")
-            } else {
-                Text("Ich lese bis zu 60 Posts und beschreibe, wie du schreibst. Dauert ein, zwei Minuten.")
+            } else if existingDossier == nil {
+                Text("Ich lese bis zu 60 Posts und beschreibe, wie du schreibst. Dauert ein, zwei Minuten.\n\nKopfstimme schon auf einem anderen Gerät eingerichtet? Dann kommt dein Stil per iCloud – das kann ein paar Minuten dauern und erscheint hier von selbst.")
             }
         }
     }
@@ -194,11 +235,26 @@ struct OnboardingView: View {
 
     private func advance() {
         guard step != .consent || aiConsentGiven else { return }
-        if let next = Step(rawValue: step.rawValue + 1) {
+        if let next = nextStep(after: step) {
             step = next
         } else {
             finish()
         }
+    }
+
+    /// Schritte, die schon erledigt sind (Key und WordPress kommen per iCloud-Schlüsselbund vom anderen
+    /// Gerät), werden übersprungen.
+    private func nextStep(after current: Step) -> Step? {
+        var candidate = Step(rawValue: current.rawValue + 1)
+        while let step = candidate {
+            switch step {
+            case .claude where app.claude != nil, .wordpress where app.wordpress != nil:
+                candidate = Step(rawValue: step.rawValue + 1)
+            default:
+                return step
+            }
+        }
+        return nil
     }
 
     private func finish() {
@@ -214,7 +270,7 @@ struct OnboardingView: View {
             let profile = StyleProfile.current(in: context)
             try await app.learnStyle(into: profile)
             if let markdown = profile.dossier?.markdown {
-                dossierPreview = String(markdown.prefix(600)) + (markdown.count > 600 ? "…" : "")
+                dossierPreview = Self.preview(markdown)
             }
         } catch {
             if !isCancellation(error) { styleError = userMessage(for: error) }

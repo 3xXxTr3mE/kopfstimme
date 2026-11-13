@@ -6,7 +6,15 @@ import SwiftData
 struct KopfstimmeApp: App {
     @State private var appModel = AppModel()
     @State private var quickCapture = QuickCaptureRouter.shared
-    private let container = DemoData.isActive ? DemoData.container() : ModelContainerFactory.make()
+    private let container: ModelContainer
+
+    init() {
+        #if DEBUG
+        // Startargument `-initCloudKitSchema YES`: CloudKit-Schema anlegen (siehe CloudKitSchema.swift).
+        if CloudKitSchema.isRequested { CloudKitSchema.initialize() }
+        #endif
+        container = DemoData.isActive ? DemoData.container() : ModelContainerFactory.make()
+    }
 
     var body: some Scene {
         WindowGroup {

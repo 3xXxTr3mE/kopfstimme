@@ -48,3 +48,12 @@ fastlane mac beta    # Mac
   Team-API-Schlüssel hat keine Rechte für Cloud-Signierung. Hochgeladen wird über den API-Schlüssel.
 - Build-Nummer = letzte TestFlight-Nummer der Plattform + 1, Version aus `project.yml` (`MARKETING_VERSION`).
 - Store-Texte separat: `fastlane store_metadata` (siehe `fastlane/STORE.md`). Nie automatisch zur Prüfung einreichen.
+
+## iCloud-Sync (CloudKit-Schema)
+TestFlight- und App-Store-Builds synchronisieren über die **Production**-Umgebung von CloudKit. Nach jeder
+Modelländerung (neue Felder in `Draft`, `DraftAttachment`, `StyleProfile`):
+1. Mac-Debug-Build einmal mit `-initCloudKitSchema YES` starten (legt das Development-Schema an, siehe
+   `App/Sources/Services/CloudKitSchema.swift`).
+2. https://icloud.developer.apple.com → Container `iCloud.de.patrickrathjen.kopfstimme` → „Deploy Schema Changes…“.
+Schemaänderungen nur additiv, Production-Felder lassen sich nicht mehr löschen.
+
