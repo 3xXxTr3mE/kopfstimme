@@ -31,6 +31,10 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+      # Liquid-Glass-Icon aus Icon Composer (Xcode 26), als ein Bundle eingebunden
+      - path: App/Icon/AppIcon.icon
+        type: file
+        buildPhase: resources
     dependencies:
       - package: KopfstimmeKit
     info:
