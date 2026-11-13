@@ -38,6 +38,44 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
 }
 ```
 
+### Prüfung vor dem Senden (Support)
+
+```swift
+public struct PublishIssue: Sendable, Hashable, Identifiable {
+    public enum Severity: String, Sendable, Hashable, Comparable { case warning, hint }   // warning < hint
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        case titleEmpty, titleTooLong, metaDescriptionEmpty, metaDescriptionTooLong, excerptEmpty, noCategory
+        case slugInvalid, slugTooLong, imageWithoutAltText, missingImageReference, insecureLink, wordCountOffTarget
+    }
+    public var kind: Kind
+    public var severity: Severity
+    public var message: String          // deutsch, Du-Form
+    public var id: Kind { get }
+    public init(kind: Kind, severity: Severity, message: String)
+}
+
+/// Rein, ohne Seiteneffekte; zeigt nur, blockiert nichts.
+public enum PublishCheck {
+    public static let titleLimit: Int              // 60
+    public static let metaDescriptionLimit: Int    // 155
+    public static let slugLimit: Int               // 75
+    public static let wordTolerance: Double        // 0.3
+    public static let wordsPerMinute: Int          // 200
+    /// Titel leer/> 60 · Meta leer/> 155 · Auszug leer · keine Kategorie · Slug (nur ungesperrt) mit Zeichen
+    /// außer a–z/0–9/- oder > 75 · Bild ohne Alt-Text (Anhang oder `![Alt]` im Markdown) · `kopfstimme-image://<id>`
+    /// ohne Anhang · `http://`-Links · Wortzahl > 30 % neben `targetWords`. Ergebnis: Warnungen zuerst.
+    public static func issues(title: String, metaDescription: String, excerpt: String, slug: String,
+                              slugIsLocked: Bool, categoryCount: Int, markdown: String,
+                              imageAttachmentIDs: [String], attachmentIDsWithAltText: Set<String>,
+                              targetWords: Int?) -> [PublishIssue]
+    public static func wordCount(_ text: String) -> Int               // Leerraum-getrennt wie MarkdownTools
+    public static func readingMinutes(words: Int) -> Int              // Wörter/200 aufgerundet, 0 bei 0
+    public static func isCleanSlug(_ slug: String) -> Bool
+    public static func imageReferences(in markdown: String) -> [(alt: String, id: String)]
+    public static func insecureLinkCount(in markdown: String) -> Int
+}
+```
+
 ## Claude (Kit-Core)
 
 ```swift

@@ -9,6 +9,12 @@ enum SettingsKey {
     static let wordpressAppID = "wordpressAppID"
     /// Autor- und Blog-Angaben aus WordPress (kein Geheimnis, daher UserDefaults).
     static let authorProfile = "authorProfile"
+    /// Erinnerungen an vorgemerkte Tage (je Gerät, nicht synchronisiert).
+    static let planReminders = "planRemindersEnabled"
+    /// Uhrzeit der Erinnerung in Minuten seit Mitternacht (Standard 9:00).
+    static let planReminderMinutes = "planReminderMinutes"
+    /// Zusätzlich Bescheid geben, wenn ein in WordPress geplanter Post erscheinen sollte.
+    static let planPublishReminders = "planPublishRemindersEnabled"
 
     static var storedAuthorProfile: AuthorProfile? {
         get {
@@ -107,6 +113,32 @@ enum MarkdownTools {
             .filter { block in
                 !block.isEmpty && !block.hasPrefix("#") && !block.hasPrefix("![") && block != "---"
             }
+    }
+
+    /// Bereich des umschreibbaren Absatzes Nr. `index` (Zählung wie `paragraphs(in:)`), sofern er noch
+    /// `text` lautet. Sucht nicht nach Teilstrings – „Danke.“ trifft so nie die Mitte eines anderen Absatzes,
+    /// und bei zwei gleichen Absätzen genau den gewählten.
+    static func paragraphRange(index: Int, text: String, in markdown: String) -> Range<String.Index>? {
+        var count = 0
+        var blockStart = markdown.startIndex
+        while blockStart <= markdown.endIndex {
+            let separator = markdown.range(of: "\n\n", range: blockStart..<markdown.endIndex)
+            let blockEnd = separator?.lowerBound ?? markdown.endIndex
+            let block = markdown[blockStart..<blockEnd]
+            let trimmed = block.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.hasPrefix("#"), !trimmed.hasPrefix("!["), trimmed != "---" {
+                if count == index {
+                    guard trimmed == text,
+                          let first = block.firstIndex(where: { !$0.isWhitespace }),
+                          let last = block.lastIndex(where: { !$0.isWhitespace }) else { return nil }
+                    return first..<markdown.index(after: last)
+                }
+                count += 1
+            }
+            guard let separator else { break }
+            blockStart = separator.upperBound
+        }
+        return nil
     }
 
     /// Entfernt eine führende `# Titel`-Zeile – der Titel geht separat an WordPress.

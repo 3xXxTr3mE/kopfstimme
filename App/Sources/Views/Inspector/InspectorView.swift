@@ -1,5 +1,10 @@
 import SwiftUI
 import KopfstimmeKit
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Rechte Spalte (iPad/Mac) bzw. Sheet (iPhone): Titel, Metadaten, SEO, Stil-Check, Kosten und WordPress.
 struct InspectorView: View {
@@ -12,9 +17,13 @@ struct InspectorView: View {
     @State private var showSchedule = false
     @State private var confirmPublishNow = false
     @State private var confirmUpdateLive = false
+    /// Ähnliche eigene Posts für interne Links (lokal per TF-IDF berechnet).
+    @State private var relatedPosts: [WPPost] = []
+    @State private var copiedPostID: Int?
 
     var body: some View {
         Form {
+            checkSection
             wordpressSection
             titleSection
             Section("Auszug") {
@@ -34,15 +43,17 @@ struct InspectorView: View {
             }
             seoSection
             critiqueSection
+            relatedSection
             Section("Kosten") {
                 LabeledContent("Claude bisher", value: draft.costUSD, format: .currency(code: "USD"))
-                LabeledContent("Wörter", value: MarkdownTools.wordCount(draft.markdown), format: .number)
+                wordCountRow
             }
             aiSection
         }
         .formStyle(.grouped)
+        .task(id: relatedQuery) { await loadRelatedPosts(for: relatedQuery) }
         .sheet(isPresented: $showSchedule) {
-            ScheduleSheet(blogName: app.blogName) { date in
+            ScheduleSheet(blogName: app.blogName, issues: publishIssues) { date in
                 pipeline.publish(at: date)
             }
             .measuresDisplayFold()
@@ -52,7 +63,7 @@ struct InspectorView: View {
             Button("Jetzt veröffentlichen", role: .destructive) { pipeline.publish(at: nil) }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Der Post ist danach sofort öffentlich sichtbar.")
+            Text(publishNowMessage)
         }
         .confirmationDialog("Änderungen in den Live-Post übernehmen?",
                             isPresented: $confirmUpdateLive, titleVisibility: .visible) {
@@ -64,6 +75,59 @@ struct InspectorView: View {
     }
 
     // MARK: Abschnitte
+
+    /// Prüfung vor dem Senden – zeigt nur, blockiert nichts.
+    private var checkSection: some View {
+        Section {
+            let issues = publishIssues
+            if issues.isEmpty {
+                Label("Alles bereit", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .labelStyle(.titleAndIcon)
+            } else {
+                ForEach(issues) { issue in
+                    PublishIssueRow(issue: issue)
+                }
+            }
+        } header: {
+            Text("Vor dem Senden")
+        } footer: {
+            if !publishIssues.isEmpty {
+                Text("Nur Hinweise – senden kannst du trotzdem jederzeit.")
+            }
+        }
+    }
+
+    private var wordCountRow: some View {
+        let words = MarkdownTools.wordCount(draft.markdown)
+        let minutes = PublishCheck.readingMinutes(words: words)
+        return LabeledContent("Wörter") {
+            if minutes > 0 {
+                Text("\(words.formatted()) · ca. \(minutes) Min. Lesezeit")
+            } else {
+                Text(words.formatted())
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// „Passt dazu“: ähnliche eigene Posts zum Verlinken.
+    @ViewBuilder
+    private var relatedSection: some View {
+        if !relatedPosts.isEmpty {
+            Section {
+                ForEach(relatedPosts) { post in
+                    RelatedPostRow(post: post, isCopied: copiedPostID == post.id,
+                                   onCopy: { copyLink(to: post) },
+                                   onOpen: { if let link = post.link { openURL(link) } })
+                }
+            } header: {
+                Text("Passt dazu")
+            } footer: {
+                Text("Eigene Posts zum gleichen Thema – kopiere den Link als Markdown und füg ihn im Text ein.")
+            }
+        }
+    }
 
     private var wordpressSection: some View {
         Section {
@@ -214,6 +278,80 @@ struct InspectorView: View {
 
     // MARK: Hilfen
 
+    private var publishIssues: [PublishIssue] {
+        let images = draft.sortedAttachments.filter { $0.kind == .image }
+        return PublishCheck.issues(
+            title: draft.title,
+            metaDescription: draft.metaDescription,
+            excerpt: draft.excerpt,
+            slug: draft.slug,
+            slugIsLocked: draft.wpPostID != nil,
+            categoryCount: draft.category?.nonEmpty == nil ? 0 : 1,
+            markdown: MarkdownTools.strippingLeadingTitle(draft.markdown),
+            imageAttachmentIDs: images.map(\.id),
+            attachmentIDsWithAltText: Set(images.filter { $0.altText.nonEmpty != nil }.map(\.id)),
+            targetWords: draft.markdown.nonEmpty == nil ? nil : draft.length.approxWords
+        )
+    }
+
+    private var publishNowMessage: String {
+        let base = "Der Post ist danach sofort öffentlich sichtbar."
+        let issues = publishIssues
+        guard !issues.isEmpty else { return base }
+        let list = issues.map { "• \($0.message)" }.joined(separator: "\n")
+        return base + "\n\nVorher vielleicht noch ansehen:\n" + list
+    }
+
+    /// Anfrage für „Passt dazu“: Briefing, ersatzweise Titel und Text. Ändert sich bei jedem Tastendruck –
+    /// `loadRelatedPosts` wartet deshalb kurz, bevor es rechnet.
+    private var relatedQuery: RelatedQuery {
+        let notes = draft.notes.nonEmpty ?? String(draft.markdown.prefix(6000))
+        return RelatedQuery(topic: draft.topic.nonEmpty ?? draft.title, notes: notes,
+                            personalMoment: draft.personalMoment, category: draft.category,
+                            excludedPostID: draft.wpPostID, corpusCount: app.corpus.count)
+    }
+
+    private func loadRelatedPosts(for query: RelatedQuery) async {
+        // Entprellen: erst rechnen, wenn eine Weile nicht getippt wurde.
+        try? await Task.sleep(for: .milliseconds(800))
+        guard !Task.isCancelled else { return }
+        let corpus = app.corpus
+        guard !corpus.isEmpty, query.hasContent else {
+            relatedPosts = []
+            return
+        }
+        // Die Ähnlichkeitssuche läuft lokal ohne API – ohne Claude-Key reicht ein Platzhalter-Client.
+        let engine = app.styleEngine
+            ?? StyleEngine(client: ClaudeClient(apiKey: ""), author: app.authorProfile)
+        let categoryID = query.category.flatMap { name in app.categories.first { $0.name == name }?.id }
+        let briefing = Briefing(topic: query.topic, notes: query.notes, personalMoment: query.personalMoment,
+                                category: query.category)
+        let found = await engine.similarPostsInBackground(to: briefing, in: corpus, count: 6,
+                                                          preferredCategoryID: categoryID)
+        guard !Task.isCancelled else { return }
+        relatedPosts = Array(found.filter { $0.id != query.excludedPostID && $0.link != nil }.prefix(4))
+    }
+
+    private func copyLink(to post: WPPost) {
+        guard let link = post.link else { return }
+        // Eckige Klammern im Titel würden den Markdown-Link zerbrechen.
+        let title = post.title
+            .replacingOccurrences(of: "[", with: "(")
+            .replacingOccurrences(of: "]", with: ")")
+        let markdown = "[\(title)](\(link.absoluteString))"
+        #if canImport(UIKit)
+        UIPasteboard.general.string = markdown
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(markdown, forType: .string)
+        #endif
+        copiedPostID = post.id
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if copiedPostID == post.id { copiedPostID = nil }
+        }
+    }
+
     private var canTalkToWordPress: Bool {
         app.wordpress != nil && !pipeline.isRunning && draft.markdown.nonEmpty != nil
     }
@@ -232,9 +370,74 @@ struct InspectorView: View {
     }
 }
 
+/// Eingaben der Ähnlichkeitssuche – als `task(id:)`, damit nur echte Änderungen neu rechnen.
+private struct RelatedQuery: Equatable {
+    var topic: String
+    var notes: String
+    var personalMoment: String
+    var category: String?
+    var excludedPostID: Int?
+    var corpusCount: Int
+
+    var hasContent: Bool {
+        !(topic + notes + personalMoment).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// Ein Befund der Prüfung: Symbol (nicht nur Farbe) und Text.
+private struct PublishIssueRow: View {
+    let issue: PublishIssue
+
+    var body: some View {
+        Label {
+            Text(issue.message).font(.footnote)
+        } icon: {
+            Image(systemName: issue.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle")
+                .foregroundStyle(issue.severity == .warning ? Color.orange : Color.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((issue.severity == .warning ? "Warnung: " : "Hinweis: ") + issue.message)
+    }
+}
+
+/// Ein ähnlicher Post mit „Link kopieren“ und „Im Browser öffnen“.
+private struct RelatedPostRow: View {
+    let post: WPPost
+    let isCopied: Bool
+    let onCopy: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(post.title).font(.subheadline).lineLimit(2)
+                if let date = post.date {
+                    Text(date, format: .dateTime.day().month().year())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button(isCopied ? "Kopiert" : "Link kopieren",
+                   systemImage: isCopied ? "checkmark" : "link", action: onCopy)
+                .help("Markdown-Link kopieren")
+            Button("Im Browser öffnen", systemImage: "safari", action: onOpen)
+                .help("Im Browser öffnen")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .contextMenu {
+            Button("Link kopieren", systemImage: "link", action: onCopy)
+            Button("Im Browser öffnen", systemImage: "safari", action: onOpen)
+        }
+    }
+}
+
 /// Datum wählen und Planung bestätigen.
 struct ScheduleSheet: View {
     let blogName: String
+    var issues: [PublishIssue] = []
     let onConfirm: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date.now.addingTimeInterval(24 * 60 * 60)
@@ -246,6 +449,15 @@ struct ScheduleSheet: View {
                 DatePicker("Veröffentlichen am", selection: $date, in: Date.now...,
                            displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.graphical)
+                if !issues.isEmpty {
+                    Section {
+                        ForEach(issues) { PublishIssueRow(issue: $0) }
+                    } header: {
+                        Text("Vor dem Senden")
+                    } footer: {
+                        Text("Nur Hinweise – planen kannst du trotzdem.")
+                    }
+                }
             }
             .formStyle(.grouped)
             .navigationTitle("Post planen")

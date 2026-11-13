@@ -78,6 +78,27 @@ extension DraftAttachment {
         wpMediaJSON = JSONCoding.encode(media)
     }
 
+    /// Alt-Text aus dem Markdown des Entwurfs: `![Alt](kopfstimme-image://<id> "Bildunterschrift")`.
+    /// `nil`, wenn das Bild dort nicht vorkommt oder der Alt-Text leer ist.
+    func markdownAltText(in markdown: String) -> String? {
+        let marker = "](" + Gutenberg.imageScheme + id
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard let hit = line.range(of: marker) else { continue }
+            // Direkt nach der ID muss die Referenz enden (Leerzeichen vor dem Titel oder schließende Klammer).
+            let rest = line[hit.upperBound...]
+            guard rest.first == ")" || rest.first == " " else { continue }
+            let head = line[..<hit.lowerBound]
+            guard let open = head.range(of: "![", options: .backwards) else { continue }
+            return String(head[open.upperBound...]).nonEmpty?.trimmed
+        }
+        return nil
+    }
+
+    /// Alt-Text für WordPress: der im Material gepflegte, sonst der aus dem Markdown – damit beide nicht auseinanderlaufen.
+    func effectiveAltText(markdown: String) -> String? {
+        altText.nonEmpty?.trimmed ?? markdownAltText(in: markdown)
+    }
+
     /// Dateiname für den Upload, z. B. „mein-post-2.jpg“.
     func uploadFilename(base: String, index: Int) -> String {
         let ext = mediaType == "image/png" ? "png" : "jpg"

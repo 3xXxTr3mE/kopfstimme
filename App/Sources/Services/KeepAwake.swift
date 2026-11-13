@@ -20,7 +20,8 @@ enum KeepAwake {
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Kopfstimme arbeitet") {
-            Task { @MainActor in endBackgroundTask() }
+            // UIKit verlangt das Beenden noch *im* Ablauf-Handler (läuft auf dem Main Thread) – sonst Watchdog-Kill.
+            MainActor.assumeIsolated { endBackgroundTask() }
         }
         #endif
     }

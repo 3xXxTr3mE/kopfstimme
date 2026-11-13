@@ -26,5 +26,15 @@ struct KopfstimmeShortcuts: AppShortcutsProvider {
             shortTitle: "Gedanke einsprechen",
             systemImageName: "mic.badge.plus"
         )
+        AppShortcut(
+            intent: SaveIdeaIntent(),
+            phrases: [
+                "Idee in \(.applicationName) speichern",
+                "Neue Blogidee in \(.applicationName)",
+                "Merk dir eine Idee in \(.applicationName)"
+            ],
+            shortTitle: "Idee speichern",
+            systemImageName: "lightbulb"
+        )
     }
 }

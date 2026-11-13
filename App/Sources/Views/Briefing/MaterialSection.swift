@@ -16,28 +16,13 @@ struct MaterialSection: View {
 
     var body: some View {
         Section {
-            ForEach(draft.sortedAttachments) { attachment in
-                HStack(alignment: .top, spacing: 12) {
-                    AttachmentThumb(attachment: attachment, size: 64)
-                    VStack(alignment: .leading, spacing: 4) {
-                        if attachment.kind == .pdf {
-                            Text(attachment.filename.nonEmpty ?? "PDF")
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        }
-                        TextField(attachment.kind == .pdf ? "Worum geht's im PDF?" : "Bildunterschrift",
-                                  text: Bindable(attachment).caption, axis: .vertical)
-                            .lineLimit(1...4)
-                    }
-                }
-                .padding(.vertical, 2)
-                .contextMenu {
-                    Button("Entfernen", systemImage: "trash", role: .destructive) {
-                        remove([attachment])
-                    }
-                }
+            let sorted = draft.sortedAttachments
+            let featuredID = sorted.first { $0.kind == .image }?.id
+            ForEach(sorted) { attachment in
+                row(attachment, isFeatured: attachment.id == featuredID, sorted: sorted)
             }
             .onDelete(perform: delete)
+            .onMove(perform: move)
 
             PhotosPicker(selection: $pickerItems, maxSelectionCount: 10, matching: .images) {
                 Label("Fotos hinzufügen", systemImage: "photo.on.rectangle.angled")
@@ -58,7 +43,7 @@ struct MaterialSection: View {
         } header: {
             Text("Material")
         } footer: {
-            Text("Fotos werden auf 2000 px verkleinert und ohne Standortdaten gespeichert.")
+            Text("Fotos werden auf 2000 px verkleinert und ohne Standortdaten gespeichert. Kameradaten landen als Notiz im Material. Das erste Foto wird das Beitragsbild.")
         }
         .onChange(of: pickerItems) {
             let items = pickerItems
@@ -86,6 +71,130 @@ struct MaterialSection: View {
         } message: {
             Text(importError ?? "")
         }
+    }
+
+    // MARK: Zeile
+
+    @ViewBuilder
+    private func row(_ attachment: DraftAttachment, isFeatured: Bool, sorted: [DraftAttachment]) -> some View {
+        let index = sorted.firstIndex { $0.id == attachment.id } ?? 0
+        let canMoveUp = index > 0
+        let canMoveDown = index < sorted.count - 1
+        HStack(alignment: .top, spacing: 12) {
+            AttachmentThumb(attachment: attachment, size: 64)
+                .overlay(alignment: .topLeading) {
+                    if isFeatured {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.tint, in: Circle())
+                            .padding(3)
+                            .accessibilityHidden(true)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 6) {
+                if isFeatured {
+                    Label("Beitragsbild", systemImage: "star.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .labelStyle(.titleAndIcon)
+                }
+                if attachment.kind == .pdf {
+                    Text(attachment.filename.nonEmpty ?? "PDF")
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                }
+                TextField(attachment.kind == .pdf ? "Worum geht's im PDF?" : "Bildunterschrift",
+                          text: Bindable(attachment).caption, axis: .vertical)
+                    .lineLimit(1...4)
+                    .accessibilityLabel(attachment.kind == .pdf ? "Beschreibung des PDFs" : "Bildunterschrift")
+                if attachment.kind == .image {
+                    TextField("Bildbeschreibung für Screenreader",
+                              text: Bindable(attachment).altText, axis: .vertical)
+                        .lineLimit(1...4)
+                        .accessibilityLabel("Alt-Text")
+                        .accessibilityHint("Beschreibt das Foto für Menschen, die es nicht sehen können.")
+                    if attachment.altText.nonEmpty == nil {
+                        Label("Ohne Alt-Text nimmt Kopfstimme den aus dem Text – besser, du beschreibst das Foto selbst.",
+                              systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            if attachment.kind == .image && !isFeatured {
+                Button("Als Beitragsbild", systemImage: "star") { makeFeatured(attachment) }
+            }
+            if canMoveUp {
+                Button("Nach vorne", systemImage: "arrow.up") { shift(attachment, by: -1) }
+            }
+            if canMoveDown {
+                Button("Nach hinten", systemImage: "arrow.down") { shift(attachment, by: 1) }
+            }
+            Divider()
+            Button("Entfernen", systemImage: "trash", role: .destructive) {
+                remove([attachment])
+            }
+        }
+        #if os(iOS)
+        .swipeActions(edge: .leading) {
+            if attachment.kind == .image && !isFeatured {
+                Button("Als Beitragsbild", systemImage: "star") { makeFeatured(attachment) }
+                    .tint(.orange)
+            }
+        }
+        #endif
+        // VoiceOver: Sortieren und Beitragsbild ohne Kontextmenü erreichbar.
+        .accessibilityActions {
+            if attachment.kind == .image && !isFeatured {
+                Button("Als Beitragsbild") { makeFeatured(attachment) }
+            }
+            if canMoveUp {
+                Button("Nach vorne") { shift(attachment, by: -1) }
+            }
+            if canMoveDown {
+                Button("Nach hinten") { shift(attachment, by: 1) }
+            }
+        }
+    }
+
+    // MARK: Sortieren
+
+    /// Schreibt `order` lückenlos 0…n in der gegebenen Reihenfolge.
+    private func applyOrder(_ attachments: [DraftAttachment]) {
+        guard isDraftAlive else { return }
+        for (position, attachment) in attachments.enumerated() where attachment.order != position {
+            attachment.order = position
+        }
+        draft.updatedAt = .now
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        var sorted = draft.sortedAttachments
+        sorted.move(fromOffsets: source, toOffset: destination)
+        applyOrder(sorted)
+    }
+
+    private func shift(_ attachment: DraftAttachment, by delta: Int) {
+        var sorted = draft.sortedAttachments
+        guard let index = sorted.firstIndex(where: { $0.id == attachment.id }) else { return }
+        let target = index + delta
+        guard sorted.indices.contains(target) else { return }
+        sorted.swapAt(index, target)
+        applyOrder(sorted)
+    }
+
+    /// Ganz nach vorne – das erste Foto wird in WordPress zum Beitragsbild.
+    private func makeFeatured(_ attachment: DraftAttachment) {
+        var sorted = draft.sortedAttachments
+        guard let index = sorted.firstIndex(where: { $0.id == attachment.id }) else { return }
+        sorted.insert(sorted.remove(at: index), at: 0)
+        applyOrder(sorted)
     }
 
     // MARK: Import
@@ -116,9 +225,12 @@ struct MaterialSection: View {
         defer { isImporting = false }
         for item in items {
             guard let raw = try? await item.loadTransferable(type: Data.self) else { continue }
+            // Kameradaten vor dem Verkleinern lesen – danach sind die Metadaten weg.
+            let facts = await Self.facts(raw)
             if let jpeg = await Self.process(raw) {
                 guard fits(jpeg.count, name: "Foto") else { break }
                 add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: "foto.jpg")
+                appendToNotes(facts)
             }
         }
     }
@@ -138,7 +250,9 @@ struct MaterialSection: View {
                 add(kind: .pdf, mediaType: "application/pdf", data: data, filename: url.lastPathComponent)
             } else if let jpeg = await Self.process(data) {
                 guard fits(jpeg.count, name: url.lastPathComponent) else { continue }
+                let facts = await Self.facts(data)
                 add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: url.lastPathComponent)
+                appendToNotes(facts)
             } else {
                 importError = "„\(url.lastPathComponent)“ kann ich nicht als Bild lesen."
             }
@@ -159,6 +273,22 @@ struct MaterialSection: View {
         await Task.detached(priority: .userInitiated) {
             ImageProcessor.prepareForUpload(data)
         }.value
+    }
+
+    /// Kameradaten aus den Originaldaten (EXIF/TIFF, nie GPS) abseits des Main Threads.
+    private static func facts(_ data: Data) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            ImageProcessor.photoFacts(data)
+        }.value
+    }
+
+    /// Hängt eine Zeile an die Notizen (nicht an die Bildunterschrift); doppelte Zeilen bleiben draußen.
+    private func appendToNotes(_ line: String?) {
+        guard let line, isDraftAlive else { return }
+        let lines = draft.notes.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !lines.contains(line) else { return }
+        draft.notes = draft.notes.nonEmpty == nil ? line : draft.notes.trimmed + "\n" + line
+        draft.updatedAt = .now
     }
 
     private func add(kind: AttachmentKind, mediaType: String, data: Data, filename: String) {

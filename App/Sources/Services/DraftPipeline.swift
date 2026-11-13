@@ -14,7 +14,8 @@ final class DraftPipeline {
     /// Was beim Umschreiben ersetzt wird.
     enum RewriteTarget: Equatable, Sendable {
         case whole
-        case passage(String)
+        /// Absatz Nr. `index` (wie `MarkdownTools.paragraphs(in:)`) mit seinem Text zum Abgleich.
+        case passage(index: Int, text: String)
     }
 
     private enum Operation: Sendable {
@@ -270,7 +271,7 @@ final class DraftPipeline {
         if SettingsKey.styleCheckEnabled {
             step = .critiquing
             progressText = "Stil-Check läuft…"
-            try await runCritique(engine: engine)
+            try await runCritique(engine: engine, keepUndo: previousText.nonEmpty != nil)
         }
         step = .metadata
         progressText = "Titel, Tags & SEO…"
@@ -307,14 +308,16 @@ final class DraftPipeline {
         draft.previousPhaseRaw = ""
     }
 
-    private func runCritique(engine: StyleEngine) async throws {
+    /// `keepUndo`: Beim Neu-Schreiben liegt in „Rückgängig“ schon deine eigene Fassung – die darf die
+    /// Stil-Überarbeitung nicht durch Claudes Rohfassung ersetzen.
+    private func runCritique(engine: StyleEngine, keepUndo: Bool = false) async throws {
         guard draft.markdown.nonEmpty != nil else { throw AppError.emptyDraft }
         let result = try await engine.critiqueAndRevise(markdown: draft.markdown, briefing: draft.briefing,
                                                         attachments: draft.briefingAttachments, dossier: dossier)
         try checkpoint()
         draft.critique = result
         if let revised = result.revisedMarkdown.nonEmpty {
-            rememberForUndo()
+            if !keepUndo { rememberForUndo() }
             draft.markdown = revised
             // Neue KI-Fassung = neue Lern-Basis; sonst hielte das Lernen Claudes Änderungen für deine.
             draft.aiMarkdown = revised
@@ -339,8 +342,10 @@ final class DraftPipeline {
         case .whole:
             passage = current
             context = "Thema: \(draft.topic)"
-        case .passage(let text):
-            guard current.contains(text) else { throw AppError.passageNotFound }
+        case .passage(let index, let text):
+            guard MarkdownTools.paragraphRange(index: index, text: text, in: current) != nil else {
+                throw AppError.passageNotFound
+            }
             passage = text
             context = "Thema: \(draft.topic)\n\nGanzer Text:\n\(current)"
         }
@@ -353,12 +358,15 @@ final class DraftPipeline {
             rememberForUndo()
             draft.markdown = replacement
             draft.aiMarkdown = replacement
-        case .passage(let text):
-            guard let range = draft.markdown.range(of: text) else { throw AppError.passageNotFound }
+        case .passage(let index, let text):
+            guard let range = MarkdownTools.paragraphRange(index: index, text: text, in: draft.markdown) else {
+                throw AppError.passageNotFound
+            }
             rememberForUndo()
             draft.markdown.replaceSubrange(range, with: replacement)
             // Dieselbe Stelle auch in der KI-Fassung ersetzen – so bleiben nur deine eigenen Änderungen übrig.
-            if let aiRange = draft.aiMarkdown.range(of: text) {
+            let aiIndex = MarkdownTools.paragraphs(in: draft.aiMarkdown).firstIndex(of: text)
+            if let aiIndex, let aiRange = MarkdownTools.paragraphRange(index: aiIndex, text: text, in: draft.aiMarkdown) {
                 draft.aiMarkdown.replaceSubrange(aiRange, with: replacement)
             } else {
                 draft.aiMarkdown = draft.markdown
@@ -434,7 +442,8 @@ final class DraftPipeline {
         switch post.status {
         case .publish:
             draft.phase = .published
-            draft.scheduledAt = nil
+            // Erscheinungsdatum merken – sonst wanderte der „Live“-Eintrag im Plan mit jeder Bearbeitung.
+            draft.scheduledAt = post.date ?? .now
         case .future:
             draft.phase = .scheduled
             draft.scheduledAt = post.date ?? requestedDate ?? draft.scheduledAt
@@ -499,9 +508,19 @@ extension DraftPipeline {
         var media: [String: WPMedia] = [:]
         let images = draft.sortedAttachments.filter { $0.kind == .image }
         let base = draft.slug.nonEmpty ?? "kopfstimme"
+        let markdown = draft.markdown
         for (index, attachment) in images.enumerated() {
+            let altText = attachment.effectiveAltText(markdown: markdown)
+            let caption = attachment.caption.nonEmpty?.trimmed
             if let cached = attachment.cachedMedia {
                 media[attachment.id] = cached
+                // Schon hochgeladen: Alt-Text/Bildunterschrift können sich seitdem geändert haben → nachziehen.
+                // Nur nach Kräften – scheitert das, geht der Post trotzdem raus.
+                if altText != nil || caption != nil {
+                    progressText = "Aktualisiere Foto \(index + 1) von \(images.count)…"
+                    _ = try? await wordpress.updateMediaDetails(id: cached.id, altText: altText, caption: caption)
+                    try checkpoint()
+                }
                 continue
             }
             guard let data = attachment.data else { continue }
@@ -519,8 +538,7 @@ extension DraftPipeline {
             }
             media[attachment.id] = uploaded
             // Alt-Text und Bildunterschrift nur nach Kräften – ein Fehler hier darf keinen Neu-Upload auslösen.
-            _ = try? await wordpress.updateMediaDetails(id: uploaded.id, altText: attachment.altText.nonEmpty,
-                                                    caption: attachment.caption.nonEmpty)
+            _ = try? await wordpress.updateMediaDetails(id: uploaded.id, altText: altText, caption: caption)
             try checkpoint()
         }
 
@@ -566,6 +584,7 @@ extension DraftPipeline {
             title: draft.displayTitle, content: content, excerpt: draft.excerpt.nonEmpty,
             status: status, date: date, slug: existingID == nil ? newSlug : nil,
             categories: categoryIDs, tags: tagIDs,
+            // `images` ist nach `order` sortiert (`sortedAttachments`) → das erste Bild ist das Beitragsbild.
             featuredMedia: images.first.flatMap { media[$0.id]?.id }, meta: meta)
 
         try checkpoint()
@@ -591,6 +610,15 @@ extension DraftPipeline {
             }
         } else {
             post = try await createAsDraft(payload, wordpress: wordpress)
+            if status != .draft, Task.isCancelled || !isDraftAlive {
+                // Stopp nach dem Anlegen: Der Post bleibt Entwurf in WordPress – nie trotzdem live.
+                if isDraftAlive {
+                    draft.wpPostID = post.id
+                    draft.wpLink = post.link?.absoluteString
+                    applyRemoteStatus(post)
+                }
+                throw CancellationError()
+            }
             if status != .draft {
                 // Erst jetzt live/geplant/ausstehend – der Post ist sicher gespeichert.
                 progressText = status == .publish ? "Veröffentliche…" : "Setze den Status…"

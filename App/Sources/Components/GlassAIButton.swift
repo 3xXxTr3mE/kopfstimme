@@ -10,7 +10,10 @@ struct GlassAIButton: View {
 
     @State private var isExpanded = false
     /// `nil` = ganzer Text, sonst der Wortlaut des gewählten Absatzes (Indizes verrutschen beim Tippen).
-    @State private var targetParagraph: String?
+    /// Gewählter Absatz (Index) – Absätze können gleich lauten, daher nicht über den Text.
+    @State private var targetParagraph: Int?
+    /// Text des gewählten Absatzes, um die Wahl nach Änderungen am Text nachzuführen.
+    @State private var targetText: String?
     @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -78,35 +81,41 @@ struct GlassAIButton: View {
             if isExpanded { withAnimation(morph) { isExpanded = false } }
         }
         #endif
+        .onChange(of: targetParagraph) { _, index in
+            targetText = index.flatMap { paragraphs.indices.contains($0) ? paragraphs[$0] : nil }
+        }
         .onChange(of: paragraphs) {
-            if let chosen = targetParagraph, !paragraphs.contains(chosen) { targetParagraph = nil }
+            guard let index = targetParagraph, let text = targetText else { return }
+            if paragraphs.indices.contains(index), paragraphs[index] == text { return }
+            targetParagraph = paragraphs.firstIndex(of: text)
+            if targetParagraph == nil { targetText = nil }
         }
     }
 
     private var target: DraftPipeline.RewriteTarget {
-        if let chosen = targetParagraph, paragraphs.contains(chosen) {
-            return .passage(chosen)
+        if let index = targetParagraph, paragraphs.indices.contains(index) {
+            return .passage(index: index, text: paragraphs[index])
         }
         return .whole
     }
 
     private var targetLabel: String {
-        guard let chosen = targetParagraph, let index = paragraphs.firstIndex(of: chosen) else { return "Ganzer Text" }
+        guard let index = targetParagraph, paragraphs.indices.contains(index) else { return "Ganzer Text" }
         return "Absatz \(index + 1)"
     }
 
     /// Für Hinweise: „den ganzen Text“ bzw. „Absatz 2“.
     private var targetDescription: String {
-        guard let chosen = targetParagraph, let index = paragraphs.firstIndex(of: chosen) else { return "den ganzen Text" }
+        guard let index = targetParagraph, paragraphs.indices.contains(index) else { return "den ganzen Text" }
         return "Absatz \(index + 1)"
     }
 
     private var targetMenu: some View {
         Menu {
             Picker("Was soll ich umschreiben?", selection: $targetParagraph) {
-                Text("Den ganzen Text").tag(String?.none)
+                Text("Den ganzen Text").tag(Int?.none)
                 ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
-                    Text("Absatz \(index + 1): \(String(paragraph.prefix(50)))…").tag(String?.some(paragraph))
+                    Text("Absatz \(index + 1): \(String(paragraph.prefix(50)))…").tag(Int?.some(index))
                 }
             }
         } label: {

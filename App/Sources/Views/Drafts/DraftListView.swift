@@ -42,6 +42,7 @@ struct DraftListView: View {
     @Query(sort: \Draft.updatedAt, order: .reverse) private var allDrafts: [Draft]
     @State private var searchText = ""
     @State private var pushedDraft: Draft?
+    @Environment(RootSelection.self) private var rootSelection
 
     /// Gefilterte Liste – pro `body` nur einmal berechnen (bei aktiver Suche wird sonst aller Text doppelt kleingeschrieben).
     private func filteredDrafts() -> [Draft] {
@@ -90,9 +91,15 @@ struct DraftListView: View {
             guard handlesNewDraftRequests, let old else { return }
             removeUntouchedDrafts(keeping: selection?.wrappedValue, only: old)
         }
+        .onChange(of: pushedDraft?.id) { old, _ in
+            guard handlesNewDraftRequests, selection == nil, let old else { return }
+            removeUntouchedDrafts(keeping: pushedDraft?.id, only: old)
+        }
         .onAppear {
+            // Pauschal nur Liegengebliebenes: Ein frischer leerer Entwurf kann gerade in einem anderen Tab
+            // oder per iCloud auf einem anderen Gerät offen sein.
             guard handlesNewDraftRequests, selection == nil, pushedDraft == nil else { return }
-            removeUntouchedDrafts(keeping: nil, only: nil)
+            removeUntouchedDrafts(keeping: nil, only: nil, olderThan: 10 * 60)
         }
     }
 
@@ -110,14 +117,24 @@ struct DraftListView: View {
         List {
             storageSection
             ForEach(drafts) { draft in
-                NavigationLink(value: draft) {
-                    DraftRow(draft: draft)
+                // Über `pushedDraft` statt `NavigationLink(value:)`: So weiß die App, welcher Entwurf offen ist,
+                // und öffnet ihn nach dem Auf-/Zuklappen des Duo in der anderen Ansicht wieder.
+                Button {
+                    pushedDraft = draft
+                } label: {
+                    HStack(spacing: 8) {
+                        DraftRow(draft: draft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
             .onDelete { delete(at: $0, in: drafts) }
-        }
-        .navigationDestination(for: Draft.self) { draft in
-            DraftDetailView(draft: draft)
         }
         .navigationDestination(item: $pushedDraft) { draft in
             DraftDetailView(draft: draft)
@@ -126,6 +143,13 @@ struct DraftListView: View {
             if DemoData.opensDraft, pushedDraft == nil, filter == .inProgress {
                 pushedDraft = allDrafts.first { $0.title == DemoData.openTitle }
             }
+            // Aus der Split-Ansicht kommend (Duo zugeklappt): den dort offenen Entwurf wieder öffnen.
+            if handlesNewDraftRequests, pushedDraft == nil, let id = rootSelection.openDraftID {
+                pushedDraft = allDrafts.first { $0.id == id }
+            }
+        }
+        .onChange(of: pushedDraft?.id) { _, new in
+            if handlesNewDraftRequests { rootSelection.openDraftID = new }
         }
     }
 
@@ -190,9 +214,12 @@ struct DraftListView: View {
     }
 
     /// Löscht unberührte leere Briefings (nicht den gerade offenen). `only`: nur diesen einen prüfen.
-    private func removeUntouchedDrafts(keeping openID: UUID?, only candidateID: UUID?) {
+    /// `olderThan`: nur Entwürfe, die mindestens so viele Sekunden alt sind.
+    private func removeUntouchedDrafts(keeping openID: UUID?, only candidateID: UUID?, olderThan age: TimeInterval = 0) {
+        let cutoff = Date.now.addingTimeInterval(-age)
         let candidates = allDrafts.filter { draft in
             draft.id != openID
+                && draft.createdAt <= cutoff
                 && (candidateID == nil || draft.id == candidateID)
                 && draft.isUntouchedEmpty
                 && app.activePipeline?.draft.id != draft.id

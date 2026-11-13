@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Aktionen des gerade fokussierten Entwurfs – für die Menüleiste (Mac, iPad mit Tastatur).
 struct DraftActions {
@@ -76,13 +79,28 @@ struct KopfstimmeCommands: Commands {
     @FocusedValue(\.editorModeActions) private var editorModeActions
     @FocusedValue(\.calendarActions) private var calendarActions
     @FocusedValue(\.ideaActions) private var ideaActions
+    @Environment(\.openWindow) private var openWindow
+
+    private static var hasOpenWindow: Bool {
+        #if os(macOS)
+        NSApplication.shared.windows.contains { $0.isVisible && !($0 is NSPanel) && $0.canBecomeMain }
+        #else
+        true
+        #endif
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Neuer Post") {
+                // Ohne offenes Fenster (Mac: letztes geschlossen) erst eins öffnen – es nimmt die Anfrage auf.
+                if !Self.hasOpenWindow { openWindow(id: KopfstimmeApp.mainWindowID) }
                 app.requestNewDraft()
             }
             .keyboardShortcut("n", modifiers: .command)
+            Button("Neues Fenster") {
+                openWindow(id: KopfstimmeApp.mainWindowID)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option])
             Button("Neue Idee") {
                 ideaActions?.newIdea()
             }

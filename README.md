@@ -32,6 +32,19 @@ Beim ersten Start:
 5. Feinschliff – Absätze umschreiben, Titel, Tags, SEO
 6. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
 
+## Teilen, Erinnerungen, Kurzbefehle
+
+- **Teilen/Exportieren** (Symbolleiste eines Entwurfs): *Als Markdown teilen* (YAML-Front-Matter mit Titel, Slug, Tags,
+  Auszug, Meta-Beschreibung, Datum; Fotos verweisen auf ihre WordPress-URL, noch nicht hochgeladene erscheinen als Hinweis),
+  *Als HTML teilen* (eigenständige Datei, Fotos eingebettet) und *Gutenberg-HTML kopieren* (für den Code-Editor in WordPress).
+  Dateiname = Slug. Code: `App/Sources/Services/DraftExport.swift`.
+- **Erinnerungen an den Redaktionsplan** (Einstellungen → Erinnerungen, je Gerät): Mitteilung „Heute vorgemerkt: …“ an
+  vorgemerkten Tagen zur gewählten Uhrzeit (Standard 9:00), optional auch, wenn ein in WordPress geplanter Post erscheinen
+  sollte. Geplant werden die nächsten 30 Tage, neu berechnet bei Start, Rückkehr in die App, jedem Speichern und iCloud-Importen.
+  Code: `App/Sources/Services/PlanReminders.swift`.
+- **„Idee speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt eine Idee in der
+  Inbox an, ohne die App zu öffnen. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
+
 ## Aufbau
 
 | Pfad | Inhalt |
@@ -72,6 +85,9 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demo YES` | Beispielentwürfe im Arbeitsspeicher, Onboarding/Einwilligung übersprungen |
 | `-demoSection drafts\|ideas\|plan\|style\|settings` | Startbereich |
 | `-demoOpen YES` | öffnet den Beispielentwurf im Feinschliff |
+| `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
+| `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |
+| `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
 ```bash

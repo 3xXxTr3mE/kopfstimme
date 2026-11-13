@@ -58,6 +58,8 @@ struct EditorView: View {
                     .pickerStyle(.segmented)
                     .fixedSize()
                 }
+                // Der Picker bringt sein eigenes Glas mit – sonst doppelter Rand.
+                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
@@ -90,6 +92,8 @@ struct EditorView: View {
             .font(.body)
             .lineSpacing(6)
             .scrollContentBackground(.hidden)
+            // Platz unter der letzten Zeile: Sie lässt sich über die KI-Kapsel und „Neuer Gedanke“ hinausscrollen.
+            .contentMargins(.bottom, 96, for: .scrollContent)
             .frame(maxWidth: 720)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,7 +127,8 @@ struct EditorView: View {
                 }
                 .frame(maxWidth: 720)
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 96)
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: draft.markdown) {

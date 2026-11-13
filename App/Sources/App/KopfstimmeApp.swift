@@ -6,24 +6,29 @@ import SwiftData
 struct KopfstimmeApp: App {
     @State private var appModel = AppModel()
     @State private var quickCapture = QuickCaptureRouter.shared
+    @Environment(\.scenePhase) private var scenePhase
     private let container: ModelContainer
+    /// Kennung des Hauptfensters – für „Neues Fenster“ und ⌘N ohne offenes Fenster (Mac).
+    static let mainWindowID = "main"
 
     init() {
-        #if DEBUG
-        // Startargument `-initCloudKitSchema YES`: CloudKit-Schema anlegen (siehe CloudKitSchema.swift).
-        if CloudKitSchema.isRequested { CloudKitSchema.initialize() }
-        #endif
-        container = DemoData.isActive ? DemoData.container() : ModelContainerFactory.make()
+        // Ein Container für den ganzen Prozess – auch App Intents (z. B. „Idee speichern“) nutzen ihn.
+        container = ModelContainerFactory.shared
+        PlanReminders.shared.start(container: container)
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
         }
         .modelContainer(container)
+        .onChange(of: scenePhase) { _, phase in
+            // Änderungen am Plan können per iCloud von anderen Geräten gekommen sein.
+            if phase == .active { PlanReminders.shared.refresh() }
+        }
         .commands {
             KopfstimmeCommands(app: appModel)
         }
@@ -73,7 +78,19 @@ enum ModelContainerFactory {
 
     static let storeName = "Kopfstimme"
 
-    static func make() -> ModelContainer {
+    /// Der einzige Container im Prozess (App, App Intents, Export, Erinnerungen). Zwei CloudKit-Container
+    /// auf demselben Store würden sich beim Sync in die Quere kommen – darum nur über diese Eigenschaft.
+    /// Im Demo-Modus sind es die Beispieldaten im Arbeitsspeicher.
+    static let shared: ModelContainer = {
+        #if DEBUG
+        // Startargument `-initCloudKitSchema YES`: CloudKit-Schema anlegen (siehe CloudKitSchema.swift).
+        if CloudKitSchema.isRequested { CloudKitSchema.initialize() }
+        #endif
+        return DemoData.isActive ? DemoData.container() : make()
+    }()
+
+    /// Baut einen neuen Container – nur über `shared` aufrufen.
+    private static func make() -> ModelContainer {
         let schema = Schema([Draft.self, DraftAttachment.self, StyleProfile.self])
         var errors: [String] = []
 

@@ -7,16 +7,25 @@ import SwiftData
 /// - `-demo YES` – Speicher nur im Arbeitsspeicher mit Beispielentwürfen, Onboarding übersprungen.
 /// - `-demoSection drafts|ideas|plan|style|settings` – Startbereich.
 /// - `-demoOpen YES` – öffnet direkt den Beispielentwurf im Feinschliff.
+/// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.
+/// - `-demoPlan calendar|ideas|live` – Bereich im Plan-Tab (iPhone).
+/// - `-demoCalendar month|agenda` – Ansicht des Redaktionsplans.
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
     static var isActive: Bool { UserDefaults.standard.bool(forKey: "demo") }
     static var section: String? { isActive ? UserDefaults.standard.string(forKey: "demoSection") : nil }
     static var opensDraft: Bool { isActive && UserDefaults.standard.bool(forKey: "demoOpen") }
+    static var showsInspector: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoInspector") }
+    static var planSegment: String? { isActive ? UserDefaults.standard.string(forKey: "demoPlan") : nil }
+    static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
     #else
     static let isActive = false
     static let section: String? = nil
     static let opensDraft = false
+    static let showsInspector = false
+    static let planSegment: String? = nil
+    static let calendarMode: String? = nil
     #endif
 
     /// Titel des Entwurfs, den `-demoOpen` öffnet.

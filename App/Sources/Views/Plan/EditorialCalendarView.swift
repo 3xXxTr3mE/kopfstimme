@@ -28,14 +28,19 @@ struct EditorialCalendarView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
-    @State private var mode: Mode = .month
+    /// Bleibt je Fenster erhalten – auch über Drehen, Zuklappen und Neustart hinweg.
+    @SceneStorage("plan.calendarMode") private var mode: Mode = .month
     @State private var month = PlanCalendar.startOfMonth(for: .now)
     @State private var selectedDay = PlanCalendar.calendar.startOfDay(for: .now)
     @State private var pushedDraft: Draft?
     @State private var planningDraft: Draft?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     /// Bei Bedienungshilfen-Schriftgrößen passt kein Monatsraster – dann immer die Agenda.
     private var usesAgendaOnly: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -53,19 +58,16 @@ struct EditorialCalendarView: View {
         }
         .navigationTitle("Redaktionsplan")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if !usesAgendaOnly {
-                Picker("Ansicht", selection: $mode) {
-                    ForEach(Mode.allCases) { item in
-                        Image(systemName: item.symbol)
-                            .accessibilityLabel(item.title)
-                            .tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .help("Monat oder Agenda")
+            if !usesAgendaOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    modeControl
                 }
             }
+        }
+        // Überfällige „geplante“ Posts in WordPress nachfragen, alten Post-Cache auffrischen.
+        .task { await app.refreshPlan(in: context) }
+        .onAppear {
+            if let demo = DemoData.calendarMode.flatMap(Mode.init(rawValue:)) { mode = demo }
         }
         .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
         .sheet(item: $planningDraft) { draft in
@@ -74,6 +76,40 @@ struct EditorialCalendarView: View {
             }
             .measuresDisplayFold()
         }
+    }
+
+    /// iPhone: ein Knopf, der umschaltet – ein segmentierter Picker bekäme in der Glas-Symbolleiste einen
+    /// doppelten Rand und drängt auf dem schmalen Außendisplay des Duo den Bereichs-Picker zusammen.
+    /// Mac/iPad behalten den Picker (dort ist Platz, und beide Optionen sind sichtbar).
+    @ViewBuilder
+    private var modeControl: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .compact {
+            let next: Mode = mode == .month ? .agenda : .month
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { mode = next }
+            } label: {
+                Label(next == .agenda ? "Als Agenda zeigen" : "Als Monat zeigen", systemImage: next.symbol)
+            }
+            .help(next == .agenda ? "Als Agenda zeigen" : "Als Monat zeigen")
+        } else {
+            modePicker
+        }
+        #else
+        modePicker
+        #endif
+    }
+
+    private var modePicker: some View {
+        Picker("Ansicht", selection: $mode) {
+            ForEach(Mode.allCases) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .labelStyle(.iconOnly)
+                    .tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .help("Monat oder Agenda")
     }
 
     // MARK: Monat
@@ -197,12 +233,18 @@ struct EditorialCalendarView: View {
                 Text("Ideen ohne Termin")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if PlanCalendar.isPast(selectedDay) {
+                        Text("Wähl im Kalender einen Tag ab heute, um eine Idee vorzumerken.")
+                    } else {
+                        Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 FlowLayout(spacing: 8) {
                     ForEach(ideas.prefix(20)) { idea in
-                        IdeaChip(draft: idea, day: selectedDay,
+                        IdeaChip(draft: idea, day: selectedDay, isEnabled: !PlanCalendar.isPast(selectedDay),
                                  onChooseDay: { planningDraft = idea }) {
                             idea.planAnnouncing(on: selectedDay)
                         }
@@ -306,13 +348,19 @@ struct EditorialCalendarView: View {
     }
 
     /// Per Drag & Drop abgelegte Ideen bzw. Entwürfe (UUID-Strings) für den Tag vormerken.
-    private func planDrop(_ ids: [String], on day: Date) {
+    /// Meldet nur Erfolg, wenn wirklich etwas vorgemerkt wurde (sonst springt das Ziehen zurück).
+    private func planDrop(_ ids: [String], on day: Date) -> Bool {
         let uuids = Set(ids.compactMap { UUID(uuidString: $0.trimmed) })
-        guard !uuids.isEmpty else { return }
+        guard !uuids.isEmpty, !PlanCalendar.isPast(day) else { return false }
+        var planned = false
         for draft in drafts where uuids.contains(draft.id) {
-            draft.planAnnouncing(on: day)
+            if draft.plan(on: day) { planned = true }
         }
-        selectedDay = PlanCalendar.calendar.startOfDay(for: day)
+        if planned {
+            selectedDay = PlanCalendar.calendar.startOfDay(for: day)
+            Announcer.announce("Vorgemerkt für \(PlanCalendar.dayTitle(day)).")
+        }
+        return planned
     }
 }
 
@@ -324,7 +372,7 @@ private struct MonthGrid: View {
     let schedule: PlanSchedule
     let selectedDay: Date
     let onSelect: (Date) -> Void
-    let onDrop: ([String], Date) -> Void
+    let onDrop: ([String], Date) -> Bool
 
     private struct Cell: Identifiable {
         let id: Int
@@ -377,7 +425,6 @@ private struct MonthGrid: View {
                     .buttonStyle(.plain)
                     .dropDestination(for: String.self) { ids, _ in
                         onDrop(ids, date)
-                        return true
                     }
                 } else {
                     Color.clear
@@ -507,6 +554,8 @@ private struct IdeaChip: View {
     let draft: Draft
     /// Der Tag, für den ein Tipp die Idee vormerkt.
     let day: Date
+    /// `false`, solange ein vergangener Tag gewählt ist – Tippen merkt dann nichts vor.
+    var isEnabled = true
     let onChooseDay: () -> Void
     let onTap: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -514,7 +563,7 @@ private struct IdeaChip: View {
     var body: some View {
         let dragID = draft.id.uuidString
         let isLarge = dynamicTypeSize.isAccessibilitySize
-        Button(action: onTap) {
+        Button(action: { if isEnabled { onTap() } else { onChooseDay() } }) {
             Label {
                 Text(draft.displayTitle)
                     .lineLimit(isLarge ? 4 : 1)
@@ -537,7 +586,7 @@ private struct IdeaChip: View {
             Button("Anderen Tag wählen", action: onChooseDay)
         }
         .accessibilityLabel("Idee: \(draft.displayTitle)")
-        .accessibilityHint("Merkt die Idee für \(PlanCalendar.dayTitle(day)) vor")
+        .accessibilityHint(isEnabled ? "Merkt die Idee für \(PlanCalendar.dayTitle(day)) vor" : "Wählt einen Tag aus")
     }
 }
 

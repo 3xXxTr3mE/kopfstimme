@@ -1,6 +1,17 @@
 import SwiftUI
 import SwiftData
 
+/// Was gerade offen ist (Bereich, Entwurf) – überlebt den Wechsel zwischen Tab- und Split-Ansicht.
+/// Der passiert beim Auf- und Zuklappen des iPhone Duo, beim Drehen großer iPhones und bei schmal
+/// gezogenen iPad-Fenstern; ohne das stündest du danach wieder in der leeren Entwurfsliste.
+@Observable @MainActor
+final class RootSelection {
+    /// `SidebarSection.rawValue` des zuletzt gezeigten Bereichs.
+    var area: String?
+    /// Der zuletzt offene Entwurf.
+    var openDraftID: UUID?
+}
+
 /// Wurzel: iPhone → Tabs, iPad/Mac → dreispaltige Split-Ansicht. Zeigt beim ersten Start das Onboarding.
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -12,6 +23,7 @@ struct RootView: View {
     /// Bestandsnutzer ohne Einwilligung bekommen nur den Datenschutz-Schritt.
     @State private var consentOnly = false
     @AppStorage("aiConsentGiven") private var aiConsentGiven = false
+    @State private var rootSelection = RootSelection()
 
     var body: some View {
         Group {
@@ -25,6 +37,7 @@ struct RootView: View {
             SplitRootView()
             #endif
         }
+        .environment(rootSelection)
         // iPhone Duo: Falz einmal je Fenster messen und als `\.displayFold` weitergeben.
         .measuresDisplayFold()
         .task {
@@ -104,6 +117,7 @@ struct SplitRootView: View {
     @Environment(AppModel.self) private var app
     @Environment(QuickCaptureRouter.self) private var quickCapture
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
+    @Environment(RootSelection.self) private var rootSelection
     @State private var section: SidebarSection? = DemoData.section.flatMap(SidebarSection.init(rawValue:)) ?? .drafts
     @State private var selectedDraftID: UUID?
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -167,7 +181,12 @@ struct SplitRootView: View {
             if DemoData.opensDraft {
                 selectedDraftID = drafts.first { $0.title == DemoData.openTitle }?.id
             }
+            // Nach dem Wechsel aus der Tab-Ansicht (z. B. Duo aufgeklappt) dort weitermachen.
+            if let area = rootSelection.area.flatMap(SidebarSection.init(rawValue:)) { section = area }
+            if let id = rootSelection.openDraftID, drafts.contains(where: { $0.id == id }) { selectedDraftID = id }
         }
+        .onChange(of: section) { _, new in rootSelection.area = new?.rawValue }
+        .onChange(of: selectedDraftID) { _, new in rootSelection.openDraftID = new }
         .onChange(of: app.pendingNewDraft) {
             if app.pendingNewDraft, section?.filter == nil || section == .scheduled || section == .published {
                 section = .drafts
@@ -263,7 +282,27 @@ struct PhoneRootView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(QuickCaptureRouter.self) private var quickCapture
+    @Environment(RootSelection.self) private var rootSelection
     @State private var tab: AppTab = Self.initialTab
+
+    private static func tab(for area: SidebarSection) -> AppTab {
+        switch area {
+        case .drafts: .drafts
+        case .ideas, .plan, .scheduled, .published: .plan
+        case .style: .style
+        case .settings: .settings
+        }
+    }
+
+    private static func area(for tab: AppTab) -> SidebarSection? {
+        switch tab {
+        case .drafts: .drafts
+        case .plan: .plan
+        case .style: .style
+        case .settings: .settings
+        case .search: nil
+        }
+    }
 
     /// Starttab – `.drafts`, außer der Demo-Modus wünscht einen anderen.
     private static var initialTab: AppTab {
@@ -313,6 +352,18 @@ struct PhoneRootView: View {
         }
         .onChange(of: app.pendingNewDraft) {
             if app.pendingNewDraft { tab = .drafts }
+        }
+        .onAppear {
+            // Nach dem Wechsel aus der Split-Ansicht (z. B. Duo zugeklappt): ein offener Entwurf öffnet sich
+            // im Tab „Entwürfe“ wieder, sonst gilt der zuletzt gezeigte Bereich.
+            if rootSelection.openDraftID != nil {
+                tab = .drafts
+            } else if let area = rootSelection.area.flatMap(SidebarSection.init(rawValue:)) {
+                tab = Self.tab(for: area)
+            }
+        }
+        .onChange(of: tab) { _, new in
+            if let area = Self.area(for: new) { rootSelection.area = area.rawValue }
         }
         .onChange(of: quickCapture.createdDraftID) { _, id in
             // Eingesprochener Gedanke → Plan-Tab; `PlanView` schaltet auf „Ideen“ und hebt ihn hervor.

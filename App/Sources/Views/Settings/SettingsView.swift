@@ -1,6 +1,9 @@
 import SwiftUI
 import SwiftData
 import KopfstimmeKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// Einstellungen: Zugänge, Modelle, Schalter, Kosten, Über.
 struct SettingsView: View {
@@ -40,6 +43,8 @@ struct SettingsView: View {
             } footer: {
                 Text("Der Stil-Check lässt Opus den Text gegen deinen Stil prüfen und überarbeiten. SEO-Felder brauchen das Plugin „kopfstimme-seo-fields.php“ in wp-content/mu-plugins.")
             }
+
+            PlanReminderSection()
 
             Section {
                 WordPressConnectFields()
@@ -86,5 +91,93 @@ struct SettingsView: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(version) (\(build))"
+    }
+}
+
+/// Erinnerungen an vorgemerkte Tage im Redaktionsplan – gilt nur für dieses Gerät.
+private struct PlanReminderSection: View {
+    @AppStorage(SettingsKey.planReminders) private var isEnabled = false
+    @AppStorage(SettingsKey.planReminderMinutes) private var minutes = PlanReminders.defaultMinutes
+    @AppStorage(SettingsKey.planPublishReminders) private var publishReminders = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isDenied = false
+    @State private var isAsking = false
+
+    var body: some View {
+        Section {
+            Toggle("An vorgemerkte Tage erinnern", isOn: toggleBinding)
+                .disabled(isAsking)
+            if isEnabled {
+                DatePicker("Uhrzeit", selection: timeBinding, displayedComponents: .hourAndMinute)
+                Toggle("Bescheid geben, wenn ein geplanter Post erscheint", isOn: $publishReminders)
+            }
+            if isDenied {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Mitteilungen sind für Kopfstimme aus.", systemImage: "bell.slash")
+                        .foregroundStyle(.secondary)
+                    if let url = Self.notificationSettingsURL {
+                        Link("In den Einstellungen erlauben", destination: url)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Erinnerungen")
+        } footer: {
+            Text("Gilt nur auf diesem Gerät. Du bekommst morgens eine Mitteilung „Heute vorgemerkt: …“ – für die nächsten 30 Tage, Änderungen aus iCloud inklusive.")
+        }
+        .task { await updateDenied() }
+        .onChange(of: scenePhase) { _, phase in
+            // Zurück aus den Systemeinstellungen: Erlaubnis neu prüfen.
+            if phase == .active { Task { await updateDenied() } }
+        }
+        .onChange(of: minutes) { PlanReminders.shared.refresh(force: true) }
+        .onChange(of: publishReminders) { PlanReminders.shared.refresh(force: true) }
+    }
+
+    /// Einschalten fragt erst jetzt nach der Erlaubnis; bei Ablehnung bleibt der Schalter aus.
+    private var toggleBinding: Binding<Bool> {
+        Binding(
+            get: { isEnabled },
+            set: { newValue in
+                guard newValue else {
+                    isEnabled = false
+                    PlanReminders.shared.refresh(force: true)
+                    return
+                }
+                isAsking = true
+                Task {
+                    let granted = await PlanReminders.shared.requestAuthorization()
+                    isAsking = false
+                    isDenied = !granted
+                    isEnabled = granted
+                    PlanReminders.shared.refresh(force: true)
+                }
+            }
+        )
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                minutes = (parts.hour ?? 9) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+
+    private func updateDenied() async {
+        isDenied = await PlanReminders.shared.isDenied()
+    }
+
+    private static var notificationSettingsURL: URL? {
+        #if os(iOS)
+        URL(string: UIApplication.openNotificationSettingsURLString)
+        #else
+        URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+        #endif
     }
 }
