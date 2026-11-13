@@ -276,10 +276,13 @@ struct PhoneRootView: View {
     }
 
     var body: some View {
+        // Große Titel in der Zeile der Symbolleiste (`.inlineLarge`) – sonst steht der Titel unter
+        // den Knöpfen, und eine leere Liste wirkt nach unten gerutscht.
         TabView(selection: $tab) {
             Tab("Entwürfe", systemImage: "square.and.pencil", value: AppTab.drafts) {
                 NavigationStack {
                     DraftListView(filter: .inProgress, handlesNewDraftRequests: true)
+                        .toolbarTitleDisplayMode(.inlineLarge)
                 }
             }
             // „Geplant & Live“ steckt jetzt im Plan (Segment „Live“) – so bleibt's bei fünf Tabs inkl. Suche.
@@ -289,14 +292,15 @@ struct PhoneRootView: View {
                 }
             }
             Tab("Stil", systemImage: "wand.and.sparkles", value: AppTab.style) {
-                NavigationStack { StyleView() }
+                NavigationStack { StyleView().toolbarTitleDisplayMode(.inlineLarge) }
             }
             Tab("Einstellungen", systemImage: "gearshape", value: AppTab.settings) {
-                NavigationStack { SettingsView() }
+                NavigationStack { SettingsView().toolbarTitleDisplayMode(.inlineLarge) }
             }
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack {
                     DraftListView(filter: .all, isSearchable: true)
+                        .toolbarTitleDisplayMode(.inlineLarge)
                 }
             }
         }
