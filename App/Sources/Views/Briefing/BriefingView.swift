@@ -21,10 +21,15 @@ struct BriefingView: View {
                 TextEditor(text: $draft.notes)
                     .frame(minHeight: 120)
                     .accessibilityLabel("Stichpunkte")
+                VoiceCaptureButton(title: "Stichpunkte einsprechen") { text in
+                    draft.notes = draft.notes.appendingVoiceText(text)
+                    draft.updatedAt = .now
+                }
+                .offersCleanup()
             } header: {
                 Text("Stichpunkte")
             } footer: {
-                Text("Alles, was dir einfällt – gern unsortiert.")
+                Text("Alles, was dir einfällt – gern unsortiert. Oder sprich es einfach ein.")
             }
 
             Section("Stimmung") {
@@ -45,6 +50,10 @@ struct BriefingView: View {
                 TextEditor(text: $draft.personalMoment)
                     .frame(minHeight: 90)
                     .accessibilityLabel("Was hat das mit dir gemacht?")
+                VoiceCaptureButton(title: "Moment einsprechen") { text in
+                    draft.personalMoment = draft.personalMoment.appendingVoiceText(text)
+                    draft.updatedAt = .now
+                }
             } header: {
                 Text("Was hat das mit dir gemacht?")
             } footer: {

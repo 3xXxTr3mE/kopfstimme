@@ -5,12 +5,15 @@ import SwiftData
 @main
 struct KopfstimmeApp: App {
     @State private var appModel = AppModel()
+    @State private var quickCapture = QuickCaptureRouter.shared
     private let container = ModelContainerFactory.make()
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .quickCaptureSheet()
                 .environment(appModel)
+                .environment(quickCapture)
         }
         .modelContainer(container)
         .commands {
