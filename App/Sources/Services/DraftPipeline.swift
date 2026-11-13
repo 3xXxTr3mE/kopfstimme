@@ -417,9 +417,10 @@ final class DraftPipeline {
         try checkpoint()
         switch remote.status {
         case .future:
+            // Noch nicht erschienen → Newsletter/Mastodon-Wahl darf sich noch ändern.
             try await upload(status: .future, date: remote.date ?? draft.scheduledAt)
         case .publish:
-            try await upload(status: .publish, date: nil)   // Datum bleibt, wie es ist
+            try await upload(status: .publish, date: nil, distribute: false)   // Datum bleibt, wie es ist
         case .draft, .pending, .private:
             applyRemoteStatus(remote)
             throw AppError.noLongerLive
@@ -501,7 +502,7 @@ extension DraftPipeline {
     /// - Vor dem Anlegen wird vermerkt, dass ein Anlegen läuft. Kam die Antwort nie an (Timeout), sucht der
     ///   nächste Versuch erst nach dem Post (Slug, sonst Titel), bevor er neu anlegt.
     @discardableResult
-    private func upload(status: PostStatus, date: Date?) async throws -> WPPost {
+    private func upload(status: PostStatus, date: Date?, distribute: Bool = true) async throws -> WPPost {
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
         guard draft.markdown.nonEmpty != nil else { throw AppError.emptyDraft }
 
@@ -554,15 +555,15 @@ extension DraftPipeline {
             tagIDs = try await wordpress.ensureTagIDs(names: tagNames)
         }
 
-        var meta: [String: String] = [:]
-        if SettingsKey.sendSEOEnabled {
-            if let seoTitle = draft.seoTitle.nonEmpty {
-                meta["_yoast_wpseo_title"] = seoTitle
-                meta["rank_math_title"] = seoTitle
-            }
-            if let description = draft.metaDescription.nonEmpty {
-                meta["_yoast_wpseo_metadesc"] = description
-                meta["rank_math_description"] = description
+        // Nur Felder, die der Blog per REST registriert hat – unbekannte verwirft WordPress kommentarlos.
+        var meta: [String: JSONValue] = [:]
+        var features = app.siteFeatures
+        if features == nil { features = await app.refreshSiteFeatures() }
+        if let features {
+            meta = features.seoMeta(title: draft.seoTitle.nonEmpty, description: draft.metaDescription.nonEmpty)
+            // Newsletter/Mastodon nur, solange der Post noch nicht live war: Die Mail geht einmal beim Erscheinen raus.
+            if distribute {
+                meta.merge(features.distributionMeta(PublishOptionsStore.options(for: draft.id))) { _, new in new }
             }
         }
 

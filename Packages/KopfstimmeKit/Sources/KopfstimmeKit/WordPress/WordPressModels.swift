@@ -117,11 +117,13 @@ public struct PostPayload: Sendable, Equatable {
     public var categories: [Int]
     public var tags: [Int]
     public var featuredMedia: Int?
-    public var meta: [String: String]   // z. B. Yoast/RankMath, nur wenn per REST freigegeben
+    /// Post-Meta – nur Schlüssel, die der Blog per REST registriert hat (siehe `WPSiteFeatures`),
+    /// sonst verwirft WordPress sie kommentarlos.
+    public var meta: [String: JSONValue]
 
     public init(title: String, content: String, excerpt: String? = nil, status: PostStatus = .draft,
                 date: Date? = nil, slug: String? = nil, categories: [Int] = [], tags: [Int] = [],
-                featuredMedia: Int? = nil, meta: [String: String] = [:]) {
+                featuredMedia: Int? = nil, meta: [String: JSONValue] = [:]) {
         self.title = title
         self.content = content
         self.excerpt = excerpt
@@ -166,7 +168,7 @@ struct WPPostBody: Encodable {
     let categories: [Int]?
     let tags: [Int]?
     let featuredMedia: Int?
-    let meta: [String: String]?
+    let meta: [String: JSONValue]?
 
     enum CodingKeys: String, CodingKey {
         case title, content, excerpt, status

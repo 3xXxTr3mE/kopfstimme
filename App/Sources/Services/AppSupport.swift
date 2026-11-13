@@ -4,7 +4,6 @@ import KopfstimmeKit
 /// Schlüssel für einfache Einstellungen in den UserDefaults (keine Geheimnisse!).
 enum SettingsKey {
     static let styleCheck = "styleCheckEnabled"
-    static let sendSEO = "sendSEOFields"
     static let onboarded = "onboardingCompleted"
     static let wordpressAppID = "wordpressAppID"
     /// Autor- und Blog-Angaben aus WordPress (kein Geheimnis, daher UserDefaults).
@@ -34,8 +33,31 @@ enum SettingsKey {
         UserDefaults.standard.object(forKey: styleCheck) as? Bool ?? true
     }
 
-    static var sendSEOEnabled: Bool {
-        UserDefaults.standard.bool(forKey: sendSEO)
+    /// Standard für neue Posts: per Jetpack-Newsletter an Abonnenten mailen (je Gerät).
+    static let publishEmailSubscribers = "publishEmailSubscribers"
+    /// Standard für neue Posts: per „Share on Mastodon“ teilen (je Gerät).
+    static let publishShareMastodon = "publishShareMastodon"
+    /// Was der verbundene Blog per REST annimmt (Cache, kein Geheimnis).
+    static let siteFeatures = "wordpressSiteFeatures"
+
+    static var storedSiteFeatures: WPSiteFeatures? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: siteFeatures) else { return nil }
+            return try? JSONDecoder().decode(WPSiteFeatures.self, from: data)
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: siteFeatures)
+            } else {
+                UserDefaults.standard.removeObject(forKey: siteFeatures)
+            }
+        }
+    }
+
+    static var defaultPublishOptions: PublishOptions {
+        let defaults = UserDefaults.standard
+        return PublishOptions(emailSubscribers: defaults.object(forKey: publishEmailSubscribers) as? Bool ?? true,
+                              shareOnMastodon: defaults.object(forKey: publishShareMastodon) as? Bool ?? true)
     }
 
     /// Stabile App-ID für die WordPress-Anwendungspasswort-Freigabe.
@@ -46,6 +68,29 @@ enum SettingsKey {
         let id = UUID()
         UserDefaults.standard.set(id.uuidString, forKey: wordpressAppID)
         return id
+    }
+}
+
+/// Newsletter/Mastodon je Entwurf. Bewusst in den UserDefaults (je Gerät) statt im synchronisierten Modell:
+/// Ein neues SwiftData-Feld bräuchte ein neues CloudKit-Schema. Der Bestätigungsdialog nennt deshalb immer,
+/// was beim Erscheinen passiert.
+enum PublishOptionsStore {
+    private static func key(_ id: UUID) -> String { "publishOptions.\(id.uuidString)" }
+
+    static func options(for id: UUID) -> PublishOptions {
+        guard let data = UserDefaults.standard.data(forKey: key(id)),
+              let stored = try? JSONDecoder().decode(PublishOptions.self, from: data) else {
+            return SettingsKey.defaultPublishOptions
+        }
+        return stored
+    }
+
+    static func set(_ options: PublishOptions, for id: UUID) {
+        if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: key(id)) }
+    }
+
+    static func remove(for id: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(id))
     }
 }
 

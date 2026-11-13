@@ -49,6 +49,18 @@ public actor WordPressClient {
                                               method: "DELETE"))
     }
 
+    /// Was der Blog per REST annimmt (SEO-Felder, Jetpack-Newsletter, Mastodon …).
+    /// GET /wp-json?_fields=namespaces und OPTIONS /wp-json/wp/v2/posts.
+    public func siteFeatures() async throws -> WPSiteFeatures {
+        let text = WordPressAuth.siteBase(credentials.siteURL) + "/wp-json/"
+        guard var components = URLComponents(string: text) else { throw KopfstimmeError.invalidURL(text) }
+        components.queryItems = [URLQueryItem(name: "_fields", value: "namespaces")]
+        guard let indexURL = components.url else { throw KopfstimmeError.invalidURL(text) }
+        let (index, _) = try await perform(try makeRequest(indexURL))
+        let (schema, _) = try await perform(try makeRequest(try endpoint("posts"), method: "OPTIONS"))
+        return try WPSiteFeatures.parse(index: index, postsSchema: schema)
+    }
+
     // MARK: - Posts
 
     /// Sucht Posts mit genau diesem Slug in allen bearbeitbaren Status (für die Duplikat-Prüfung nach Timeouts).

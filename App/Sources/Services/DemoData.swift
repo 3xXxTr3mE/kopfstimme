@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import KopfstimmeKit
 
 /// Beispieldaten für Simulator, Screenshots und Layout-Tests – nur in Debug-Builds.
 ///
@@ -27,6 +28,14 @@ enum DemoData {
     static let planSegment: String? = nil
     static let calendarMode: String? = nil
     #endif
+
+    /// Blog-Funktionen wie bei einem Blog mit Jetpack und „Share on Mastodon“ (nur im Demo-Modus).
+    static var siteFeatures: WPSiteFeatures? {
+        guard isActive else { return nil }
+        return WPSiteFeatures(namespaces: ["wp/v2", "jetpack/v4"], postFields: ["meta"],
+                              postMetaKeys: ["advanced_seo_description", "jetpack_seo_html_title",
+                                             "_jetpack_dont_email_post_to_subs", "_share_on_mastodon"])
+    }
 
     /// Titel des Entwurfs, den `-demoOpen` öffnet.
     static let openTitle = "Warum ich wieder mit der Kamera spazieren gehe"

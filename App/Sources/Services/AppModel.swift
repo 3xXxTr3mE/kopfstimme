@@ -35,6 +35,8 @@ final class AppModel {
 
     private(set) var corpus: [WPPost] = []
     private(set) var categories: [WPTerm] = []
+    /// Was der Blog per REST annimmt (SEO-Felder, Newsletter, Mastodon). Gecacht, beim Start aufgefrischt.
+    private(set) var siteFeatures: WPSiteFeatures? = DemoData.siteFeatures ?? SettingsKey.storedSiteFeatures
     private(set) var corpusUpdatedAt: Date?
 
     private(set) var isOnboarded: Bool
@@ -105,7 +107,19 @@ final class AppModel {
                 if !isCancellation(error) { report("Kategorien konnten nicht geladen werden: \(userMessage(for: error))") }
             }
             await refreshAuthorProfile()
+            await refreshSiteFeatures()
         }
+    }
+
+    /// Fragt ab, was der Blog per REST annimmt. Scheitert das, bleibt der letzte Stand (best effort).
+    @discardableResult
+    func refreshSiteFeatures() async -> WPSiteFeatures? {
+        guard let wordpress else { return siteFeatures }
+        if let fresh = try? await wordpress.siteFeatures() {
+            siteFeatures = fresh
+            SettingsKey.storedSiteFeatures = fresh
+        }
+        return siteFeatures
     }
 
     private func report(_ issue: String) {
@@ -195,6 +209,8 @@ final class AppModel {
         let previousHost = UserDefaults.standard.string(forKey: Self.lastBlogHostKey)
         let newHost = Self.bareHost(credentials.siteURL)
         if let previousHost, previousHost != newHost {
+            siteFeatures = nil
+            SettingsKey.storedSiteFeatures = nil
             // Anderer Blog: Korpus des alten Blogs verwerfen, Dossier passt nicht mehr.
             await clearCorpus()
             styleNeedsRelearn = true
@@ -213,6 +229,7 @@ final class AppModel {
             if !isCancellation(error) { report("Kategorien konnten nicht geladen werden: \(userMessage(for: error))") }
         }
         await refreshAuthorProfile()
+        await refreshSiteFeatures()
     }
 
     /// Für den Browser-Weg: prüft, dass der Rückruf vom angefragten Blog stammt (Host, `www.` egal) und https ist.
@@ -234,6 +251,8 @@ final class AppModel {
         wordpressCredentials = nil
         wordpressState = .none
         categories = []
+        siteFeatures = nil
+        SettingsKey.storedSiteFeatures = nil
         corpus = []
         corpusUpdatedAt = nil
         setAuthorProfile(.neutral)

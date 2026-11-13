@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import PhotosUI
+import KopfstimmeKit
 import UniformTypeIdentifiers
 
 /// Fotos und PDFs als Material. Fotos werden sofort verkleinert und ohne EXIF/GPS gespeichert.
@@ -60,6 +61,12 @@ struct MaterialSection: View {
         #if os(macOS)
         .dropDestination(for: URL.self) { urls, _ in
             Task { await importFiles(urls) }
+            return true
+        }
+        #else
+        // iPad/iPhone: Fotos per Drag & Drop, z. B. aus der Fotos-App daneben.
+        .onDrop(of: [.image], isTargeted: nil) { providers in
+            Task { await importDropped(providers) }
             return true
         }
         #endif
@@ -122,11 +129,23 @@ struct MaterialSection: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if draft.markdown.nonEmpty != nil, !isInText(attachment) {
+                        Button {
+                            insertIntoText(attachment)
+                        } label: {
+                            Label("Steht noch nicht im Text – ans Ende einfügen", systemImage: "text.badge.plus")
+                                .font(.footnote)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
             }
         }
         .padding(.vertical, 2)
         .contextMenu {
+            if attachment.kind == .image, draft.markdown.nonEmpty != nil, !isInText(attachment) {
+                Button("Ans Textende einfügen", systemImage: "text.badge.plus") { insertIntoText(attachment) }
+            }
             if attachment.kind == .image && !isFeatured {
                 Button("Als Beitragsbild", systemImage: "star") { makeFeatured(attachment) }
             }
@@ -151,6 +170,9 @@ struct MaterialSection: View {
         #endif
         // VoiceOver: Sortieren und Beitragsbild ohne Kontextmenü erreichbar.
         .accessibilityActions {
+            if attachment.kind == .image, draft.markdown.nonEmpty != nil, !isInText(attachment) {
+                Button("Ans Textende einfügen") { insertIntoText(attachment) }
+            }
             if attachment.kind == .image && !isFeatured {
                 Button("Als Beitragsbild") { makeFeatured(attachment) }
             }
@@ -161,6 +183,32 @@ struct MaterialSection: View {
                 Button("Nach hinten") { shift(attachment, by: 1) }
             }
         }
+    }
+
+    // MARK: Im Text
+
+    private func isInText(_ attachment: DraftAttachment) -> Bool {
+        draft.markdown.contains(Gutenberg.imageScheme + attachment.id)
+    }
+
+    /// Hängt `![Alt](kopfstimme-image://<id> "Unterschrift")` als eigenen Absatz ans Textende –
+    /// verschieben kannst du die Zeile danach im Editor.
+    private func insertIntoText(_ attachment: DraftAttachment) {
+        guard isDraftAlive, !isInText(attachment) else { return }
+        func clean(_ text: String, _ forbidden: [String]) -> String {
+            var result = text.trimmed.replacingOccurrences(of: "\n", with: " ")
+            for character in forbidden { result = result.replacingOccurrences(of: character, with: "") }
+            return result
+        }
+        let alt = clean(attachment.altText, ["[", "]"])
+        let caption = clean(attachment.caption, ["\"", ")"])
+        var line = "![\(alt)](\(Gutenberg.imageScheme)\(attachment.id)"
+        if !caption.isEmpty { line += " \"\(caption)\"" }
+        line += ")"
+        var text = draft.markdown
+        while text.hasSuffix("\n") || text.hasSuffix(" ") { text.removeLast() }
+        draft.markdown = text + "\n\n" + line + "\n"
+        draft.updatedAt = .now
     }
 
     // MARK: Sortieren
@@ -231,6 +279,28 @@ struct MaterialSection: View {
                 guard fits(jpeg.count, name: "Foto") else { break }
                 add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: "foto.jpg")
                 appendToNotes(facts)
+            }
+        }
+    }
+
+    private func importDropped(_ providers: [NSItemProvider]) async {
+        isImporting = true
+        defer { isImporting = false }
+        for provider in providers.prefix(10) {
+            guard let raw = await Self.loadImageData(provider) else { continue }
+            let facts = await Self.facts(raw)
+            if let jpeg = await Self.process(raw) {
+                guard fits(jpeg.count, name: "Foto") else { break }
+                add(kind: .image, mediaType: "image/jpeg", data: jpeg, filename: "foto.jpg")
+                appendToNotes(facts)
+            }
+        }
+    }
+
+    private static func loadImageData(_ provider: NSItemProvider) async -> Data? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(for: .image) { data, _ in
+                continuation.resume(returning: data)
             }
         }
     }

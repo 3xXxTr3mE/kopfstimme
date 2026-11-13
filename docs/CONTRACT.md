@@ -242,10 +242,10 @@ public struct PostPayload: Sendable, Equatable {
     public var categories: [Int]
     public var tags: [Int]
     public var featuredMedia: Int?
-    public var meta: [String: String]   // z. B. Yoast/RankMath, nur wenn per REST freigegeben
+    public var meta: [String: JSONValue] // nur per REST registrierte Schlüssel (WPSiteFeatures)
     public init(title: String, content: String, excerpt: String? = nil, status: PostStatus = .draft,
                 date: Date? = nil, slug: String? = nil, categories: [Int] = [], tags: [Int] = [],
-                featuredMedia: Int? = nil, meta: [String: String] = [:])
+                featuredMedia: Int? = nil, meta: [String: JSONValue] = [:])
 }
 
 public enum WordPressAuth {
@@ -287,6 +287,7 @@ public actor WordPressClient {
     public func uploadMediaFile(data: Data, filename: String, mimeType: String) async throws -> WPMedia
     @discardableResult
     public func updateMediaDetails(id: Int, altText: String?, caption: String?) async throws -> WPMedia?
+    public func siteFeatures() async throws -> WPSiteFeatures   // GET /wp-json + OPTIONS /wp/v2/posts
     public func createPost(_ payload: PostPayload) async throws -> WPPost
     public func updatePost(id: Int, _ payload: PostPayload) async throws -> WPPost
     public nonisolated func editorURL(postID: Int) -> URL    // /wp-admin/post.php?post=ID&action=edit
@@ -442,3 +443,23 @@ public enum QuickRewrite: String, Sendable, CaseIterable, Identifiable {
     public var symbol: String { get }
 }
 ```
+
+
+## Blog-Funktionen (`WordPress/WordPressFeatures.swift`)
+
+```swift
+public struct WPSiteFeatures: Sendable, Codable, Equatable {
+    public var namespaces: Set<String>, postFields: Set<String>, postMetaKeys: Set<String>, checkedAt: Date
+    public enum SEOTarget { case jetpack, yoast, rankMath, none }   // displayName
+    public var seoTarget: SEOTarget                 // per REST beschreibbares Ziel (Plugin vor Jetpack)
+    public var unwritableSEOPlugin: String?         // installiert, aber nicht beschreibbar (z. B. Yoast ohne Mini-Plugin)
+    public var hasJetpack: Bool, supportsNewsletter: Bool, supportsMastodon: Bool
+    public func seoMeta(title: String?, description: String?) -> [String: JSONValue]
+    public func distributionMeta(_ options: PublishOptions) -> [String: JSONValue]
+    public static func parse(index: Data, postsSchema: Data, checkedAt: Date = .now) throws -> WPSiteFeatures
+}
+public struct PublishOptions: Sendable, Codable, Equatable { var emailSubscribers: Bool; var shareOnMastodon: Bool }
+```
+
+Markdown: Ein https-Link allein in einem Absatz zu einem oEmbed-Anbieter von WordPress (YouTube, Vimeo,
+Spotify, SoundCloud, Flickr, TikTok, Bluesky …) wird zu `core/embed`.

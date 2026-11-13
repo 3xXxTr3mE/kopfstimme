@@ -10,7 +10,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Query private var drafts: [Draft]
     @AppStorage(SettingsKey.styleCheck) private var styleCheck = true
-    @AppStorage(SettingsKey.sendSEO) private var sendSEO = false
 
     var body: some View {
         Form {
@@ -37,11 +36,10 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Stil-Check nach dem Schreiben", isOn: $styleCheck)
-                Toggle("SEO-Felder senden (Mini-Plugin installiert)", isOn: $sendSEO)
             } header: {
                 Text("Schreiben")
             } footer: {
-                Text("Der Stil-Check lässt Opus den Text gegen deinen Stil prüfen und überarbeiten. SEO-Felder brauchen das Plugin „kopfstimme-seo-fields.php“ in wp-content/mu-plugins.")
+                Text("Der Stil-Check lässt Opus den Text gegen deinen Stil prüfen und überarbeiten.")
             }
 
             PlanReminderSection()
@@ -52,6 +50,10 @@ struct SettingsView: View {
                 Text("WordPress")
             } footer: {
                 Text("Kopfstimme nutzt ein Anwendungspasswort, das du in WordPress unter Benutzer → Profil jederzeit widerrufen kannst.")
+            }
+
+            if app.wordpress != nil {
+                BlogFeaturesSection()
             }
 
             Section {
@@ -179,5 +181,68 @@ private struct PlanReminderSection: View {
         #else
         URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
         #endif
+    }
+}
+
+/// Was der Blog per REST annimmt – erkannt, nicht eingestellt. Dazu die Standards fürs Erscheinen.
+private struct BlogFeaturesSection: View {
+    @Environment(AppModel.self) private var app
+    @AppStorage(SettingsKey.publishEmailSubscribers) private var emailSubscribers = true
+    @AppStorage(SettingsKey.publishShareMastodon) private var shareOnMastodon = true
+    @State private var isChecking = false
+
+    var body: some View {
+        Section {
+            if let features = app.siteFeatures {
+                LabeledContent("SEO-Titel & Beschreibung") {
+                    Text(features.seoTarget == .none ? "Nicht beschreibbar" : features.seoTarget.displayName)
+                }
+                if features.supportsNewsletter {
+                    Toggle("Neue Posts an Newsletter-Abonnenten mailen", isOn: $emailSubscribers)
+                }
+                if features.supportsMastodon {
+                    Toggle("Neue Posts auf Mastodon teilen", isOn: $shareOnMastodon)
+                }
+            } else {
+                Text("Noch nicht geprüft").foregroundStyle(.secondary)
+            }
+            Button {
+                isChecking = true
+                Task {
+                    await app.refreshSiteFeatures()
+                    isChecking = false
+                }
+            } label: {
+                HStack {
+                    Text("Erneut prüfen")
+                    if isChecking {
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+            .disabled(isChecking)
+        } header: {
+            Text("Blog-Funktionen")
+        } footer: {
+            Text(footer)
+        }
+    }
+
+    private var footer: String {
+        guard let features = app.siteFeatures else {
+            return "Kopfstimme fragt deinen Blog, welche Felder er annimmt – SEO, Newsletter, Mastodon."
+        }
+        var lines: [String] = []
+        if let plugin = features.unwritableSEOPlugin {
+            lines.append("\(plugin) ist installiert, nimmt per REST aber nichts an. Mit dem Mini-Plugin „kopfstimme-seo-fields.php“ in wp-content/mu-plugins klappt’s.")
+        } else if features.seoTarget == .none {
+            lines.append("Für SEO-Titel und Meta-Beschreibung braucht dein Blog Jetpack SEO, Yoast oder Rank Math.")
+        }
+        if features.supportsNewsletter || features.supportsMastodon {
+            lines.append("Das sind nur die Standards – je Post stellst du es im Detail-Bereich um. Gilt für dieses Gerät.")
+        }
+        lines.append("Zuletzt geprüft: \(features.checkedAt.formatted(date: .abbreviated, time: .shortened)).")
+        return lines.joined(separator: " ")
     }
 }

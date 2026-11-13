@@ -12,7 +12,8 @@ struct InspectorView: View {
     let pipeline: DraftPipeline
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    @AppStorage(SettingsKey.sendSEO) private var sendSEO = false
+    /// Newsletter/Mastodon für diesen Post (je Gerät, siehe `PublishOptionsStore`).
+    @State private var publishOptions = PublishOptions()
 
     @State private var showSchedule = false
     @State private var confirmPublishNow = false
@@ -42,6 +43,7 @@ struct InspectorView: View {
                 }
             }
             seoSection
+            distributionSection
             critiqueSection
             relatedSection
             Section("Kosten") {
@@ -52,8 +54,11 @@ struct InspectorView: View {
         }
         .formStyle(.grouped)
         .task(id: relatedQuery) { await loadRelatedPosts(for: relatedQuery) }
+        .onAppear { publishOptions = PublishOptionsStore.options(for: draft.id) }
+        .onChange(of: draft.id) { publishOptions = PublishOptionsStore.options(for: draft.id) }
+        .onChange(of: publishOptions) { PublishOptionsStore.set(publishOptions, for: draft.id) }
         .sheet(isPresented: $showSchedule) {
-            ScheduleSheet(blogName: app.blogName, issues: publishIssues) { date in
+            ScheduleSheet(blogName: app.blogName, issues: publishIssues, distribution: distributionSummary) { date in
                 pipeline.publish(at: date)
             }
             .measuresDisplayFold()
@@ -216,8 +221,7 @@ struct InspectorView: View {
                 if draft.wpPostID != nil {
                     Text("Der Slug ist fest, sobald der Post in WordPress liegt – Links sollen nicht kaputtgehen.")
                 }
-                Text(sendSEO ? "SEO-Titel und Beschreibung gehen an Yoast bzw. Rank Math."
-                             : "SEO-Titel und Beschreibung werden nur gesendet, wenn du es in den Einstellungen einschaltest (Mini-Plugin nötig).")
+                Text(seoFooter)
             }
         }
     }
@@ -294,8 +298,57 @@ struct InspectorView: View {
         )
     }
 
+    private var seoFooter: String {
+        guard let features = app.siteFeatures else {
+            return "Ob dein Blog SEO-Titel und Beschreibung annimmt, prüft Kopfstimme beim Verbinden."
+        }
+        if features.seoTarget != .none {
+            return "SEO-Titel und Beschreibung gehen an \(features.seoTarget.displayName)."
+        }
+        if let plugin = features.unwritableSEOPlugin {
+            return "\(plugin) nimmt per REST nichts an – ohne Mini-Plugin bleiben SEO-Titel und Beschreibung hier (siehe Einstellungen)."
+        }
+        return "Dein Blog nimmt keinen SEO-Titel und keine Meta-Beschreibung an (dafür braucht es Jetpack SEO, Yoast oder Rank Math)."
+    }
+
+    /// Newsletter/Mastodon – nur solange der Post noch nicht erschienen ist und der Blog es kann.
+    @ViewBuilder
+    private var distributionSection: some View {
+        if let features = app.siteFeatures, features.supportsNewsletter || features.supportsMastodon,
+           draft.phase != .published {
+            Section {
+                if features.supportsNewsletter {
+                    Toggle("An Newsletter-Abonnenten mailen", isOn: $publishOptions.emailSubscribers)
+                }
+                if features.supportsMastodon {
+                    Toggle("Auf Mastodon teilen", isOn: $publishOptions.shareOnMastodon)
+                }
+            } header: {
+                Text("Beim Erscheinen")
+            } footer: {
+                Text("Passiert einmal, wenn der Post live geht – danach lässt es sich nicht mehr zurückholen.")
+            }
+        }
+    }
+
+    /// Ein Satz für die Bestätigung: was beim Erscheinen zusätzlich passiert.
+    private var distributionSummary: String? {
+        guard let features = app.siteFeatures else { return nil }
+        var parts: [String] = []
+        if features.supportsNewsletter {
+            parts.append(publishOptions.emailSubscribers ? "geht per Mail an deine Abonnenten"
+                                                         : "geht nicht per Mail an Abonnenten")
+        }
+        if features.supportsMastodon {
+            parts.append(publishOptions.shareOnMastodon ? "wird auf Mastodon geteilt" : "wird nicht auf Mastodon geteilt")
+        }
+        guard !parts.isEmpty else { return nil }
+        return "Der Post " + parts.joined(separator: " und ") + "."
+    }
+
     private var publishNowMessage: String {
-        let base = "Der Post ist danach sofort öffentlich sichtbar."
+        var base = "Der Post ist danach sofort öffentlich sichtbar."
+        if let distributionSummary { base += " " + distributionSummary }
         let issues = publishIssues
         guard !issues.isEmpty else { return base }
         let list = issues.map { "• \($0.message)" }.joined(separator: "\n")
@@ -438,6 +491,8 @@ private struct RelatedPostRow: View {
 struct ScheduleSheet: View {
     let blogName: String
     var issues: [PublishIssue] = []
+    /// Was beim Erscheinen zusätzlich passiert (Newsletter, Mastodon).
+    var distribution: String?
     let onConfirm: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date.now.addingTimeInterval(24 * 60 * 60)
@@ -476,6 +531,8 @@ struct ScheduleSheet: View {
                     dismiss()
                 }
                 Button("Abbrechen", role: .cancel) {}
+            } message: {
+                if let distribution { Text(distribution) }
             }
         }
         #if os(macOS)

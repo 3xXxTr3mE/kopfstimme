@@ -107,6 +107,12 @@ enum PreviewHTML {
     h2 { font-size: 1.4em; margin-top: 1.8em; } h3 { font-size: 1.15em; margin-top: 1.5em; }
     img { max-width: 100%; height: auto; border-radius: 14px; display: block; }
     figure { margin: 1.6em 0; }
+    /* Einbettungen (YouTube, Spotify …) zeigt erst WordPress – hier eine Karte mit dem Link. */
+    .wp-block-embed { border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 14px;
+                      padding: 12px 16px; }
+    .wp-block-embed::before { content: "Wird in WordPress eingebettet"; display: block; font-size: 0.8em;
+                              font-weight: 600; color: var(--accent); margin-bottom: 4px; }
+    .wp-block-embed__wrapper { overflow-wrap: anywhere; font-size: 0.9em; }
     /* Gedämpft per color-mix statt opacity – bleibt über 4.5:1 und dämpft keine Links/Bilder mit. */
     figcaption { font-size: 0.85em; color: color-mix(in srgb, var(--text) 78%, var(--bg)); text-align: center; margin-top: 0.5em; }
     a { color: var(--accent); }

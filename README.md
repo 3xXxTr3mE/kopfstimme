@@ -60,10 +60,20 @@ Beim ersten Start:
 Grob 0,20–0,40 USD Claude-Gebühren pro Post (Sonnet schreibt, Opus prüft, Haiku macht Metadaten,
 Stil-Dossier per Prompt-Caching). Ein Ausgabenlimit in der Claude Console ist empfehlenswert.
 
-## SEO-Felder (optional)
+## Blog-Funktionen: SEO, Newsletter, Mastodon
 
-Yoast- bzw. Rank-Math-Felder sind per REST standardmäßig nicht beschreibbar. Das Mini-Plugin
-`docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann kann Kopfstimme sie setzen.
+Beim Verbinden fragt Kopfstimme ab, welche Felder der Blog per REST annimmt (`GET /wp-json`, `OPTIONS /wp/v2/posts`),
+und schickt nur diese – unbekannte Meta-Felder verwirft WordPress kommentarlos. Einstellungen → Blog-Funktionen zeigt das Ergebnis.
+
+- **SEO-Titel & Meta-Beschreibung:** Jetpack SEO (`jetpack_seo_html_title`, `advanced_seo_description`) funktioniert
+  ohne Zusatz. Yoast bzw. Rank Math sind per REST standardmäßig nicht beschreibbar: Das Mini-Plugin
+  `docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann erkennt Kopfstimme sie.
+- **Jetpack-Newsletter:** je Post „An Newsletter-Abonnenten mailen“ (`_jetpack_dont_email_post_to_subs`).
+- **Share on Mastodon:** je Post „Auf Mastodon teilen“ (`_share_on_mastodon`).
+- Beide Schalter gelten nur bis zum Erscheinen; sie werden je Gerät gespeichert (kein neues CloudKit-Feld), und
+  die Bestätigung beim Veröffentlichen nennt immer, was passiert.
+- **Einbettungen:** Ein YouTube-, Vimeo-, Spotify-, SoundCloud- … Link allein in einem Absatz wird zum Einbettungs-Block.
+- **Fotos:** Fotos, die noch nicht im Text stehen, lassen sich im Material ans Textende einfügen; auf dem iPad auch per Drag & Drop.
 
 ## iPhone Duo
 
