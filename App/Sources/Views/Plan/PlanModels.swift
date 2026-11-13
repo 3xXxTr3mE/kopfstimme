@@ -19,6 +19,15 @@ enum PlanCalendar {
     static let weekdaySymbols = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
     static let weekdayNames = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
+    /// Gespeicherter Zeitpunkt für einen vorgemerkten Tag: 12 Uhr Ortszeit statt Mitternacht.
+    /// So bleibt der Tag auch nach Zeitzonenwechsel (Reise, anderes Gerät per iCloud) derselbe –
+    /// Mitternacht würde westlich davon auf den Vortag rutschen. DST-sicher, weil 12 Uhr immer existiert.
+    static func anchor(for day: Date) -> Date {
+        let calendar = calendar
+        let start = calendar.startOfDay(for: day)
+        return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: start) ?? start
+    }
+
     static func startOfMonth(for date: Date) -> Date {
         let calendar = calendar
         let components = calendar.dateComponents([.year, .month], from: date)
@@ -171,7 +180,7 @@ extension Draft {
     @discardableResult
     func plan(on day: Date?) -> Bool {
         guard !phase.isLiveOrScheduled else { return false }
-        plannedDate = day.map { PlanCalendar.calendar.startOfDay(for: $0) }
+        plannedDate = day.map(PlanCalendar.anchor(for:))
         updatedAt = .now
         return true
     }

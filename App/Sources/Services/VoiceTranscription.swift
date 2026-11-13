@@ -12,6 +12,8 @@ protocol VoiceBufferSink: AnyObject, Sendable {
 protocol VoiceTranscriptionBackend: AnyObject, Sendable {
     var sink: any VoiceBufferSink { get }
     var isOnDevice: Bool { get }
+    /// Die Erkennung hat von sich aus aufgehört (Fehler, Zeitlimit der Server-Erkennung) – weitere Puffer verpuffen.
+    var hasEnded: Bool { get }
     /// Eingabe beenden und auf die letzten Ergebnisse warten.
     func finish() async
     /// Sofort abbrechen.
@@ -25,6 +27,7 @@ protocol VoiceTranscriptionBackend: AnyObject, Sendable {
 final class AnalyzerTranscriptionBackend: VoiceTranscriptionBackend {
     let isOnDevice = true
     var sink: any VoiceBufferSink { bufferSink }
+    let hasEnded = false
 
     private let bufferSink: AnalyzerBufferSink
     private let analyzer: SpeechAnalyzer
@@ -215,6 +218,8 @@ final class LegacyTranscriptionBackend: VoiceTranscriptionBackend {
     private var task: SFSpeechRecognitionTask?
     private var latest = ""
     private var receivedFinal = false
+
+    var hasEnded: Bool { receivedFinal }
 
     private init(recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest, isOnDevice: Bool,
                  onUpdate: @escaping @MainActor @Sendable (String, String) -> Void) {

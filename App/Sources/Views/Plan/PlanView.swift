@@ -17,6 +17,9 @@ struct PlanView: View {
     }
 
     @SceneStorage("plan.segment") private var segment: Segment = .calendar
+    @Environment(QuickCaptureRouter.self) private var quickCapture
+    /// Frisch eingesprochene Idee, die kurz hervorgehoben wird.
+    @State private var highlightedIdeaID: UUID?
 
     var body: some View {
         Group {
@@ -24,7 +27,7 @@ struct PlanView: View {
             case .calendar:
                 EditorialCalendarView()
             case .ideas:
-                IdeasInboxView()
+                IdeasInboxView(highlightedID: highlightedIdeaID)
             case .live:
                 DraftListView(filter: .live)
             }
@@ -42,6 +45,18 @@ struct PlanView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
+        }
+        // `initial`: Der Tab wird erst beim ersten Besuch gebaut – dann liegt die Anfrage schon bereit.
+        .onChange(of: quickCapture.pendingIdeaHighlight, initial: true) {
+            guard let id = quickCapture.consumeIdeaHighlight() else { return }
+            segment = .ideas
+            highlightedIdeaID = id
+        }
+        .task(id: highlightedIdeaID) {
+            guard highlightedIdeaID != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.6)) { highlightedIdeaID = nil }
         }
     }
 }

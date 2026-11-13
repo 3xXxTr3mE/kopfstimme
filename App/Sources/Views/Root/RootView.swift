@@ -4,6 +4,7 @@ import SwiftData
 /// Wurzel: iPhone → Tabs, iPad/Mac → dreispaltige Split-Ansicht. Zeigt beim ersten Start das Onboarding.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(QuickCaptureRouter.self) private var quickCapture
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -22,10 +23,19 @@ struct RootView: View {
             #endif
         }
         .task {
+            // Erst klären, ob das Onboarding kommt – solange wartet ein „Gedanke einsprechen“-Sheet.
+            if app.isOnboarded {
+                quickCapture.releaseCapture()
+            } else {
+                quickCapture.holdCapture()
+                showOnboarding = true
+            }
             await app.bootstrap()
-            if !app.isOnboarded { showOnboarding = true }
         }
-        .sheet(isPresented: $showOnboarding) {
+        .sheet(isPresented: $showOnboarding, onDismiss: {
+            // onDismiss kommt erst nach der Animation – dann kann das nächste Sheet sicher hoch.
+            quickCapture.releaseCapture()
+        }) {
             OnboardingView()
                 .interactiveDismissDisabled()
         }
@@ -84,6 +94,7 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
 /// iPad & Mac: Seitenleiste · Liste · Entwurf (+ Inspector im Entwurf).
 struct SplitRootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(QuickCaptureRouter.self) private var quickCapture
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
     @State private var section: SidebarSection? = .drafts
     @State private var selectedDraftID: UUID?
@@ -143,6 +154,13 @@ struct SplitRootView: View {
                 section = .drafts
             }
         }
+        .onChange(of: quickCapture.createdDraftID) { _, id in
+            // Eingesprochener Gedanke → Seitenleiste „Ideen“, neue Idee ausgewählt.
+            guard let id else { return }
+            _ = quickCapture.consumeIdeaHighlight()
+            section = .ideas
+            selectedDraftID = id
+        }
     }
 }
 
@@ -152,6 +170,7 @@ struct PhoneRootView: View {
     enum AppTab: Hashable { case drafts, plan, style, settings, search }
 
     @Environment(AppModel.self) private var app
+    @Environment(QuickCaptureRouter.self) private var quickCapture
     @State private var tab: AppTab = .drafts
 
     var body: some View {
@@ -188,6 +207,10 @@ struct PhoneRootView: View {
         }
         .onChange(of: app.pendingNewDraft) {
             if app.pendingNewDraft { tab = .drafts }
+        }
+        .onChange(of: quickCapture.createdDraftID) { _, id in
+            // Eingesprochener Gedanke → Plan-Tab; `PlanView` schaltet auf „Ideen“ und hebt ihn hervor.
+            if id != nil { tab = .plan }
         }
     }
 }

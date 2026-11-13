@@ -4,7 +4,9 @@ import SwiftData
 /// Ideen-Inbox: Gedanken schnell festhalten (tippen oder einsprechen), später ausarbeiten oder einplanen.
 /// Mit `selection` für die Split-Ansicht, ohne für den NavigationStack auf dem iPhone.
 struct IdeasInboxView: View {
-    var selection: Binding<UUID?>?
+    var selection: Binding<UUID?>? = nil
+    /// Kurz hervorgehobene Idee (z. B. gerade per „Gedanke einsprechen“ angelegt) – wird angescrollt.
+    var highlightedID: UUID? = nil
 
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
@@ -26,9 +28,18 @@ struct IdeasInboxView: View {
                     ideasSection(tagged: true)
                 }
             } else {
-                List {
-                    captureSection
-                    ideasSection(tagged: false)
+                ScrollViewReader { proxy in
+                    List {
+                        captureSection
+                        ideasSection(tagged: false)
+                    }
+                    .task(id: highlightedID) {
+                        guard let highlightedID else { return }
+                        // Kurz warten, bis @Query die frisch gespeicherte Idee geliefert hat.
+                        try? await Task.sleep(for: .milliseconds(200))
+                        guard !Task.isCancelled else { return }
+                        withAnimation { proxy.scrollTo(highlightedID, anchor: .center) }
+                    }
                 }
                 .navigationDestination(item: $pushedDraft) { draft in
                     DraftDetailView(draft: draft)
@@ -107,6 +118,7 @@ struct IdeasInboxView: View {
             }
         }
         .draggable(dragID)
+        .listRowBackground(highlightedID == draft.id ? Color.accentColor.opacity(0.18) : nil)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 elaborate(draft)
@@ -138,6 +150,7 @@ struct IdeasInboxView: View {
             Button("Löschen", systemImage: "trash", role: .destructive) { delete(draft) }
         }
         .tag(draft.id)
+        .id(draft.id)
     }
 
     // MARK: Aktionen

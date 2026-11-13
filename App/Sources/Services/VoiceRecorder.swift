@@ -113,13 +113,15 @@ final class VoiceRecorder {
 
         var createdBackend: (any VoiceTranscriptionBackend)?
         do {
-            try activateAudioSession()
+            // Erst die Erkennung (ggf. Modell-Download), dann die Audio-Session – sonst bleibt andere Musik
+            // während des Downloads unnötig leise.
             let backend = try await makeBackend(token: token)
             createdBackend = backend
             guard sessionID == token else {
                 await backend.cancel()
                 return
             }
+            try activateAudioSession()
             let capture = VoiceAudioCapture()
             try capture.start(sink: backend.sink, onLevel: Self.levelForwarder(to: self, token: token))
             self.capture = capture
@@ -156,6 +158,12 @@ final class VoiceRecorder {
         deactivateAudioSession()
         levels = Array(repeating: 0, count: Self.barCount)
         state = .idle
+    }
+
+    /// Hinweis, wenn die App in den Hintergrund geht und die Aufnahme deshalb endet.
+    func noteBackgroundStop() {
+        guard state == .recording else { return }
+        notice = "Pausiert, weil Kopfstimme im Hintergrund war. Tipp aufs Mikro, um weiterzureden."
     }
 
     /// Bricht alles ab, gibt Mikrofon und Audio-Session frei und vergisst den Text.
@@ -217,6 +225,12 @@ final class VoiceRecorder {
                 if self.elapsed >= Self.maxDuration {
                     self.elapsed = Self.maxDuration
                     self.notice = "Zehn Minuten sind voll – ich hab aufgehört zuzuhören."
+                    Task { await self.stop() }
+                    return
+                }
+                if self.backend?.hasEnded == true {
+                    // Klassische Erkennung ist von sich aus fertig (z. B. ~1-Minuten-Limit der Server-Erkennung).
+                    self.notice = "Die Spracherkennung hat eine Pause gemacht. Tipp aufs Mikro, um weiterzureden."
                     Task { await self.stop() }
                     return
                 }

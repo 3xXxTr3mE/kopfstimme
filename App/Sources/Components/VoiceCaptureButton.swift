@@ -47,6 +47,7 @@ struct VoiceCaptureSheet: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var recorder = VoiceRecorder()
     @State private var isTidying = false
     @AppStorage("voiceCleanupEnabled") private var cleanupEnabled = false
@@ -109,6 +110,14 @@ struct VoiceCaptureSheet: View {
         .sensoryFeedback(.impact, trigger: recorder.isRecording)
         .task {
             if autoStart { await recorder.start() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Ohne Audio-Hintergrundmodus nimmt iOS das Mikro ohnehin weg – lieber sauber stoppen,
+            // damit Engine & Session frei sind und das bisher Gesagte bleibt.
+            if phase == .background, recorder.isRecording {
+                recorder.noteBackgroundStop()
+                Task { await recorder.stop() }
+            }
         }
         .onDisappear {
             recorder.cancel()
