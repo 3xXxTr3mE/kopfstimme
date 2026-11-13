@@ -1,0 +1,50 @@
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Welche Plattform hochladen?
+        type: choice
+        default: ios
+        options: [ios, mac, beide]
+      prepare:
+        description: Bundle-ID vorher registrieren (nur beim allerersten Mal)
+        type: boolean
+        default: false
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      BUILD_NUMBER: ${{ github.run_number }}${{ github.run_attempt }}
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          brew install xcodegen
+          gem install fastlane --no-document
+          xcodebuild -version
+      - name: Bundle-ID registrieren
+        if: inputs.prepare
+        run: fastlane prepare
+      - name: iPhone & iPad → TestFlight
+        if: inputs.platform == 'ios' || inputs.platform == 'beide'
+        run: fastlane ios beta
+      - name: Mac → TestFlight
+        if: inputs.platform == 'mac' || inputs.platform == 'beide'
+        run: fastlane mac beta
+      - name: Protokolle sichern
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: ~/Library/Logs/gym/
+          if-no-files-found: ignore

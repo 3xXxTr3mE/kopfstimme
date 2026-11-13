@@ -21,3 +21,13 @@ Secrets.xcconfig
 
 # Design-Zwischenstände
 Design/Icon/tmp/
+
+# fastlane
+fastlane/.env
+fastlane/report.xml
+fastlane/README.md
+build/
+*.ipa
+*.pkg
+*.dSYM.zip
+*.p8

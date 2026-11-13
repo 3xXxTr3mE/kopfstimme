@@ -1,0 +1,2 @@
+app_identifier("de.kopfnotiz.kopfstimme")
+team_id(ENV["TEAM_ID"]) if ENV["TEAM_ID"]

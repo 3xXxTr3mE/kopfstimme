@@ -66,6 +66,11 @@ jobs:
           echo "Swift-Dateien kompiliert: $(grep -c 'SwiftCompile\|CompileSwift ' build.log || true)"
           echo "Warnungen: $(grep -c 'warning:' build.log || true)"
           grep 'warning:' build.log | sed 's|.*/kopfstimme/||' | sort -u | head -60 || true
+          echo "--- Icon-Prüfung ---"
+          grep -iE "AppIcon|iconcomposer|\.icon" build.log | grep -iv "^CompileSwift" | cut -c1-240 | sort -u | head -20 || true
+          CAR=$(find ~/Library/Developer/Xcode/DerivedData -path "*Build/Products*" -name Assets.car | head -1)
+          echo "Assets.car: $CAR"
+          [ -n "$CAR" ] && xcrun --sdk macosx assetutil --info "$CAR" | grep -iE '"(Name|AssetType|RenditionName)"' | grep -iB1 -A1 icon | head -30 || true
       - name: Fehlerprotokoll
         if: failure()
         run: grep -n -B2 -A6 "error:" build.log | head -300
