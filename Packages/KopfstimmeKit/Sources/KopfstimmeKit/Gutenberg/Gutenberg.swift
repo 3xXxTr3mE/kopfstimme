@@ -412,7 +412,12 @@ enum InlineRenderer {
                 let target = String(s[(close + 2)..<paren]).trimmingCharacters(in: .whitespaces)
                 let href = target.split(separator: " ").first.map(String.init) ?? target
                 if !href.isEmpty {
-                    out += "<a href=\"\(HTMLText.escapeAttribute(href))\">\(render(label))</a>"
+                    if isSafeLinkTarget(href) {
+                        out += "<a href=\"\(HTMLText.escapeAttribute(href))\">\(render(label))</a>"
+                    } else {
+                        // Unsichere Ziele (javascript:, data:, …) → nur der Linktext.
+                        out += render(label)
+                    }
                     i = paren + 1
                     continue
                 }
@@ -422,6 +427,27 @@ enum InlineRenderer {
             i += 1
         }
         return out
+    }
+
+    /// Erlaubt nur http(s), mailto, relative Pfade und Sprungmarken (#…) als Linkziel.
+    public static func isSafeLinkTarget(_ href: String) -> Bool {
+        let target = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        // Steuerzeichen (z. B. Tab/Zeilenumbruch in "java\tscript:") nie durchlassen.
+        if target.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) { return false }
+        if target.hasPrefix("#") || target.hasPrefix("/") || target.hasPrefix("?") || target.hasPrefix(".") {
+            // "//host" ist protokoll-relativ → wie https behandeln, ist erlaubt.
+            return true
+        }
+        // Schema = alles vor dem ersten ":", sofern vor "/", "?" oder "#".
+        if let colon = target.firstIndex(of: ":") {
+            let head = target[..<colon]
+            if !head.contains(where: { $0 == "/" || $0 == "?" || $0 == "#" }) {
+                let scheme = head.lowercased()
+                return scheme == "http" || scheme == "https" || scheme == "mailto"
+            }
+        }
+        return true   // relativer Pfad wie "seite.html" oder "ordner/datei"
     }
 
     static func find(_ character: Character, in s: [Character], from start: Int) -> Int? {

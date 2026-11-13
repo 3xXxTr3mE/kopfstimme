@@ -9,6 +9,14 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case claude(type: String, message: String)
     case wordpress(code: String, message: String)
     case cancelled
+    /// Claude hat die Anfrage abgelehnt (stop_reason "refusal").
+    case refusal(category: String?, explanation: String?)
+    /// Antwort unvollständig (max_tokens erreicht oder Stream ohne message_stop beendet).
+    case incomplete(String)
+    /// Blog nur per http erreichbar – App-Passwörter gehen nur über https.
+    case insecureSite(String)
+    /// Die WordPress-Freigabe kam von einer anderen Adresse als angefragt.
+    case siteMismatch(expected: String, actual: String)
 
     public var errorDescription: String? {
         switch self {
@@ -52,6 +60,20 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
             return "WordPress meldet: \(text) (\(code))"
         case .cancelled:
             return "Abgebrochen."
+        case .refusal(_, let explanation):
+            var text = "Claude hat diese Anfrage abgelehnt."
+            if let explanation, !explanation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                text += " Begründung: \(explanation)"
+            } else {
+                text += " Formulier das Briefing etwas anders und versuch es nochmal."
+            }
+            return text
+        case .incomplete(let detail):
+            return "Die Antwort ist unvollständig: \(detail)"
+        case .insecureSite(let host):
+            return "„\(host)“ ist nur per http erreichbar. Kopfstimme verbindet sich aus Sicherheitsgründen nur über https – richte bitte ein SSL-Zertifikat ein."
+        case .siteMismatch(let expected, let actual):
+            return "Die Freigabe kam von „\(actual)“, angefragt war aber „\(expected)“. Aus Sicherheitsgründen hab ich nichts gespeichert."
         }
     }
 }

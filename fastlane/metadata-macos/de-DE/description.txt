@@ -1,0 +1,34 @@
+Du hast etwas erlebt, gedacht, fotografiert – und eigentlich einen Blogpost im Kopf. Kopfstimme hilft dir, ihn aufzuschreiben. In deiner Stimme, nicht in der einer Maschine.
+
+SO FUNKTIONIERT'S
+1. Briefing: Thema, Stichpunkte, Stimmung und die Frage „Was hat das mit dir gemacht?“ – getippt oder einfach eingesprochen.
+2. Material: Links, Fotos und PDFs dazulegen.
+3. Gliederung: Kopfstimme schlägt einen Aufbau vor, du passt ihn an.
+4. Schreiben: Der Text entsteht live in deinem Stil, danach folgen Stil- und Faktencheck.
+5. Feinschliff: Absätze umschreiben lassen, Titel, Schlagwörter und SEO-Felder vorschlagen lassen.
+6. Ab nach WordPress: Der Beitrag landet samt Fotos als Entwurf in deinem Blog.
+
+DEIN STIL, NICHT IRGENDEINER
+Kopfstimme liest deine bisherigen Beiträge und schreibt daraus ein Stil-Dossier – Tonfall, Satzbau, Lieblingswendungen. Du kannst es lesen und jederzeit anpassen. Jeder neue Text orientiert sich daran.
+
+GEDANKEN FESTHALTEN, WENN SIE KOMMEN
+• Sprachmemo-Briefing mit Live-Transkription direkt auf dem Gerät
+• Auf Wunsch macht Kopfstimme aus dem Gesprochenen knappe Stichpunkte
+• Kurzbefehl „Gedanke einsprechen“ und Schnell-Idee für Siri und die Kurzbefehle-App
+• Ideen-Inbox für alles, was noch kein Beitrag ist
+
+REDAKTIONSPLAN
+Monatskalender, 30-Tage-Agenda und Ideen-Inbox: Ideen per Drag & Drop einplanen und behalten, was als Nächstes dran ist.
+
+DU HAST DAS LETZTE WORT
+Kopfstimme veröffentlicht nie von selbst. Beiträge kommen immer als Entwurf an – veröffentlichen oder planen passiert nur auf deinen ausdrücklichen Tipp.
+
+FÜR IPHONE, IPAD UND MAC
+Native App im Liquid-Glass-Design. Entwürfe und Ideen gleichen sich über deine private iCloud zwischen deinen Geräten ab.
+
+DATENSCHUTZ
+Kein Konto, kein eigener Server, kein Tracking, keine Werbung. Deine Zugangsdaten liegen nur im Schlüsselbund.
+
+WAS DU BRAUCHST
+• einen eigenen Claude-API-Schlüssel von Anthropic (die Nutzungsgebühren rechnet Anthropic direkt mit dir ab – grob 0,20 bis 0,40 US-Dollar pro Beitrag)
+• einen WordPress-Blog mit aktivierter REST-API und Anwendungspasswörtern

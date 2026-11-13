@@ -1,0 +1,170 @@
+# Storefile – App-Store-Connect-Lanes für Texte und Screenshots.
+# Gleiche Datei in allen Projekten (Vorlage: Gridium/Docs/AppStoreConnect-fastlane.md).
+# Wird vom Fastfile per `import "Storefile"` geladen. Kein Lane lädt einen Build
+# hoch oder reicht zur Prüfung ein.
+#
+#   fastlane store_check                          Texte in fastlane/metadata* prüfen (Limits), ohne Anmeldung
+#   fastlane store_pull [live:true]               Stand aus App Store Connect nach fastlane/asc-stand/<plattform>/
+#   fastlane store_metadata [version:x.y] [platform:ios|osx]   Texte hochladen
+#   fastlane store_promo                          nur den Werbetext hochladen (auch Live-Version)
+#   fastlane store_screenshots [version:x.y] [platform:ios|osx] Screenshots aus fastlane/screenshots*/ ersetzen
+#
+# Quelle der Texte: fastlane/metadata/ (iOS) und fastlane/metadata-macos/ (macOS),
+# je <locale>/name.txt, subtitle.txt, promotional_text.txt, description.txt,
+# keywords.txt, release_notes.txt (+ URLs). Kontakt- und Demo-Daten fürs App-Review
+# (review_information/) und die Händlerangaben liegen bewusst NICHT im Repo.
+#
+# Anmeldung: App-Store-Connect-API-Team-Schlüssel als JSON (Felder key_id,
+# issuer_id, key = Inhalt der .p8), Standard ~/.appstoreconnect/api_key.json,
+# anderer Pfad über ASC_API_KEY_PATH.
+#
+# Vor dem Laden kann das Fastfile STORE_PLATFORMS setzen (Standard: ["ios"]).
+
+require "fileutils"
+require "tmpdir"
+
+STORE_ROOT = File.expand_path("..", File.expand_path(FastlaneCore::FastlaneFolder.path)) unless defined?(STORE_ROOT)
+STORE_PLATFORMS = ["ios"] unless defined?(STORE_PLATFORMS)
+STORE_LIMITS = { "name" => 30, "subtitle" => 30, "promotional_text" => 170,
+                 "description" => 4000, "keywords" => 100, "release_notes" => 4000 }.freeze
+
+def store_api_key_path
+  path = File.expand_path(ENV["ASC_API_KEY_PATH"] || "~/.appstoreconnect/api_key.json")
+  UI.user_error!("API-Schlüssel fehlt: #{path} (JSON mit key_id, issuer_id, key)") unless File.exist?(path)
+  path
+end
+
+def store_metadata_path(platform)
+  File.join(STORE_ROOT, "fastlane", platform == "osx" ? "metadata-macos" : "metadata")
+end
+
+def store_screenshots_path(platform)
+  File.join(STORE_ROOT, "fastlane", platform == "osx" ? "screenshots-macos" : "screenshots")
+end
+
+def store_platforms(options)
+  wanted = options[:platform] ? [options[:platform].to_s] : STORE_PLATFORMS
+  unknown = wanted - STORE_PLATFORMS
+  UI.user_error!("Plattform #{unknown.join(', ')} gibt es für diese App nicht (#{STORE_PLATFORMS.join(', ')})") unless unknown.empty?
+  wanted
+end
+
+def store_deliver_options(platform, version)
+  {
+    api_key_path: store_api_key_path,
+    platform: platform,
+    app_version: version,                 # nil = die Version, die gerade in Bearbeitung ist
+    metadata_path: store_metadata_path(platform),
+    skip_binary_upload: true,
+    skip_app_version_update: version.nil?,
+    submit_for_review: false,
+    automatic_release: false,
+    force: true,                          # kein HTML-Vorschau-Dialog
+    run_precheck_before_submit: false,
+    precheck_include_in_app_purchases: false
+  }
+end
+
+lane :store_check do
+  errors = []
+  count = 0
+  STORE_PLATFORMS.each do |platform|
+    Dir.glob(File.join(store_metadata_path(platform), "*", "*.txt")).sort.each do |file|
+      field = File.basename(file, ".txt")
+      next unless STORE_LIMITS.key?(field)
+      text = File.read(file).strip
+      count += 1
+      rel = file.sub("#{STORE_ROOT}/", "")
+      errors << "#{rel}: #{text.length} > #{STORE_LIMITS[field]} Zeichen" if text.length > STORE_LIMITS[field]
+      errors << "#{rel}: Leerzeichen nach Komma" if field == "keywords" && text.include?(", ")
+    end
+  end
+  UI.user_error!("Fehler:\n  " + errors.join("\n  ")) unless errors.empty?
+  UI.success("OK: #{count} Textdateien für #{STORE_PLATFORMS.join(' + ')}, alle Limits eingehalten")
+end
+
+lane :store_pull do |options|
+  STORE_PLATFORMS.each do |platform|
+    out = File.join(STORE_ROOT, "fastlane", "asc-stand", platform)
+    FileUtils.rm_rf(out)
+    sh("fastlane", "deliver", "download_metadata", "--api_key_path", store_api_key_path, "--platform", platform,
+       "--app_identifier", CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier),
+       "--metadata_path", out, "--force", "--use_live_version", options[:live] ? "true" : "false")
+  end
+  UI.success("Stand liegt in fastlane/asc-stand/ (nicht im Repo). Vergleich: diff -rBw fastlane/metadata fastlane/asc-stand/ios")
+end
+
+lane :store_metadata do |options|
+  store_check
+  store_platforms(options).each do |platform|
+    deliver(store_deliver_options(platform, options[:version]).merge(skip_screenshots: true))
+  end
+end
+
+lane :store_promo do
+  store_check
+  STORE_PLATFORMS.each do |platform|
+    Dir.mktmpdir do |dir|
+      Dir.glob(File.join(store_metadata_path(platform), "*", "promotional_text.txt")).each do |file|
+        target = File.join(dir, File.basename(File.dirname(file)))
+        FileUtils.mkdir_p(target)
+        FileUtils.cp(file, target)
+      end
+      deliver(store_deliver_options(platform, nil).merge(metadata_path: dir, skip_screenshots: true, use_live_version: true))
+    end
+  end
+end
+
+lane :store_screenshots do |options|
+  store_platforms(options).each do |platform|
+    dir = store_screenshots_path(platform)
+    next UI.important("Keine Screenshots in #{dir.sub("#{STORE_ROOT}/", '')}") unless Dir.exist?(dir)
+    begin
+      deliver(store_deliver_options(platform, options[:version])
+                .merge(screenshots_path: dir, skip_metadata: true, skip_screenshots: false,
+                       overwrite_screenshots: true, screenshot_processing_timeout: 300))
+    rescue => e
+      UI.important("deliver: #{e.message} – hängende Bilder werden neu hochgeladen")
+    end
+    store_repair_screenshots(platform, options[:version], dir)
+  end
+end
+
+# Bilder, die nach deliver nicht fertig verarbeitet sind, neu kodiert nachladen
+# (Apple lässt einzelne gelegentlich hängen) und jeden Satz nach Dateinamen
+# sortieren (deliver lädt parallel hoch).
+def store_repair_screenshots(platform, version, dir)
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from_json_file(store_api_key_path)
+  app = Spaceship::ConnectAPI::App.find(CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier))
+  asc_platform = platform == "osx" ? Spaceship::ConnectAPI::Platform::MAC_OS : Spaceship::ConnectAPI::Platform::IOS
+  v = version ? app.get_app_store_versions(filter: { versionString: version, platform: asc_platform }).first
+              : app.get_edit_app_store_version(platform: asc_platform)
+  v.get_app_store_version_localizations.each do |loc|
+    next unless File.directory?(File.join(dir, loc.locale))
+    loc.get_app_screenshot_sets.each do |set|
+      2.times do
+        stuck = set.app_screenshots.reject { |s| s.asset_delivery_state["state"] == "COMPLETE" }
+        break if stuck.empty?
+        stuck.each do |shot|
+          source = Dir.glob(File.join(dir, loc.locale, "**", shot.file_name)).first
+          next UI.important("#{loc.locale}: #{shot.file_name} hängt, aber keine lokale Datei") unless source
+          shot.delete!
+          fresh = File.join(Dir.mktmpdir, shot.file_name)
+          sh("sips", "-s", "format", "png", source, "--out", fresh, log: false) # neue Prüfsumme
+          Spaceship::ConnectAPI::AppScreenshot.create(app_screenshot_set_id: set.id, path: fresh, wait_for_processing: false)
+          UI.message("#{loc.locale}: #{shot.file_name} neu hochgeladen")
+        end
+        40.times do
+          sleep(15)
+          set = loc.get_app_screenshot_sets.find { |s| s.id == set.id }
+          break if set.app_screenshots.all? { |s| s.asset_delivery_state["state"] == "COMPLETE" }
+        end
+      end
+      set = loc.get_app_screenshot_sets.find { |s| s.id == set.id }
+      set.reorder_screenshots(app_screenshot_ids: set.app_screenshots.sort_by(&:file_name).map(&:id))
+      pending = set.app_screenshots.reject { |s| s.asset_delivery_state["state"] == "COMPLETE" }.map(&:file_name)
+      line = "#{platform} #{loc.locale} #{set.screenshot_display_type}: #{set.app_screenshots.count} Bilder"
+      pending.empty? ? UI.success(line) : UI.important("#{line}, noch in Verarbeitung: #{pending.join(', ')}")
+    end
+  end
+end

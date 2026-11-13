@@ -185,3 +185,53 @@ extension Draft {
         return true
     }
 }
+
+extension Draft {
+    /// Wie `plan(on:)`, sagt das Ergebnis aber per VoiceOver an.
+    @MainActor
+    func planAnnouncing(on day: Date?) {
+        let name = displayTitle
+        guard plan(on: day) else {
+            Announcer.announce("„\(name)“ ist schon in WordPress geplant oder live – der Termin bleibt.")
+            return
+        }
+        if let day {
+            Announcer.announce("„\(name)“ vorgemerkt für \(PlanCalendar.dayTitle(day)).")
+        } else {
+            Announcer.announce("Termin für „\(name)“ entfernt.")
+        }
+    }
+}
+
+extension PlanEntry.Kind {
+    /// Form des Markers – unterscheidet die Arten auch ohne Farbe (Kreis, Quadrat, Raute).
+    var markerSymbol: String {
+        switch self {
+        case .scheduled: "circle.fill"
+        case .published: "square.fill"
+        case .planned: "diamond.fill"
+        }
+    }
+}
+
+/// Punkt bzw. – bei „Ohne Farbe unterscheiden“ – Form für eine Eintragsart.
+struct PlanKindMarker: View {
+    let kind: PlanEntry.Kind
+    var size: CGFloat = 6
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    var body: some View {
+        Group {
+            if differentiateWithoutColor {
+                Image(systemName: kind.markerSymbol)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Circle()
+            }
+        }
+        .foregroundStyle(kind.tint)
+        .frame(width: differentiateWithoutColor ? size + 2 : size, height: differentiateWithoutColor ? size + 2 : size)
+        .accessibilityHidden(true)
+    }
+}

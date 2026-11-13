@@ -3,7 +3,7 @@
 # (oder einfach: make project)
 name: Kopfstimme
 options:
-  bundleIdPrefix: de.kopfnotiz
+  bundleIdPrefix: de.patrickrathjen
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"
@@ -13,11 +13,11 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     # WICHTIG: Eigene Team-ID eintragen (developer.apple.com → Membership), sonst
     # funktionieren Schlüsselbund (macOS) und iCloud-Sync nicht. Alternativ in Xcode wählen.
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: NDR7H3272X  # Team „Patrick Rathjen“
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -41,6 +41,9 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kopfstimme
+        # Versionen aus den Build-Settings – sonst schreibt XcodeGen feste Werte ins Info.plist.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: de
         LSApplicationCategoryType: public.app-category.productivity
         ITSAppUsesNonExemptEncryption: false
@@ -58,14 +61,14 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleURLTypes:
-          - CFBundleURLName: de.kopfnotiz.kopfstimme.auth
+          - CFBundleURLName: de.patrickrathjen.kopfstimme.auth
             CFBundleURLSchemes: [kopfstimme]
         NSPhotoLibraryUsageDescription: Kopfstimme nutzt deine Fotos als Material für Blogposts.
         NSMicrophoneUsageDescription: Kopfstimme nimmt dein gesprochenes Briefing auf.
         NSSpeechRecognitionUsageDescription: Kopfstimme verwandelt dein gesprochenes Briefing in Text.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: de.kopfnotiz.kopfstimme
+        PRODUCT_BUNDLE_IDENTIFIER: de.patrickrathjen.kopfstimme
         PRODUCT_NAME: Kopfstimme
         "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": App/Config/Kopfstimme-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": App/Config/Kopfstimme-iOS.entitlements

@@ -12,6 +12,7 @@ struct MaterialSection: View {
     @State private var showFileImporter = false
     @State private var isImporting = false
     @State private var importError: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Section {
@@ -22,7 +23,7 @@ struct MaterialSection: View {
                         if attachment.kind == .pdf {
                             Text(attachment.filename.nonEmpty ?? "PDF")
                                 .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         }
                         TextField(attachment.kind == .pdf ? "Worum geht's im PDF?" : "Bildunterschrift",
                                   text: Bindable(attachment).caption, axis: .vertical)
@@ -98,7 +99,7 @@ struct MaterialSection: View {
     }
 
     private var totalBytes: Int {
-        (draft.attachments ?? []).reduce(0) { $0 + ($1.data?.count ?? 0) }
+        (draft.attachments ?? []).reduce(0) { $0 + $1.sizeInBytes }
     }
 
     /// Prüft, ob noch Platz ist; sonst freundliche Meldung.
@@ -126,9 +127,7 @@ struct MaterialSection: View {
         isImporting = true
         defer { isImporting = false }
         for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { continue }
+            guard let data = await Self.read(url) else { continue }
             let type = UTType(filenameExtension: url.pathExtension)
             if type?.conforms(to: .pdf) == true {
                 guard data.count <= Self.maxPDFBytes else {
@@ -144,6 +143,15 @@ struct MaterialSection: View {
                 importError = "„\(url.lastPathComponent)“ kann ich nicht als Bild lesen."
             }
         }
+    }
+
+    /// Datei lesen (inkl. Security-Scope) abseits des Main Threads – PDFs können 20 MB groß sein.
+    private static func read(_ url: URL) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try? Data(contentsOf: url)
+        }.value
     }
 
     /// Verkleinern & Neu-Kodieren abseits des Main Threads.

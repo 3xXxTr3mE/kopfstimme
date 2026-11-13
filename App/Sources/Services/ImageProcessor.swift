@@ -17,6 +17,20 @@ enum ImageProcessor {
         downscaled(data, maxPixel: maxPixel)
     }
 
+    /// Wie `thumbnail`, läuft aber garantiert abseits des Main Actors (für Listen/Chips in der UI).
+    @concurrent
+    nonisolated static func thumbnailInBackground(_ data: Data, maxPixel: Int = 240) async -> CGImage? {
+        downscaled(data, maxPixel: maxPixel)
+    }
+
+    /// Variante, die die Daten erst im Hintergrund lädt (z. B. `{ attachment.data }` aus einem eigenen Kontext).
+    @concurrent
+    nonisolated static func thumbnailInBackground(maxPixel: Int = 240,
+                                                  loading load: @Sendable () -> Data?) async -> CGImage? {
+        guard let data = load() else { return nil }
+        return downscaled(data, maxPixel: maxPixel)
+    }
+
     /// Nimmt ImageIO mit diesem Format?
     static func isImage(_ data: Data) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }

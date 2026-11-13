@@ -6,7 +6,7 @@ import SwiftData
 struct KopfstimmeApp: App {
     @State private var appModel = AppModel()
     @State private var quickCapture = QuickCaptureRouter.shared
-    private let container = ModelContainerFactory.make()
+    private let container = DemoData.isActive ? DemoData.container() : ModelContainerFactory.make()
 
     var body: some Scene {
         WindowGroup {
@@ -34,23 +34,67 @@ struct KopfstimmeApp: App {
     }
 }
 
-/// Baut den SwiftData-Container: iCloud → nur lokal → im Speicher. Stürzt nie wegen fehlendem iCloud ab.
+/// Baut den SwiftData-Container: iCloud → dieselbe Datei nur lokal → im Speicher. Stürzt nie wegen fehlendem
+/// iCloud ab, merkt sich aber, was passiert ist (`storageMode`, `storageError`), damit die UI warnen kann.
+@MainActor
 enum ModelContainerFactory {
+    enum StorageMode: Equatable, Sendable {
+        /// Normalfall: lokal gespeichert und per iCloud synchronisiert.
+        case cloud
+        /// iCloud ging nicht – dieselbe Datei, aber ohne Sync.
+        case localOnly
+        /// Nicht einmal die Datei ging – nichts wird gespeichert!
+        case memoryOnly
+        /// Beispieldaten (`DemoData`).
+        case demo
+
+        /// Hinweistext für ein Banner (`nil` = alles normal).
+        var bannerText: String? {
+            switch self {
+            case .cloud, .demo: nil
+            case .localOnly: "iCloud-Sync ist gerade aus – deine Entwürfe bleiben nur auf diesem Gerät."
+            case .memoryOnly: "Speichern klappt gerade nicht – alles, was du jetzt schreibst, ist nach dem Beenden weg."
+            }
+        }
+    }
+
+    /// Wie der Container tatsächlich läuft (für ein Banner in der UI).
+    private(set) static var storageMode: StorageMode = .cloud
+    /// Fehlertext des fehlgeschlagenen Versuchs (für Details/Support), `nil` im Normalfall.
+    private(set) static var storageError: String?
+
+    static let storeName = "Kopfstimme"
+
     static func make() -> ModelContainer {
         let schema = Schema([Draft.self, DraftAttachment.self, StyleProfile.self])
+        var errors: [String] = []
 
-        if let container = try? ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration("Kopfstimme", schema: schema, cloudKitDatabase: .automatic)]
-        ) {
+        do {
+            let container = try ModelContainer(
+                for: schema,
+                configurations: [ModelConfiguration(storeName, schema: schema, cloudKitDatabase: .automatic)]
+            )
+            storageMode = .cloud
+            repair(container)
             return container
+        } catch {
+            errors.append("iCloud: \(error.localizedDescription)")
         }
-        if let container = try? ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration("KopfstimmeLokal", schema: schema, cloudKitDatabase: .none)]
-        ) {
+        // Gleicher Name = gleiche Datei → keine „verschwundenen“ Entwürfe, nur ohne Sync.
+        do {
+            let container = try ModelContainer(
+                for: schema,
+                configurations: [ModelConfiguration(storeName, schema: schema, cloudKitDatabase: .none)]
+            )
+            storageMode = .localOnly
+            storageError = errors.joined(separator: "\n")
+            repair(container)
             return container
+        } catch {
+            errors.append("Lokal: \(error.localizedDescription)")
         }
+        storageMode = .memoryOnly
+        storageError = errors.joined(separator: "\n")
         do {
             return try ModelContainer(
                 for: schema,
@@ -59,5 +103,30 @@ enum ModelContainerFactory {
         } catch {
             fatalError("SwiftData lässt sich nicht einmal im Speicher starten: \(error)")
         }
+    }
+
+    /// Für `DemoData`: Modus vermerken, damit kein Warn-Banner erscheint.
+    static func markDemo() {
+        storageMode = .demo
+    }
+
+    /// Einmalige Reparatur beim Start (statt im View-Body): Entwürfe, die beim Beenden mitten im Schreiben
+    /// steckten, aus „Schreibt…“ holen; Dateigrößen alter Anhänge nachtragen.
+    private static func repair(_ container: ModelContainer) {
+        let context = container.mainContext
+        let writing = Phase.writing.rawValue
+        let stuck = (try? context.fetch(FetchDescriptor<Draft>(predicate: #Predicate { $0.phaseRaw == writing }))) ?? []
+        for draft in stuck {
+            if draft.markdown.nonEmpty != nil {
+                draft.phase = .editing
+            } else if let previous = Phase(rawValue: draft.previousPhaseRaw), previous != .writing {
+                draft.phase = previous
+            } else {
+                draft.phase = draft.outline != nil ? .outline : .briefing
+            }
+        }
+        let attachments = (try? context.fetch(FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.byteCount == 0 }))) ?? []
+        for attachment in attachments { attachment.backfillByteCount() }
+        if context.hasChanges { try? context.save() }
     }
 }

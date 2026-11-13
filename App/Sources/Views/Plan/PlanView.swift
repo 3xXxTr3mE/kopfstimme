@@ -20,6 +20,7 @@ struct PlanView: View {
     @Environment(QuickCaptureRouter.self) private var quickCapture
     /// Frisch eingesprochene Idee, die kurz hervorgehoben wird.
     @State private var highlightedIdeaID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -51,12 +52,13 @@ struct PlanView: View {
             guard let id = quickCapture.consumeIdeaHighlight() else { return }
             segment = .ideas
             highlightedIdeaID = id
+            Announcer.announce("Neue Idee gespeichert – sie steht oben in „Ideen“.")
         }
         .task(id: highlightedIdeaID) {
             guard highlightedIdeaID != nil else { return }
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.6)) { highlightedIdeaID = nil }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { highlightedIdeaID = nil }
         }
     }
 }

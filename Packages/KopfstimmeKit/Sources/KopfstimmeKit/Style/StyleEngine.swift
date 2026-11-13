@@ -4,12 +4,22 @@ import Foundation
 ///
 /// Empfohlene Reihenfolge in der App:
 /// `similarPosts` → `outline` → `writeDraft` (Stream) → `critiqueAndRevise` → `metadata`;
-/// nach Patricks Korrekturen `learnings` und die Ergebnisse an `StyleDossier.learnings` anhängen.
+/// nach eigenen Korrekturen `learnings` und die Ergebnisse an `StyleDossier.learnings` anhängen.
 public struct StyleEngine: Sendable {
     let client: ClaudeClient
+    /// Wer schreibt, für welchen Blog – fließt in alle Prompts ein.
+    public let author: AuthorProfile
 
-    public init(client: ClaudeClient) {
+    public init(client: ClaudeClient, author: AuthorProfile = .neutral) {
         self.client = client
+        self.author = author
+    }
+
+    /// Wirft `.incomplete`, wenn die Antwort wegen max_tokens abgeschnitten wurde.
+    static func requireComplete(_ response: MessagesResponse, what: String) throws {
+        if response.isTruncated {
+            throw KopfstimmeError.incomplete("\(what) wurde abgeschnitten, weil das Token-Budget aufgebraucht war. Versuch es nochmal oder kürze das Material.")
+        }
     }
 
     // MARK: - 1. Dossier
@@ -24,8 +34,11 @@ public struct StyleEngine: Sendable {
                 message: "Für das Stil-Dossier wurden keine ausreichend langen Beiträge gefunden."
             )
         }
-        let request = Self.dossierRequest(samples: chosen.map { samples[$0] }, blogName: blogName)
+        var profile = author
+        if !blogName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { profile.blogName = blogName }
+        let request = Self.dossierRequest(samples: chosen.map { samples[$0] }, author: profile)
         let response = try await client.send(request)
+        try Self.requireComplete(response, what: "Das Stil-Dossier")
         var markdown = TextTools.cleanModelMarkdown(response.text)
         // Falls das Modell doch eine H1 voranstellt (z. B. "# Stil-Dossier"), entfernen – promptText setzt sie selbst.
         if markdown.hasPrefix("# ") {
@@ -40,15 +53,15 @@ public struct StyleEngine: Sendable {
         )
     }
 
-    static func dossierRequest(samples: [PostSample], blogName: String) -> MessagesRequest {
+    static func dossierRequest(samples: [PostSample], author: AuthorProfile) -> MessagesRequest {
         let metrics = StyleMetrics.compute(samples)
         let posts = samples.map { (sample: $0, headings: headings(in: $0.contentRaw), captions: captions(in: $0.contentRaw)) }
         return MessagesRequest(
             model: .opus,
-            maxTokens: 6_000,
+            maxTokens: 32_000,
             system: [.text(Prompts.dossierSystem)],
-            messages: [.user(Prompts.dossierUser(blogName: blogName, metrics: metrics, posts: posts))],
-            temperature: 0.3
+            messages: [.user(Prompts.dossierUser(author: author, metrics: metrics, posts: posts))],
+            effort: .high
         )
     }
 
@@ -57,6 +70,13 @@ public struct StyleEngine: Sendable {
     /// lokal, ohne API: TF-IDF/Kosinus über plainText + Titel; bevorzugt gleiche Kategorie
     public func similarPosts(to briefing: Briefing, in corpus: [WPPost], count: Int = 3) -> [WPPost] {
         similarPosts(to: briefing, in: corpus, count: count, preferredCategoryID: nil)
+    }
+
+    /// Wie `similarPosts`, garantiert aber abseits des Main Actors (für große Korpora aus der UI heraus).
+    @concurrent
+    public func similarPostsInBackground(to briefing: Briefing, in corpus: [WPPost], count: Int = 3,
+                                         preferredCategoryID: Int? = nil) async -> [WPPost] {
+        similarPosts(to: briefing, in: corpus, count: count, preferredCategoryID: preferredCategoryID)
     }
 
     /// Variante mit bekannter Kategorie-ID (die App kennt die WPTerm-Zuordnung Name → ID).
@@ -94,11 +114,13 @@ public struct StyleEngine: Sendable {
         // werden bewusst nicht kombiniert.
         var materialNotes = ""
         if let request = Self.materialRequest(for: briefing) {
-            materialNotes = try await client.send(request).text
+            let response = try await client.sendResolvingPauses(request)
+            try Self.requireComplete(response, what: "Die Recherche zu deinen Links")
+            materialNotes = response.text
         }
         // Schritt B: strukturierte Gliederung.
         let request = Self.outlineRequest(for: briefing, materialNotes: materialNotes, attachments: attachments,
-                                          dossier: dossier, examples: examples.map(Self.example))
+                                          dossier: dossier, examples: examples.map(Self.example), author: author)
         let wire = try await client.sendJSON(request, as: OutlineWire.self)
         return wire.outline
     }
@@ -108,26 +130,28 @@ public struct StyleEngine: Sendable {
         guard !briefing.links.isEmpty else { return nil }
         return MessagesRequest(
             model: .sonnet,
-            maxTokens: 4_000,
+            maxTokens: MessagesRequest.defaultMaxTokens,
             system: [.text(Prompts.materialSystem)],
             messages: [.user(Prompts.materialUser(briefing))],
             tools: [.webFetch(maxUses: min(briefing.links.count + 2, 10), maxContentTokens: 20_000)],
-            temperature: 0.2
+            effort: .low
         )
     }
 
     static func outlineRequest(for briefing: Briefing, materialNotes: String, attachments: [BriefingAttachment],
-                               dossier: StyleDossier, examples: [ExampleText]) -> MessagesRequest {
+                               dossier: StyleDossier, examples: [ExampleText],
+                               author: AuthorProfile = .neutral) -> MessagesRequest {
         var content: [ContentBlock] = [.text(Prompts.outlineUser(briefing, materialNotes: materialNotes,
-                                                                 attachments: attachments))]
+                                                                 attachments: attachments, author: author))]
         content += Prompts.attachmentBlocks(attachments)
         return MessagesRequest(
             model: .sonnet,
-            maxTokens: 3_000,
-            system: Prompts.systemBlocks(dossier: dossier, examples: examples, task: Prompts.outlineTask),
+            maxTokens: MessagesRequest.defaultMaxTokens,
+            system: Prompts.systemBlocks(dossier: dossier, examples: examples, task: Prompts.outlineTask(author),
+                                         author: author),
             messages: [ChatMessage(role: .user, content: content)],
-            temperature: 0.5,
-            jsonSchema: StyleSchemas.outline
+            jsonSchema: StyleSchemas.outline,
+            effort: .high
         )
     }
 
@@ -137,20 +161,23 @@ public struct StyleEngine: Sendable {
     public func writeDraft(for briefing: Briefing, outline: Outline, attachments: [BriefingAttachment],
                            dossier: StyleDossier, examples: [WPPost]) -> AsyncThrowingStream<StreamEvent, Error> {
         client.stream(Self.draftRequest(for: briefing, outline: outline, attachments: attachments,
-                                        dossier: dossier, examples: examples.map(Self.example)))
+                                        dossier: dossier, examples: examples.map(Self.example), author: author))
     }
 
     static func draftRequest(for briefing: Briefing, outline: Outline, attachments: [BriefingAttachment],
-                             dossier: StyleDossier, examples: [ExampleText]) -> MessagesRequest {
-        var content: [ContentBlock] = [.text(Prompts.draftUser(briefing, outline: outline, attachments: attachments))]
+                             dossier: StyleDossier, examples: [ExampleText],
+                             author: AuthorProfile = .neutral) -> MessagesRequest {
+        var content: [ContentBlock] = [.text(Prompts.draftUser(briefing, outline: outline, attachments: attachments,
+                                                               author: author))]
         // PDFs wurden in der Gliederung ausgewertet; für den Entwurf reichen die Bilder (spart Tokens).
         content += Prompts.attachmentBlocks(attachments, includePDFs: false)
         return MessagesRequest(
             model: .sonnet,
-            maxTokens: 8_000,
-            system: Prompts.systemBlocks(dossier: dossier, examples: examples, task: Prompts.draftTask),
+            maxTokens: MessagesRequest.defaultStreamingMaxTokens,
+            system: Prompts.systemBlocks(dossier: dossier, examples: examples, task: Prompts.draftTask(author),
+                                         author: author),
             messages: [ChatMessage(role: .user, content: content)],
-            temperature: 0.8
+            effort: .high
         )
     }
 
@@ -160,25 +187,26 @@ public struct StyleEngine: Sendable {
     public func critiqueAndRevise(markdown: String, briefing: Briefing, attachments: [BriefingAttachment],
                                   dossier: StyleDossier) async throws -> Critique {
         let request = Self.critiqueRequest(markdown: markdown, briefing: briefing, attachments: attachments,
-                                           dossier: dossier)
+                                           dossier: dossier, author: author)
         let wire = try await client.sendJSON(request, as: CritiqueWire.self)
         return wire.critique(fallbackMarkdown: markdown)
     }
 
     static func critiqueRequest(markdown: String, briefing: Briefing, attachments: [BriefingAttachment],
-                                dossier: StyleDossier) -> MessagesRequest {
+                                dossier: StyleDossier, author: AuthorProfile = .neutral) -> MessagesRequest {
         var content: [ContentBlock] = [.text(Prompts.critiqueUser(markdown: markdown, briefing: briefing,
-                                                                  attachments: attachments))]
+                                                                  attachments: attachments, author: author))]
         content += Prompts.attachmentBlocks(attachments)
-        // Überarbeitete Fassung + Befunde: grob Entwurfslänge × 2 als Puffer.
+        // Überarbeitete Fassung + Befunde + Denken: großzügig, lange Entwürfe bekommen mehr.
         let words = TextTools.wordCount(markdown)
         return MessagesRequest(
             model: .opus,
-            maxTokens: min(max(6_000, words * 4 + 2_000), 16_000),
-            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.critiqueTask),
+            maxTokens: min(max(24_000, words * 6 + 16_000), 48_000),
+            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.critiqueTask(author),
+                                         author: author),
             messages: [ChatMessage(role: .user, content: content)],
-            temperature: 0.3,
-            jsonSchema: StyleSchemas.critique
+            jsonSchema: StyleSchemas.critique,
+            effort: .high
         )
     }
 
@@ -187,23 +215,24 @@ public struct StyleEngine: Sendable {
     /// Haiku, Structured Output
     public func metadata(for markdown: String, attachments: [BriefingAttachment],
                          categories: [String]) async throws -> PostMetadata {
-        let request = Self.metadataRequest(for: markdown, attachments: attachments, categories: categories)
+        let request = Self.metadataRequest(for: markdown, attachments: attachments, categories: categories,
+                                           author: author)
         let wire = try await client.sendJSON(request, as: MetadataWire.self)
         return wire.metadata(attachments: attachments, categories: categories)
     }
 
     static func metadataRequest(for markdown: String, attachments: [BriefingAttachment],
-                                categories: [String]) -> MessagesRequest {
+                                categories: [String], author: AuthorProfile = .neutral) -> MessagesRequest {
         var content: [ContentBlock] = [.text(Prompts.metadataUser(markdown: markdown, attachments: attachments,
                                                                   categories: categories))]
         content += Prompts.attachmentBlocks(attachments, includePDFs: false)
         return MessagesRequest(
             model: .haiku,
-            maxTokens: 2_000,
-            system: [.text(Prompts.about), .text(Prompts.metadataTask)],
+            maxTokens: 8_000,
+            system: [.text(Prompts.about(author)), .text(Prompts.metadataTask(author))],
             messages: [ChatMessage(role: .user, content: content)],
-            temperature: 0.4,
-            jsonSchema: StyleSchemas.metadata(categories: categories)
+            jsonSchema: StyleSchemas.metadata(categories: categories),
+            effort: .low
         )
     }
 
@@ -212,20 +241,25 @@ public struct StyleEngine: Sendable {
     /// Sonnet: einen Abschnitt umschreiben ("emotionaler", "kürzer", …)
     public func rewrite(passage: String, instruction: String, context: String,
                         dossier: StyleDossier) async throws -> String {
-        let request = Self.rewriteRequest(passage: passage, instruction: instruction, context: context, dossier: dossier)
+        let request = Self.rewriteRequest(passage: passage, instruction: instruction, context: context,
+                                          dossier: dossier, author: author)
         let response = try await client.send(request)
+        // Abgeschnittene Fassung darf nie den Text ersetzen.
+        try Self.requireComplete(response, what: "Die umgeschriebene Fassung")
         return Self.cleanRewrite(response.text)
     }
 
     static func rewriteRequest(passage: String, instruction: String, context: String,
-                               dossier: StyleDossier) -> MessagesRequest {
+                               dossier: StyleDossier, author: AuthorProfile = .neutral) -> MessagesRequest {
         let words = TextTools.wordCount(passage)
         return MessagesRequest(
             model: .sonnet,
-            maxTokens: min(max(1_000, words * 5), 8_000),
-            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.rewriteTask),
+            // Denken + Ausgabe (bis ~1,5× Original); lange Passagen bekommen mehr.
+            maxTokens: min(max(MessagesRequest.defaultMaxTokens, words * 6 + 12_000), 48_000),
+            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.rewriteTask(author),
+                                         author: author),
             messages: [.user(Prompts.rewriteUser(passage: passage, instruction: instruction, context: context))],
-            temperature: 0.7
+            effort: .high
         )
     }
 
@@ -239,24 +273,26 @@ public struct StyleEngine: Sendable {
 
     // MARK: - 8. Lernnotizen
 
-    /// Opus: vergleicht KI-Fassung mit Patricks korrigierter Fassung → neue Lernnotizen (max. 5)
+    /// Opus: vergleicht KI-Fassung mit der korrigierten Fassung → neue Lernnotizen (max. 5)
     public func learnings(original: String, edited: String, dossier: StyleDossier) async throws -> [String] {
         let a = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let b = edited.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty, !b.isEmpty, a != b else { return [] }
-        let request = Self.learningsRequest(original: a, edited: b, dossier: dossier)
+        let request = Self.learningsRequest(original: a, edited: b, dossier: dossier, author: author)
         let wire = try await client.sendJSON(request, as: LearningsWire.self)
         return wire.filtered(existing: dossier.learnings)
     }
 
-    static func learningsRequest(original: String, edited: String, dossier: StyleDossier) -> MessagesRequest {
+    static func learningsRequest(original: String, edited: String, dossier: StyleDossier,
+                                 author: AuthorProfile = .neutral) -> MessagesRequest {
         MessagesRequest(
             model: .opus,
-            maxTokens: 2_000,
-            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.learningsTask),
+            maxTokens: MessagesRequest.defaultMaxTokens,
+            system: Prompts.systemBlocks(dossier: dossier, examples: [], task: Prompts.learningsTask(author),
+                                         author: author),
             messages: [.user(Prompts.learningsUser(original: original, edited: edited))],
-            temperature: 0.2,
-            jsonSchema: StyleSchemas.learnings
+            jsonSchema: StyleSchemas.learnings,
+            effort: .medium
         )
     }
 
@@ -284,7 +320,7 @@ public struct StyleEngine: Sendable {
 
     private static func matches(of pattern: String, in html: String) -> [String] {
         guard !html.isEmpty,
-              let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
+              let regex = RegexText.regex(pattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
         else { return [] }
         let range = NSRange(html.startIndex..., in: html)
         return regex.matches(in: html, range: range).compactMap { match -> String? in

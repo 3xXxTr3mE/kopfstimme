@@ -6,6 +6,7 @@ struct OutlineEditorView: View {
     @Bindable var draft: Draft
     let pipeline: DraftPipeline
     @Environment(AppModel.self) private var app
+    @State private var confirmOverwrite = false
 
     var body: some View {
         Group {
@@ -25,11 +26,12 @@ struct OutlineEditorView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(pipeline.isRunning || app.claude == nil)
                 }
+                .centeredClearOfFold()
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if pipeline.isRunning {
-                StreamingIndicator(text: pipeline.progressText) { pipeline.cancel() }
+                StreamingIndicator(text: pipeline.progressText) { Announcer.stop(pipeline) }
                     .padding(.top, 6)
             }
         }
@@ -51,13 +53,25 @@ struct OutlineEditorView: View {
             .controlSize(.large)
 
             Button {
-                pipeline.writeDraft()
+                // Es gibt schon Text (z. B. zurück zur Gliederung gesprungen)? Erst fragen.
+                if draft.markdown.nonEmpty != nil {
+                    confirmOverwrite = true
+                } else {
+                    pipeline.writeDraft()
+                }
             } label: {
                 Label("Los, schreib!", systemImage: "pencil.and.scribble")
                     .frame(maxWidth: 240)
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
+            .confirmationDialog("Vorhandenen Text überschreiben?", isPresented: $confirmOverwrite,
+                                titleVisibility: .visible) {
+                Button("Neu schreiben", role: .destructive) { pipeline.writeDraft() }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Claude schreibt den Post neu. Deine bisherige Fassung kannst du danach mit „Rückgängig“ zurückholen.")
+            }
         }
         .disabled(pipeline.isRunning || app.claude == nil)
         .padding(.horizontal)
@@ -144,8 +158,12 @@ private struct OutlineForm: View {
     }
 
     private func sectionHeader(for id: UUID) -> some View {
-        HStack {
-            Text("Abschnitt")
+        let number = (outline.sections.firstIndex { $0.id == id } ?? 0) + 1
+        let total = outline.sections.count
+        let heading = section(id)?.heading.nonEmpty ?? "Abschnitt \(number)"
+        return HStack {
+            Text("Abschnitt \(number) von \(total)")
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Menu {
                 Button("Nach oben", systemImage: "arrow.up") { move(id, by: -1) }
@@ -162,7 +180,8 @@ private struct OutlineForm: View {
             .menuStyle(.button)
             .buttonStyle(.borderless)
             .fixedSize()
-            .accessibilityLabel("Abschnitt bearbeiten")
+            .accessibilityLabel("„\(heading)“ bearbeiten")
+            .accessibilityHint("Verschieben oder löschen")
         }
     }
 

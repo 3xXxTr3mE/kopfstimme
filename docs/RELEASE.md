@@ -25,11 +25,11 @@ Die Werte nie in Chats, Issues oder Commits einfügen.
 
 ### 3. Bundle-ID registrieren und App anlegen
 1. GitHub → **Actions → TestFlight → Run workflow**, Haken bei **„Bundle-ID vorher registrieren“**, Plattform `ios`.
-   (Der erste Lauf registriert `de.kopfnotiz.kopfstimme`; der Upload schlägt fehl, solange die App in App Store Connect fehlt – das ist ok.)
+   (Der erste Lauf registriert `de.patrickrathjen.kopfstimme`; der Upload schlägt fehl, solange die App in App Store Connect fehlt – das ist ok.)
 2. App Store Connect → **Apps → „+“ → Neue App**: Plattformen iOS + macOS, Name `Kopfstimme`
-   (falls vergeben: `Kopfstimme – Blog`), Sprache Deutsch, Bundle-ID `de.kopfnotiz.kopfstimme`, SKU `kopfstimme`.
-3. Optional in developer.apple.com → Identifiers → `de.kopfnotiz.kopfstimme`: iCloud (CloudKit, Container
-   `iCloud.de.kopfnotiz.kopfstimme`) und Push Notifications aktivieren. Xcode erledigt das beim Signieren meist selbst.
+   (falls vergeben: `Kopfstimme – Blog`), Sprache Deutsch, Bundle-ID `de.patrickrathjen.kopfstimme`, SKU `kopfstimme`.
+3. Optional in developer.apple.com → Identifiers → `de.patrickrathjen.kopfstimme`: iCloud (CloudKit, Container
+   `iCloud.de.patrickrathjen.kopfstimme`) und Push Notifications aktivieren. Xcode erledigt das beim Signieren meist selbst.
 
 ## Hochladen
 GitHub → **Actions → TestFlight → Run workflow** → Plattform `ios`, `mac` oder `beide`.
@@ -38,9 +38,13 @@ TestFlight-App auf iPhone/iPad/Mac öffnen, installieren.
 
 Die Build-Nummer ergibt sich aus der Lauf-Nummer, die Version steht in `project.yml` (`MARKETING_VERSION`).
 
-## Lokal (alternativ)
+## Lokal (empfohlen auf dem Mac)
 ```bash
-cp fastlane/.env.example fastlane/.env   # ausfüllen
-brew install xcodegen && gem install fastlane
-fastlane ios beta
+fastlane ios beta    # iPhone/iPad
+fastlane mac beta    # Mac
 ```
+- Anmeldung automatisch über den Team-API-Schlüssel `~/.appstoreconnect/api_key.json` (kein `.env` nötig), Team NDR7H3272X.
+- Signiert wird mit dem in Xcode angemeldeten Account (automatische Signierung inkl. iCloud-Container) – der
+  Team-API-Schlüssel hat keine Rechte für Cloud-Signierung. Hochgeladen wird über den API-Schlüssel.
+- Build-Nummer = letzte TestFlight-Nummer der Plattform + 1, Version aus `project.yml` (`MARKETING_VERSION`).
+- Store-Texte separat: `fastlane store_metadata` (siehe `fastlane/STORE.md`). Nie automatisch zur Prüfung einreichen.

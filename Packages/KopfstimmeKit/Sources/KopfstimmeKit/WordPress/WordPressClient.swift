@@ -22,7 +22,64 @@ public actor WordPressClient {
         return HTMLText.decodeEntities(me.name ?? me.slug ?? credentials.username)
     }
 
+    /// Name und Untertitel des Blogs: GET /wp-json (Root-Index, `name`/`description`).
+    public func siteInfo() async throws -> WPSiteInfo {
+        struct Root: Decodable { let name: String?; let description: String? }
+        let text = WordPressAuth.siteBase(credentials.siteURL) + "/wp-json/"
+        guard var components = URLComponents(string: text) else { throw KopfstimmeError.invalidURL(text) }
+        components.queryItems = [URLQueryItem(name: "_fields", value: "name,description")]
+        guard let url = components.url else { throw KopfstimmeError.invalidURL(text) }
+        let (data, _) = try await perform(try makeRequest(url))
+        let root = try decode(Root.self, from: data, what: "Blog-Infos")
+        return WPSiteInfo(name: HTMLText.decodeEntities(root.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                          description: HTMLText.decodeEntities(root.description ?? "")
+                            .trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Widerruft das gerade benutzte Anwendungspasswort (Introspect → DELETE). Für „Verbindung trennen“.
+    /// GET /users/me/application-passwords/introspect, dann DELETE /users/me/application-passwords/<uuid>.
+    public func revokeCurrentApplicationPassword() async throws {
+        struct Introspect: Decodable { let uuid: String }
+        let introspectURL = try endpoint("users/me/application-passwords/introspect",
+                                         query: [URLQueryItem(name: "_fields", value: "uuid")])
+        let (data, _) = try await perform(try makeRequest(introspectURL))
+        let uuid = try decode(Introspect.self, from: data, what: "Anwendungspasswort").uuid
+        guard UUID(uuidString: uuid) != nil else { throw KopfstimmeError.decoding("Anwendungspasswort: ungültige UUID") }
+        _ = try await perform(try makeRequest(try endpoint("users/me/application-passwords/\(uuid.lowercased())"),
+                                              method: "DELETE"))
+    }
+
     // MARK: - Posts
+
+    /// Sucht Posts mit genau diesem Slug in allen bearbeitbaren Status (für die Duplikat-Prüfung nach Timeouts).
+    public func findPosts(slug: String) async throws -> [WPPost] {
+        let trimmed = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let url = try endpoint("posts", query: [
+            URLQueryItem(name: "context", value: "edit"),
+            URLQueryItem(name: "slug", value: trimmed),
+            URLQueryItem(name: "status", value: "draft,pending,future,publish,private"),
+            URLQueryItem(name: "_fields", value: Self.postFields),
+        ])
+        let (data, _) = try await perform(try makeRequest(url))
+        return try WPPost.listFromAPI(data)
+    }
+
+    /// Volltextsuche in Entwürfen/ausstehenden Posts, neueste zuerst (Fallback der Duplikat-Prüfung).
+    public func searchDrafts(_ search: String, perPage: Int = 20) async throws -> [WPPost] {
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let url = try endpoint("posts", query: [
+            URLQueryItem(name: "context", value: "edit"),
+            URLQueryItem(name: "search", value: trimmed),
+            URLQueryItem(name: "status", value: "draft,pending"),
+            URLQueryItem(name: "orderby", value: "date"),
+            URLQueryItem(name: "per_page", value: String(min(max(perPage, 1), 100))),
+            URLQueryItem(name: "_fields", value: Self.postFields),
+        ])
+        let (data, _) = try await perform(try makeRequest(url))
+        return try WPPost.listFromAPI(data)
+    }
 
     public func fetchPosts(page: Int, perPage: Int = 100, status: PostStatus = .publish)
         async throws -> (posts: [WPPost], totalPages: Int) {
@@ -119,8 +176,17 @@ public actor WordPressClient {
 
     // MARK: - Medien
 
+    /// Lädt hoch und setzt Alt-Text/Bildunterschrift **best effort**: Scheitert nur das Nachtragen,
+    /// kommt trotzdem das hochgeladene Medium zurück (sonst gäbe es beim nächsten Versuch ein Duplikat).
     public func uploadMedia(data: Data, filename: String, mimeType: String,
                             altText: String?, caption: String?) async throws -> WPMedia {
+        let media = try await uploadMediaFile(data: data, filename: filename, mimeType: mimeType)
+        _ = try? await updateMediaDetails(id: media.id, altText: altText, caption: caption)
+        return media
+    }
+
+    /// Nur der Upload (POST /media). Das Ergebnis sofort speichern, bevor weitere Schritte folgen.
+    public func uploadMediaFile(data: Data, filename: String, mimeType: String) async throws -> WPMedia {
         let url = try endpoint("media")
         var request = try makeRequest(url, method: "POST")
         request.setValue(mimeType, forHTTPHeaderField: "Content-Type")
@@ -129,18 +195,21 @@ public actor WordPressClient {
         request.httpBody = data
         request.timeoutInterval = 300
         let (body, _) = try await perform(request)
-        let media = try decode(WPMedia.self, from: body, what: "Medium")
+        return try decode(WPMedia.self, from: body, what: "Medium")
+    }
 
+    /// POST /media/<id> {alt_text, caption}. Ohne Felder passiert nichts (nil).
+    @discardableResult
+    public func updateMediaDetails(id: Int, altText: String?, caption: String?) async throws -> WPMedia? {
         var fields: [String: String] = [:]
         if let altText, !altText.isEmpty { fields["alt_text"] = altText }
         if let caption, !caption.isEmpty { fields["caption"] = caption }
-        guard !fields.isEmpty else { return media }
-
+        guard !fields.isEmpty else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let updateURL = try endpoint("media/\(media.id)")
+        let updateURL = try endpoint("media/\(id)")
         let (updated, _) = try await perform(try makeRequest(updateURL, method: "POST", json: try encoder.encode(fields)))
-        return (try? JSONDecoder().decode(WPMedia.self, from: updated)) ?? media
+        return try? JSONDecoder().decode(WPMedia.self, from: updated)
     }
 
     // MARK: - URLs

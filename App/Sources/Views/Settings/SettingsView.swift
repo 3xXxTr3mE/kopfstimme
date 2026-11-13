@@ -50,12 +50,12 @@ struct SettingsView: View {
             }
 
             Section {
-                LabeledContent("Diesen Monat", value: monthlyCost, format: .currency(code: "USD"))
+                LabeledContent("Posts, diesen Monat bearbeitet", value: monthlyCost, format: .currency(code: "USD"))
                 LabeledContent("Insgesamt", value: totalCost, format: .currency(code: "USD"))
             } header: {
                 Text("Kosten")
             } footer: {
-                Text("Schätzung aus den Token-Angaben beim Schreiben – die genaue Abrechnung steht in der Claude Console.")
+                Text("Schätzung aus den Token-Angaben beim Schreiben. Die erste Zeile zählt die gesamten Kosten aller Posts, die du diesen Monat angefasst hast – die genaue Abrechnung steht in der Claude Console.")
             }
 
             Section("Über") {

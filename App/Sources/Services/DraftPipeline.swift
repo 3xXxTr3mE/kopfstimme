@@ -26,16 +26,23 @@ final class DraftPipeline {
     let draft: Draft
     private unowned let app: AppModel
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Eigener Claude-Client des laufenden Schritts – sein Hauptbuch zählt nur die Kosten dieses Entwurfs.
+    @ObservationIgnored private var client: ClaudeClient?
     /// Dieselben Beispiele für Gliederung und Text – teilt sich so den Prompt-Cache.
     @ObservationIgnored private var cachedExamples: [WPPost]?
 
     private(set) var step: Step = .idle
     private(set) var progressText = ""
     var errorMessage: String?
-    /// Vorherige Fassung für „Rückgängig“ nach Stil-Check oder Umschreiben.
-    private(set) var undoMarkdown: String?
-    /// Passende KI-Fassung zu `undoMarkdown`, damit das Lernen nach „Rückgängig“ stimmt.
+    /// Vorherige Fassung für „Rückgängig“ nach Neu-Schreiben, Stil-Check oder Umschreiben.
+    /// Liegt im Entwurf (`previousMarkdown`) und übersteht damit auch einen App-Neustart.
+    var undoMarkdown: String? {
+        draft.previousMarkdown.isEmpty ? nil : draft.previousMarkdown
+    }
+    /// Passende KI-Fassung zu `undoMarkdown`, damit das Lernen nach „Rückgängig“ stimmt (nur im Speicher).
     @ObservationIgnored private var undoAIMarkdown: String?
+    /// Steht schon Text im Entwurf? Dann sollte die UI vor „Neu schreiben“ nachfragen.
+    var hasExistingText: Bool { draft.markdown.nonEmpty != nil }
     /// Zählt neue Gliederungen hoch, damit der Editor seinen lokalen Stand verwirft.
     private(set) var outlineGeneration = 0
     private(set) var lastLearnings: [String] = []
@@ -45,13 +52,11 @@ final class DraftPipeline {
     /// Stil-Check und Umschreiben ersetzen den Text – solange ist der Editor gesperrt.
     var locksText: Bool { step == .critiquing || step == .rewriting }
 
+    /// Keine Modelländerungen hier – die Pipeline entsteht aus einem View-Body heraus.
+    /// „In ‚Schreibt…‘ hängen geblieben“ repariert `ModelContainerFactory` einmalig beim Start.
     init(draft: Draft, app: AppModel) {
         self.draft = draft
         self.app = app
-        // App wurde mitten im Schreiben beendet → nicht in „Schreibt…“ hängen bleiben.
-        if draft.phase == .writing {
-            draft.phase = draft.markdown.nonEmpty != nil ? .editing : .outline
-        }
     }
 
     /// Der Entwurf existiert noch (nicht gelöscht) – sonst darf nichts mehr hineingeschrieben werden.
@@ -96,14 +101,17 @@ final class DraftPipeline {
     func undo() {
         guard let previous = undoMarkdown else { return }
         draft.markdown = previous
-        if let previousAI = undoAIMarkdown { draft.aiMarkdown = previousAI }
-        undoMarkdown = nil
+        // Ohne gemerkte KI-Fassung (z. B. nach Neustart) gilt der wiederhergestellte Text als Basis –
+        // sonst hielte „Aus Korrekturen lernen“ Claudes alten Text für deine Änderungen.
+        draft.aiMarkdown = undoAIMarkdown ?? previous
+        if draft.phase == .outline || draft.phase == .briefing { draft.phase = .editing }
+        draft.previousMarkdown = ""
         undoAIMarkdown = nil
     }
 
-    /// Merkt sich die aktuelle Fassung für „Rückgängig“.
+    /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
     private func rememberForUndo() {
-        undoMarkdown = draft.markdown
+        draft.previousMarkdown = draft.markdown
         undoAIMarkdown = draft.aiMarkdown
     }
 
@@ -115,19 +123,20 @@ final class DraftPipeline {
         self.step = step
         progressText = text
         app.activePipeline = self
-        let claude = app.claude
+        // Eigener Client je Schritt: parallele Pipelines, Stil-Lernen oder Sprach-Aufräumen landen so
+        // nicht auf der Rechnung dieses Entwurfs.
+        let claude = app.makeClaudeClient()
+        client = claude
         task = Task { [weak self] in
             guard let self else { return }
-            // Kosten: Differenz im Hauptbuch des Clients vor/nach dem Schritt (send, sendJSON und stream).
-            let costBefore = await claude?.totalCostUSD ?? 0
             do {
                 try await self.perform(operation)
             } catch {
                 if !isCancellation(error) { self.errorMessage = userMessage(for: error) }
             }
-            let costAfter = await claude?.totalCostUSD ?? 0
-            if self.isDraftAlive, costAfter > costBefore {
-                self.draft.costUSD += costAfter - costBefore
+            let cost = await claude?.totalCostUSD ?? 0
+            if self.isDraftAlive, cost > 0 {
+                self.draft.costUSD += cost
             }
             self.finish()
         }
@@ -137,6 +146,7 @@ final class DraftPipeline {
         step = .idle
         progressText = ""
         task = nil
+        client = nil
         if isDraftAlive { draft.updatedAt = .now }
         if app.activePipeline === self { app.activePipeline = nil }
     }
@@ -156,8 +166,8 @@ final class DraftPipeline {
     }
 
     private func engine() throws -> StyleEngine {
-        guard let engine = app.styleEngine else { throw AppError.claudeMissing }
-        return engine
+        guard let client else { throw AppError.claudeMissing }
+        return StyleEngine(client: client, author: app.authorProfile)
     }
 
     private var dossier: StyleDossier {
@@ -166,11 +176,13 @@ final class DraftPipeline {
     }
 
     /// Lieblingsbeispiele zuerst, dann thematisch ähnliche Posts – höchstens drei.
-    private func examples(engine: StyleEngine) -> [WPPost] {
+    /// Die Ähnlichkeitssuche läuft abseits des Main Actors.
+    private func examples(engine: StyleEngine) async -> [WPPost] {
         if let cachedExamples { return cachedExamples }
         let favoriteIDs = dossier.examplePostIDs
-        let favorites = app.corpus.filter { favoriteIDs.contains($0.id) }
-        let similar = engine.similarPosts(to: draft.briefing, in: app.corpus, count: 3)
+        let corpus = app.corpus
+        let favorites = corpus.filter { favoriteIDs.contains($0.id) }
+        let similar = await engine.similarPostsInBackground(to: draft.briefing, in: corpus, count: 3)
         var result: [WPPost] = []
         for post in favorites.prefix(2) + similar where !result.contains(where: { $0.id == post.id }) {
             result.append(post)
@@ -183,8 +195,9 @@ final class DraftPipeline {
     private func runOutline() async throws {
         let engine = try engine()
         cachedExamples = nil   // neues Briefing → frische Beispiele
+        let chosen = await examples(engine: engine)
         let outline = try await engine.outline(for: draft.briefing, attachments: draft.briefingAttachments,
-                                               dossier: dossier, examples: examples(engine: engine))
+                                               dossier: dossier, examples: chosen)
         try checkpoint()
         draft.outline = outline
         if draft.title.nonEmpty == nil { draft.title = outline.title }
@@ -195,13 +208,20 @@ final class DraftPipeline {
     private func runWriteAll() async throws {
         let engine = try engine()
         guard let outline = draft.outline else { throw AppError.noOutline }
+        let chosen = await examples(engine: engine)
+        try checkpoint()
         let stream = engine.writeDraft(for: draft.briefing, outline: outline, attachments: draft.briefingAttachments,
-                                       dossier: dossier, examples: examples(engine: engine))
-        if draft.markdown.nonEmpty != nil { rememberForUndo() }
+                                       dossier: dossier, examples: chosen)
+        // Der bisherige Text bleibt stehen, bis der erste neue Text ankommt – scheitert der Start,
+        // ist nichts verloren.
+        let previousText = draft.markdown
+        let previousPhase = draft.phase == .writing ? (previousText.nonEmpty != nil ? Phase.editing : .outline) : draft.phase
+        draft.previousPhaseRaw = previousPhase.rawValue
         draft.phase = .writing
-        draft.markdown = ""
 
         var text = ""
+        var replaced = false
+        var stopReason: String?
         let clock = ContinuousClock()
         var lastFlush = clock.now
         do {
@@ -210,21 +230,39 @@ final class DraftPipeline {
                 case .textDelta(let delta):
                     text += delta
                     let now = clock.now
-                    if lastFlush.duration(to: now) > .milliseconds(100) {   // UI nicht bei jedem Token neu zeichnen
+                    if !replaced {
+                        try checkpoint()
+                        // Erst jetzt den alten Text ersetzen (und für „Rückgängig“ sichern).
+                        if previousText.nonEmpty != nil { rememberForUndo() } else { draft.previousMarkdown = "" }
+                        replaced = true
+                        draft.markdown = text
+                        lastFlush = now
+                    } else if lastFlush.duration(to: now) > .milliseconds(100) {   // UI nicht bei jedem Token neu zeichnen
                         try checkpoint()
                         draft.markdown = text
                         lastFlush = now
                     }
-                case .usage, .stop:
+                case .stop(let reason):
+                    stopReason = reason
+                case .usage:
                     break   // Kosten zählt das Hauptbuch des ClaudeClient
                 }
             }
+            // Ein Abbruch beendet den Stream still (ohne Fehler) – hier ausdrücklich prüfen.
+            try checkpoint()
         } catch {
-            if isDraftAlive { settleWriting(text: text) }
+            if isDraftAlive {
+                settleAfterInterruptedWriting(text: text, previousText: previousText, previousPhase: previousPhase)
+            }
             throw error
         }
-        try checkpoint()
+        guard text.nonEmpty != nil else {
+            settleAfterInterruptedWriting(text: text, previousText: previousText, previousPhase: previousPhase)
+            throw KopfstimmeError.incomplete("Claude hat keinen Text geliefert.")
+        }
         settleWriting(text: text)
+        // Abgeschnitten: Text behalten, aber nicht als fertig behandeln (kein Stil-Check auf einem Torso).
+        if stopReason == StopReason.maxTokens { throw AppError.draftTruncated }
 
         if SettingsKey.styleCheckEnabled {
             step = .critiquing
@@ -234,6 +272,19 @@ final class DraftPipeline {
         step = .metadata
         progressText = "Titel, Tags & SEO…"
         try await runMetadata(engine: engine)
+    }
+
+    /// Fehler oder Abbruch beim Schreiben: Gab es schon neuen Text, bleibt er stehen (der alte liegt in
+    /// „Rückgängig“); sonst bleiben alter Text und alte Phase unverändert.
+    private func settleAfterInterruptedWriting(text: String, previousText: String, previousPhase: Phase) {
+        guard isDraftAlive else { return }
+        if text.nonEmpty != nil {
+            settleWriting(text: text)
+        } else {
+            draft.markdown = previousText
+            draft.phase = previousPhase
+        }
+        draft.previousPhaseRaw = ""
     }
 
     private func settleWriting(text rawText: String) {
@@ -250,6 +301,7 @@ final class DraftPipeline {
         draft.markdown = text
         draft.aiMarkdown = text
         draft.phase = text.trimmed.isEmpty ? .outline : .editing
+        draft.previousPhaseRaw = ""
     }
 
     private func runCritique(engine: StyleEngine) async throws {
@@ -313,6 +365,7 @@ final class DraftPipeline {
 
     /// „Als Entwurf an WordPress“ – darf nie einen inzwischen veröffentlichten/geplanten Post zurückholen.
     private func runPush() async throws {
+        var targetStatus: PostStatus = .draft
         if let id = draft.wpPostID {
             guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
             progressText = "Prüfe den Stand in WordPress…"
@@ -325,14 +378,17 @@ final class DraftPipeline {
                     throw AppError.alreadyLive
                 case .private:
                     throw AppError.remotePrivate
-                case .draft, .pending:
+                case .pending:
+                    // „Ausstehender Review“ bleibt ausstehend – nicht still zum Entwurf zurückstufen.
+                    targetStatus = .pending
+                case .draft:
                     break
                 }
             } catch let error as KopfstimmeError where Self.isMissingPost(error) {
                 // In WordPress gelöscht → upload legt ihn neu als Entwurf an.
             }
         }
-        try await upload(status: .draft, date: nil)
+        try await upload(status: targetStatus, date: nil)
     }
 
     /// Änderungen in einen geplanten/veröffentlichten Post übernehmen, ohne Status oder Datum zu verbiegen.
@@ -426,6 +482,12 @@ final class DraftPipeline {
 extension DraftPipeline {
     /// Lädt Fotos hoch (mit Cache), baut Gutenberg-Blöcke und legt den Post an bzw. aktualisiert ihn.
     /// Die Phase ergibt sich aus dem Status, den WordPress zurückmeldet.
+    ///
+    /// Schutz vor Duplikaten:
+    /// - Jeder Foto-Upload läuft in einer eigenen, nicht abbrechbaren Task; das Ergebnis wird sofort gespeichert.
+    /// - Neue Posts werden immer erst als Entwurf angelegt (nie direkt live), Status/Datum folgen per Update.
+    /// - Vor dem Anlegen wird vermerkt, dass ein Anlegen läuft. Kam die Antwort nie an (Timeout), sucht der
+    ///   nächste Versuch erst nach dem Post (Slug, sonst Titel), bevor er neu anlegt.
     @discardableResult
     private func upload(status: PostStatus, date: Date?) async throws -> WPPost {
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
@@ -441,12 +503,21 @@ extension DraftPipeline {
             }
             guard let data = attachment.data else { continue }
             progressText = "Lade Foto \(index + 1) von \(images.count) hoch…"
-            let uploaded = try await wordpress.uploadMedia(
-                data: data, filename: attachment.uploadFilename(base: base, index: index),
-                mimeType: attachment.mediaType, altText: attachment.altText.nonEmpty,
-                caption: attachment.caption.nonEmpty)
-            if attachment.modelContext != nil && !attachment.isDeleted { attachment.store(uploaded) }
+            let filename = attachment.uploadFilename(base: base, index: index)
+            let mimeType = attachment.mediaType
+            // Nicht abbrechbar: Sonst landet das Foto in WordPress, ohne dass wir die ID kennen → Duplikat.
+            let uploadTask = Task { () async throws -> WPMedia in
+                try await wordpress.uploadMediaFile(data: data, filename: filename, mimeType: mimeType)
+            }
+            let uploaded = try await uploadTask.value
+            if attachment.modelContext != nil && !attachment.isDeleted {
+                attachment.store(uploaded)
+                try? attachment.modelContext?.save()
+            }
             media[attachment.id] = uploaded
+            // Alt-Text und Bildunterschrift nur nach Kräften – ein Fehler hier darf keinen Neu-Upload auslösen.
+            _ = try? await wordpress.updateMediaDetails(id: uploaded.id, altText: attachment.altText.nonEmpty,
+                                                    caption: attachment.caption.nonEmpty)
             try checkpoint()
         }
 
@@ -474,6 +545,17 @@ extension DraftPipeline {
             }
         }
 
+        // Lief ein früheres Anlegen ins Leere? Dann erst nach dem verwaisten Post suchen.
+        if draft.wpPostID == nil, draft.wpCreatePending {
+            progressText = "Prüfe, ob der Post schon in WordPress liegt…"
+            if let orphan = try await findOrphanedPost(wordpress) {
+                try checkpoint()
+                draft.wpPostID = orphan.id
+                draft.wpLink = orphan.link?.absoluteString
+            }
+            draft.wpCreatePending = false
+        }
+
         let existingID = draft.wpPostID
         let newSlug = draft.slug.nonEmpty
         // Slug nur beim Anlegen – die URL eines bestehenden (evtl. schon verlinkten) Posts ändern wir nie.
@@ -484,31 +566,109 @@ extension DraftPipeline {
             featuredMedia: images.first.flatMap { media[$0.id]?.id }, meta: meta)
 
         try checkpoint()
-        // Der letzte Schritt läuft in einer eigenen Task, die ein Abbruch nicht trifft:
-        // Sonst könnte WordPress den Post anlegen, ohne dass wir die ID speichern → Duplikat beim nächsten Mal.
-        let request = Task { () async throws -> WPPost in
-            guard let existingID else { return try await wordpress.createPost(payload) }
+        var post: WPPost
+        if let existingID {
+            // Eigene Task, die ein Abbruch nicht trifft (der Schreibvorgang soll sauber zu Ende laufen).
+            let request = Task { () async throws -> WPPost in
+                try await wordpress.updatePost(id: existingID, payload)
+            }
             do {
-                return try await wordpress.updatePost(id: existingID, payload)
+                post = try await request.value
             } catch let error as KopfstimmeError where DraftPipeline.isMissingPost(error) {
                 // In WordPress gelöscht: nur als Entwurf still neu anlegen, nie direkt live.
-                guard status == .draft else { throw AppError.postGone }
+                guard status == .draft || status == .pending else {
+                    resetAfterRemoteDeletion()
+                    throw AppError.postGone
+                }
                 var fresh = payload
                 fresh.slug = newSlug
-                return try await wordpress.createPost(fresh)
+                draft.wpPostID = nil
+                post = try await createAsDraft(fresh, wordpress: wordpress)
+                if status == .pending { post = try await updateStatus(of: post.id, to: payload, wordpress: wordpress) }
             }
-        }
-        let post: WPPost
-        do {
-            post = try await request.value
-        } catch AppError.postGone {
-            resetAfterRemoteDeletion()
-            throw AppError.postGone
+        } else {
+            post = try await createAsDraft(payload, wordpress: wordpress)
+            if status != .draft {
+                // Erst jetzt live/geplant/ausstehend – der Post ist sicher gespeichert.
+                progressText = status == .publish ? "Veröffentliche…" : "Setze den Status…"
+                var update = payload
+                update.slug = nil
+                post = try await updateStatus(of: post.id, to: update, wordpress: wordpress)
+            }
         }
         guard isDraftAlive else { return post }
         draft.wpPostID = post.id
         draft.wpLink = post.link?.absoluteString
         applyRemoteStatus(post, requestedDate: date)
         return post
+    }
+
+    /// Legt den Post immer als Entwurf an und merkt sich vorher (persistiert), dass ein Anlegen läuft.
+    private func createAsDraft(_ payload: PostPayload, wordpress: WordPressClient) async throws -> WPPost {
+        var draftPayload = payload
+        draftPayload.status = .draft
+        draftPayload.date = nil
+        draft.wpCreatePending = true
+        draft.wpCreateSlug = payload.slug ?? ""
+        draft.wpCreateTitle = payload.title
+        draft.wpCreateStartedAt = .now
+        try? draft.modelContext?.save()
+
+        let request = Task { () async throws -> WPPost in
+            try await wordpress.createPost(draftPayload)
+        }
+        let post: WPPost
+        do {
+            post = try await request.value
+        } catch {
+            // Eine klare Ablehnung (HTTP-/WordPress-Fehler) heißt: nichts angelegt. Nur bei Netz-Fehlern
+            // (Timeout, Verbindung weg) könnte der Post trotzdem existieren → Marker bleibt stehen.
+            if Self.definitelyNotCreated(error), isDraftAlive { draft.wpCreatePending = false }
+            throw error
+        }
+        if isDraftAlive {
+            draft.wpPostID = post.id
+            draft.wpLink = post.link?.absoluteString
+            draft.wpCreatePending = false
+            try? draft.modelContext?.save()
+        }
+        return post
+    }
+
+    private func updateStatus(of id: Int, to payload: PostPayload, wordpress: WordPressClient) async throws -> WPPost {
+        let request = Task { () async throws -> WPPost in
+            try await wordpress.updatePost(id: id, payload)
+        }
+        return try await request.value
+    }
+
+    /// Sucht einen Post, den ein früherer, ins Leere gelaufener Anlege-Versuch erzeugt haben könnte.
+    private func findOrphanedPost(_ wordpress: WordPressClient) async throws -> WPPost? {
+        let title = draft.wpCreateTitle.nonEmpty ?? draft.displayTitle
+        func sameTitle(_ post: WPPost) -> Bool {
+            post.title.trimmed.compare(title.trimmed, options: [.caseInsensitive]) == .orderedSame
+        }
+        let editable: Set<PostStatus> = [.draft, .pending]
+        if let slug = draft.wpCreateSlug.nonEmpty {
+            let bySlug = try await wordpress.findPosts(slug: slug)
+            if let match = bySlug.first(where: { editable.contains($0.status) && sameTitle($0) }) {
+                return match
+            }
+        }
+        let started = (draft.wpCreateStartedAt ?? .distantPast).addingTimeInterval(-15 * 60)
+        let byTitle = try await wordpress.searchDrafts(title)
+        return byTitle.first { post in
+            sameTitle(post) && (post.date.map { $0 >= started } ?? true)
+        }
+    }
+
+    /// HTTP-/WordPress-Fehler = Server hat geantwortet und abgelehnt → sicher nichts angelegt.
+    nonisolated static func definitelyNotCreated(_ error: any Error) -> Bool {
+        guard let kit = error as? KopfstimmeError else { return false }
+        switch kit {
+        case .http(let status, _): return (400..<500).contains(status)
+        case .wordpress, .missingCredentials, .invalidURL: return true
+        default: return false
+        }
     }
 }

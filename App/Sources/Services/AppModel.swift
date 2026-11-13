@@ -22,7 +22,10 @@ final class AppModel {
     private let corpusStore = CorpusStore()
     @ObservationIgnored private var pipelines: [UUID: DraftPipeline] = [:]
 
+    /// Gemeinsamer Client für Kleinkram (Key-Prüfung, Sprach-Aufräumen). Pipelines holen sich mit
+    /// `makeClaudeClient()` je Schritt einen eigenen – so stimmt die Kostenzuordnung pro Entwurf.
     private(set) var claude: ClaudeClient?
+    @ObservationIgnored private var claudeKey: String?
     private(set) var wordpress: WordPressClient?
     private(set) var wordpressCredentials: WordPressCredentials?
     private(set) var claudeState: Connection = .none
@@ -42,19 +45,37 @@ final class AppModel {
     /// Wird von „Neuer Post“ (⌘N, Kapsel) gesetzt und von der Entwurfsliste eingelöst.
     var pendingNewDraft = false
 
-    var styleEngine: StyleEngine? {
-        guard let claude else { return nil }
-        return StyleEngine(client: claude)
+    /// Autor- und Blog-Angaben aus WordPress (Name aus `users/me`, Blog aus `/wp-json`) für die Prompts.
+    private(set) var authorProfile: AuthorProfile = SettingsKey.storedAuthorProfile ?? .neutral
+    /// Letzter Hintergrundfehler (Korpus-Cache, Kategorien, Blog-Infos) – für einen dezenten Hinweis in der UI.
+    /// `nil` = alles gut. Wird beim nächsten Erfolg zurückgesetzt.
+    private(set) var backgroundIssue: String?
+    /// Speicher-Modus von SwiftData (iCloud / nur lokal / nur im Speicher) – für ein Warn-Banner.
+    var storageMode: ModelContainerFactory.StorageMode { ModelContainerFactory.storageMode }
+
+    /// Eigener Client je Vorgang: dessen Kosten-Hauptbuch gehört dann nur diesem Vorgang.
+    func makeClaudeClient() -> ClaudeClient? {
+        guard let claudeKey else { return nil }
+        return ClaudeClient(apiKey: claudeKey)
     }
 
+    /// Stil-Engine mit frischem Client und dem aktuellen Autor-Profil.
+    var styleEngine: StyleEngine? {
+        guard let client = makeClaudeClient() else { return nil }
+        return StyleEngine(client: client, author: authorProfile)
+    }
+
+    /// Anzeigename des Blogs: Name aus WordPress, sonst Host, sonst neutral.
     var blogName: String {
-        wordpressCredentials?.siteURL.host() ?? "kopfnotiz.de"
+        if let name = authorProfile.blogName.nonEmpty { return name }
+        return wordpressCredentials?.siteURL.host() ?? "dein Blog"
     }
 
     init() {
-        isOnboarded = UserDefaults.standard.bool(forKey: SettingsKey.onboarded)
+        isOnboarded = UserDefaults.standard.bool(forKey: SettingsKey.onboarded) || DemoData.isActive
         if let key = keychain.string(for: .claudeAPIKey)?.trimmed, !key.isEmpty {
             claude = ClaudeClient(apiKey: key)
+            claudeKey = key
             claudeKeyHint = String(key.suffix(4))
             claudeState = .connected("Gespeichert")
         }
@@ -74,8 +95,39 @@ final class AppModel {
             corpusUpdatedAt = snapshot.updatedAt
         }
         if wordpress != nil {
-            try? await loadCategories()
+            do {
+                try await loadCategories()
+            } catch {
+                if !isCancellation(error) { report("Kategorien konnten nicht geladen werden: \(userMessage(for: error))") }
+            }
+            await refreshAuthorProfile()
         }
+    }
+
+    private func report(_ issue: String) {
+        backgroundIssue = issue
+    }
+
+    func dismissBackgroundIssue() {
+        backgroundIssue = nil
+    }
+
+    /// Holt Autor-Name und Blog-Infos neu (best effort; alte Werte bleiben bei Fehlern erhalten).
+    func refreshAuthorProfile() async {
+        guard let wordpress else { return }
+        var profile = authorProfile
+        if let name = try? await wordpress.currentUserName() { profile.authorName = name }
+        if let site = try? await wordpress.siteInfo() {
+            profile.blogName = site.name
+            profile.blogDescription = site.description
+        }
+        setAuthorProfile(profile)
+    }
+
+    private func setAuthorProfile(_ profile: AuthorProfile) {
+        guard profile != authorProfile else { return }
+        authorProfile = profile
+        SettingsKey.storedAuthorProfile = profile
     }
 
     func finishOnboarding() {
@@ -102,6 +154,7 @@ final class AppModel {
             throw error
         }
         claude = client
+        claudeKey = key
         claudeKeyHint = String(key.suffix(4))
         claudeState = .connected("Key funktioniert")
     }
@@ -109,15 +162,24 @@ final class AppModel {
     func removeClaudeKey() {
         keychain.delete(.claudeAPIKey)
         claude = nil
+        claudeKey = nil
         claudeKeyHint = nil
         claudeState = .none
     }
 
     // MARK: WordPress
 
+    /// Verbindet WordPress. Nur https; bei einem anderen Blog als bisher wird das Stil-Dossier zum Neu-Lernen
+    /// markiert (`StyleProfile.needsRelearn`), sobald `markStyleForRelearnIfNeeded(in:)` läuft.
     func connectWordPress(_ credentials: WordPressCredentials) async throws {
-        let client = WordPressClient(credentials: credentials)
         wordpressState = .checking
+        do {
+            try WordPressAuth.requireHTTPS(credentials.siteURL)
+        } catch {
+            wordpressState = .failed(userMessage(for: error))
+            throw error
+        }
+        let client = WordPressClient(credentials: credentials)
         let name: String
         do {
             name = try await client.currentUserName()
@@ -126,18 +188,85 @@ final class AppModel {
             wordpressState = .failed(userMessage(for: error))
             throw error
         }
+        let previousHost = UserDefaults.standard.string(forKey: Self.lastBlogHostKey)
+        let newHost = Self.bareHost(credentials.siteURL)
+        if let previousHost, previousHost != newHost {
+            // Anderer Blog: Korpus des alten Blogs verwerfen, Dossier passt nicht mehr.
+            await clearCorpus()
+            styleNeedsRelearn = true
+            setAuthorProfile(.neutral)
+        }
+        UserDefaults.standard.set(newHost, forKey: Self.lastBlogHostKey)
         wordpressCredentials = credentials
         wordpress = client
         wordpressState = .connected(name)
-        try? await loadCategories()
+        var profile = authorProfile
+        profile.authorName = name
+        setAuthorProfile(profile)
+        do {
+            try await loadCategories()
+        } catch {
+            if !isCancellation(error) { report("Kategorien konnten nicht geladen werden: \(userMessage(for: error))") }
+        }
+        await refreshAuthorProfile()
     }
 
+    /// Für den Browser-Weg: prüft, dass der Rückruf vom angefragten Blog stammt (Host, `www.` egal) und https ist.
+    /// - Returns: false, wenn die Freigabe im Browser abgelehnt wurde.
+    @discardableResult
+    func connectWordPress(callback: URL, requestedSite: URL) async throws -> Bool {
+        guard let credentials = try WordPressAuth.credentials(fromCallback: callback, requestedSite: requestedSite) else {
+            return false
+        }
+        try await connectWordPress(credentials)
+        return true
+    }
+
+    /// Trennt WordPress: widerruft das Anwendungspasswort (best effort), löscht Zugang, Korpus-Cache und Blog-Infos.
     func disconnectWordPress() {
+        let client = wordpress
         keychain.delete(.wordpressCredentials)
         wordpress = nil
         wordpressCredentials = nil
         wordpressState = .none
         categories = []
+        corpus = []
+        corpusUpdatedAt = nil
+        setAuthorProfile(.neutral)
+        Task {
+            if let client { try? await client.revokeCurrentApplicationPassword() }
+            await clearCorpus()
+        }
+    }
+
+    private func clearCorpus() async {
+        corpus = []
+        corpusUpdatedAt = nil
+        await corpusStore.clear()
+    }
+
+    /// Wurde der Blog gewechselt, seit das Dossier gelernt wurde? Dann muss es neu gelernt werden.
+    /// Wird beim Verbinden gesetzt; `markStyleForRelearnIfNeeded(in:)` überträgt es aufs `StyleProfile`.
+    private(set) var styleNeedsRelearn = false
+
+    /// Überträgt den Blog-Wechsel aufs (synchronisierte) Stil-Profil. Aus der Stil-Ansicht oder nach dem
+    /// Verbinden mit einem ModelContext aufrufen.
+    func markStyleForRelearnIfNeeded(in context: ModelContext) {
+        let profile = StyleProfile.current(in: context)
+        if let host = wordpressCredentials.map({ Self.bareHost($0.siteURL) }),
+           !profile.blogHost.isEmpty, profile.blogHost != host, profile.dossier != nil {
+            profile.needsRelearn = true
+        }
+        if styleNeedsRelearn, profile.dossier != nil { profile.needsRelearn = true }
+        styleNeedsRelearn = false
+    }
+
+    private static let lastBlogHostKey = "lastWordPressHost"
+
+    static func bareHost(_ url: URL) -> String {
+        var host = (url.host() ?? "").lowercased()
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
     }
 
     func loadCategories() async throws {
@@ -162,7 +291,12 @@ final class AppModel {
 
     private func persistSnapshot() async {
         let snapshot = CorpusStore.Snapshot(posts: corpus, categories: categories, updatedAt: corpusUpdatedAt ?? .now)
-        try? await corpusStore.save(snapshot)
+        do {
+            try await corpusStore.save(snapshot)
+            if backgroundIssue?.hasPrefix("Der Post-Cache") == true { backgroundIssue = nil }
+        } catch {
+            report("Der Post-Cache konnte nicht gespeichert werden: \(error.localizedDescription)")
+        }
     }
 
     // MARK: Stil
@@ -177,7 +311,7 @@ final class AppModel {
             try await refreshCorpus()
         }
         styleLearningStatus = "Ich analysiere deinen Stil – das dauert ein, zwei Minuten…"
-        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: blogName)
+        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName)
         let previous = profile.dossier
         var merged = fresh
         if let previous {
@@ -189,6 +323,9 @@ final class AppModel {
         profile.dossier = merged
         profile.corpusUpdatedAt = corpusUpdatedAt
         profile.postCount = corpus.count
+        profile.needsRelearn = false
+        profile.blogHost = wordpressCredentials.map { Self.bareHost($0.siteURL) } ?? ""
+        styleNeedsRelearn = false
     }
 
     // MARK: Pipelines

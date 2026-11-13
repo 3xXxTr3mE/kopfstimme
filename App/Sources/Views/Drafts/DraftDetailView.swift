@@ -6,6 +6,7 @@ struct DraftDetailView: View {
     @Bindable var draft: Draft
     @Environment(AppModel.self) private var app
     @State private var showInspector = false
+    @State private var touchTask: Task<Void, Never>?
 
     var body: some View {
         let pipeline = app.pipeline(for: draft)
@@ -45,15 +46,37 @@ struct DraftDetailView: View {
             .focusedSceneValue(\.draftActions, DraftActions(
                 canPush: !pipeline.isRunning && app.wordpress != nil
                     && draft.markdown.nonEmpty != nil && !draft.phase.isLiveOrScheduled,
-                push: { pipeline.pushDraft() }
+                push: { pipeline.pushDraft() },
+                canStop: pipeline.isRunning,
+                stop: { Announcer.stop(pipeline) },
+                isInspectorShown: showInspector,
+                toggleInspector: { showInspector.toggle() }
             ))
+            // VoiceOver: Beginn, Schrittwechsel, Ende und „Neue Fassung – Rückgängig möglich“ ansagen.
+            .announcesProgress(of: pipeline)
             .onChange(of: draft.markdown) {
-                draft.updatedAt = .now
+                // Entprellt: nicht bei jedem Tastendruck/Stream-Häppchen alle Listen neu sortieren.
+                touchTask?.cancel()
+                touchTask = Task {
+                    guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                    touch()
+                }
+            }
+            .onDisappear {
+                guard let pending = touchTask else { return }
+                pending.cancel()
+                touch()
             }
             .onChange(of: pipeline.step) { oldStep, newStep in
                 // Nach dem Schreiben die Details zeigen – Titel & Tags sind jetzt da.
                 if oldStep == .metadata, newStep == .idle, draft.phase == .editing { showInspector = true }
             }
+    }
+
+    private func touch() {
+        touchTask = nil
+        guard draft.modelContext != nil, !draft.isDeleted else { return }
+        draft.updatedAt = .now
     }
 
     @ViewBuilder

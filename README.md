@@ -5,7 +5,7 @@ Du gibst ein paar Stichpunkte, Links und Fotos – Kopfstimme schreibt daraus ei
 Blogpost im Stil deiner bisherigen Beiträge auf kopfnotiz.de und legt ihn als Entwurf in WordPress an.
 Du liest Korrektur und veröffentlichst oder planst.
 
-> Privates Projekt, nicht für den App Store.
+> In App Store Connect als `de.patrickrathjen.kopfstimme` angelegt (iOS + macOS). Store-Texte: `fastlane/metadata*/`, siehe `fastlane/STORE.md`.
 
 ## Loslegen
 
@@ -51,3 +51,30 @@ Stil-Dossier per Prompt-Caching). Ein Ausgabenlimit in der Claude Console ist em
 
 Yoast- bzw. Rank-Math-Felder sind per REST standardmäßig nicht beschreibbar. Das Mini-Plugin
 `docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann kann Kopfstimme sie setzen.
+
+## iPhone Duo
+
+Kopfstimme richtet sich nach dem Falz (`App/Sources/Components/DuoLayout.swift`, gemeinsames Muster mit Balkonizer/Gridium/HomePanel):
+
+- **Zugeklappt:** normale iPhone-Oberfläche mit Tabs.
+- **Aufgeklappt:** zwei Spalten – Liste mit Bereichsmenü links, Entwurf rechts. Läuft der Falz knapp neben der Liste durch den Entwurf, rückt dessen Inhalt ganz auf die rechte Seite (`avoidsNarrowFoldSide`).
+- **Buch-Ansicht:** Teilt der Falz den Editor (Seitenleiste ausgeblendet), stehen Vorschau und Text nebeneinander (senkrechter Falz) bzw. übereinander (waagerechter Falz, Laptop-Haltung) – ohne Umschalter.
+- Leerzustände wandern vom Falz weg (`centeredClearOfFold`).
+
+Erkenntnisse aus dem Simulator: Die dreispaltige `NavigationSplitView` legt die Liste auf iPhone-Hardware als Überlagerung über den Entwurf; eine feste, falzbreite Spalte erzwingt das ebenfalls; ein zusätzlicher `NavigationStack` in der Detailspalte verschluckt auf dem iPhone die Symbolleiste.
+
+## Demo-Modus (nur Debug-Builds)
+
+Startargumente für Simulator, Screenshots und Layout-Tests:
+
+| Argument | Wirkung |
+| --- | --- |
+| `-demo YES` | Beispielentwürfe im Arbeitsspeicher, Onboarding/Einwilligung übersprungen |
+| `-demoSection drafts\|ideas\|plan\|style\|settings` | Startbereich |
+| `-demoOpen YES` | öffnet den Beispielentwurf im Feinschliff |
+| `-duoDebug YES` | zeigt den gemessenen Falz an |
+
+```bash
+xcrun simctl launch <udid> de.patrickrathjen.kopfstimme -demo YES -demoOpen YES
+```
+

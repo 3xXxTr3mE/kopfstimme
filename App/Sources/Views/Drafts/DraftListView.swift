@@ -43,7 +43,8 @@ struct DraftListView: View {
     @State private var searchText = ""
     @State private var pushedDraft: Draft?
 
-    private var drafts: [Draft] {
+    /// Gefilterte Liste – pro `body` nur einmal berechnen (bei aktiver Suche wird sonst aller Text doppelt kleingeschrieben).
+    private func filteredDrafts() -> [Draft] {
         let query = searchText.trimmed.lowercased()
         return allDrafts.filter { draft in
             guard filter.includes(draft.phase) else { return false }
@@ -56,15 +57,16 @@ struct DraftListView: View {
     }
 
     var body: some View {
+        let drafts = filteredDrafts()
         Group {
             if let selection {
-                splitList(selection: selection)
+                splitList(drafts, selection: selection)
             } else {
-                stackList
+                stackList(drafts)
             }
         }
         .overlay {
-            if drafts.isEmpty { emptyState }
+            if drafts.isEmpty { emptyState.centeredClearOfFold() }
         }
         .navigationTitle(filter.title)
         .toolbar {
@@ -82,31 +84,78 @@ struct DraftListView: View {
             app.pendingNewDraft = false
             createDraft()
         }
-    }
-
-    private func splitList(selection: Binding<UUID?>) -> some View {
-        List(selection: selection) {
-            ForEach(drafts) { draft in
-                DraftRow(draft: draft).tag(draft.id)
-            }
-            .onDelete(perform: delete)
+        // Liegengelassene leere „Neuer Post“-Entwürfe aufräumen, sobald sie nicht mehr offen sind –
+        // sonst sammeln sie sich per iCloud auf allen Geräten.
+        .onChange(of: selection?.wrappedValue) { old, _ in
+            guard handlesNewDraftRequests, let old else { return }
+            removeUntouchedDrafts(keeping: selection?.wrappedValue, only: old)
+        }
+        .onAppear {
+            guard handlesNewDraftRequests, selection == nil, pushedDraft == nil else { return }
+            removeUntouchedDrafts(keeping: nil, only: nil)
         }
     }
 
-    private var stackList: some View {
+    private func splitList(_ drafts: [Draft], selection: Binding<UUID?>) -> some View {
+        List(selection: selection) {
+            storageSection
+            ForEach(drafts) { draft in
+                DraftRow(draft: draft).tag(draft.id)
+            }
+            .onDelete { delete(at: $0, in: drafts) }
+        }
+    }
+
+    private func stackList(_ drafts: [Draft]) -> some View {
         List {
+            storageSection
             ForEach(drafts) { draft in
                 NavigationLink(value: draft) {
                     DraftRow(draft: draft)
                 }
             }
-            .onDelete(perform: delete)
+            .onDelete { delete(at: $0, in: drafts) }
         }
         .navigationDestination(for: Draft.self) { draft in
             DraftDetailView(draft: draft)
         }
         .navigationDestination(item: $pushedDraft) { draft in
             DraftDetailView(draft: draft)
+        }
+        .onAppear {
+            if DemoData.opensDraft, pushedDraft == nil, filter == .inProgress {
+                pushedDraft = allDrafts.first { $0.title == DemoData.openTitle }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var storageSection: some View {
+        if app.storageMode.bannerText != nil || app.backgroundIssue != nil {
+            Section {
+                StorageBanner()
+                if let issue = app.backgroundIssue {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label {
+                            Text(issue).foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                        }
+                        .font(.footnote)
+                        Spacer(minLength: 0)
+                        Button {
+                            app.dismissBackgroundIssue()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.footnote.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Hinweis ausblenden")
+                    }
+                }
+            }
         }
     }
 
@@ -140,8 +189,25 @@ struct DraftListView: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        let current = drafts
+    /// Löscht unberührte leere Briefings (nicht den gerade offenen). `only`: nur diesen einen prüfen.
+    private func removeUntouchedDrafts(keeping openID: UUID?, only candidateID: UUID?) {
+        let candidates = allDrafts.filter { draft in
+            draft.id != openID
+                && (candidateID == nil || draft.id == candidateID)
+                && draft.isUntouchedEmpty
+                && app.activePipeline?.draft.id != draft.id
+        }
+        guard !candidates.isEmpty else { return }
+        Task {
+            for draft in candidates {
+                await app.discardPipeline(for: draft.id)
+                guard draft.modelContext != nil, !draft.isDeleted, draft.isUntouchedEmpty else { continue }
+                context.delete(draft)
+            }
+        }
+    }
+
+    private func delete(at offsets: IndexSet, in current: [Draft]) {
         let doomed = offsets.filter { current.indices.contains($0) }.map { current[$0] }
         for draft in doomed where selection?.wrappedValue == draft.id {
             selection?.wrappedValue = nil
@@ -171,14 +237,33 @@ private struct SearchModifier: ViewModifier {
     }
 }
 
+extension Draft {
+    /// Frisch per „Neuer Post“ angelegt und nie angefasst – darf weg.
+    var isUntouchedEmpty: Bool {
+        phase == .briefing
+            && topic.trimmed.isEmpty && notes.trimmed.isEmpty && personalMoment.trimmed.isEmpty
+            && linksText.trimmed.isEmpty && markdown.trimmed.isEmpty && title.trimmed.isEmpty
+            && outlineData == nil && wpPostID == nil && plannedDate == nil
+            && (attachments ?? []).isEmpty
+    }
+}
+
 /// Eine Zeile: Vorschaubild, Titel, Phase und relatives Datum.
 struct DraftRow: View {
     let draft: Draft
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        // Bei Bedienungshilfen-Größen untereinander statt nebeneinander – sonst bleibt für den Titel kaum Platz.
+        let rowLayout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                : AnyLayout(HStackLayout(spacing: 12))
+        let metaLayout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                 : AnyLayout(HStackLayout(spacing: 8))
+        rowLayout {
             if let image = draft.firstImage {
                 AttachmentThumb(attachment: image, size: 48)
+                    .accessibilityHidden(true)
             } else {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(draft.phase.tint.opacity(0.12))
@@ -192,8 +277,8 @@ struct DraftRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(draft.displayTitle)
                     .font(.headline)
-                    .lineLimit(2)
-                HStack(spacing: 8) {
+                    .lineLimit(isLarge ? 6 : 2)
+                metaLayout {
                     PhaseBadge(phase: draft.phase)
                     Text(draft.updatedAt, format: .relative(presentation: .named, unitsStyle: .wide))
                         .font(.caption)
@@ -211,5 +296,7 @@ struct DraftRow: View {
             }
         }
         .padding(.vertical, 4)
+        // Eine Zeile = ein VoiceOver-Element: „Titel, Phase: …, vor 2 Stunden“.
+        .accessibilityElement(children: .combine)
     }
 }

@@ -34,11 +34,17 @@ struct EditorialCalendarView: View {
     @State private var selectedDay = PlanCalendar.calendar.startOfDay(for: .now)
     @State private var pushedDraft: Draft?
     @State private var planningDraft: Draft?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Bei Bedienungshilfen-Schriftgrößen passt kein Monatsraster – dann immer die Agenda.
+    private var usesAgendaOnly: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var effectiveMode: Mode { usesAgendaOnly ? .agenda : mode }
 
     var body: some View {
         let schedule = PlanSchedule(drafts: drafts, corpus: app.corpus)
         Group {
-            switch mode {
+            switch effectiveMode {
             case .month:
                 monthView(schedule)
             case .agenda:
@@ -48,6 +54,7 @@ struct EditorialCalendarView: View {
         .navigationTitle("Redaktionsplan")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                if !usesAgendaOnly {
                 Picker("Ansicht", selection: $mode) {
                     ForEach(Mode.allCases) { item in
                         Image(systemName: item.symbol)
@@ -57,13 +64,15 @@ struct EditorialCalendarView: View {
                 }
                 .pickerStyle(.segmented)
                 .help("Monat oder Agenda")
+                }
             }
         }
         .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
         .sheet(item: $planningDraft) { draft in
             PlanDateSheet(title: draft.displayTitle, initialDate: draft.plannedDate) { date in
-                draft.plan(on: date)
+                draft.planAnnouncing(on: date)
             }
+            .measuresDisplayFold()
         }
     }
 
@@ -83,6 +92,14 @@ struct EditorialCalendarView: View {
             }
             .padding()
         }
+        // ⌘← / ⌘→ / ⌘T nur, solange der Plan den Fokus hat – im Texteditor bleiben die Kürzel beim Text.
+        .focusable()
+        .focusEffectDisabled()
+        .focusedValue(\.calendarActions, CalendarActions(
+            previousMonth: { shiftMonth(by: -1) },
+            nextMonth: { shiftMonth(by: 1) },
+            today: { showMonth(PlanCalendar.startOfMonth(for: .now)) }
+        ))
     }
 
     private var monthHeader: some View {
@@ -101,16 +118,19 @@ struct EditorialCalendarView: View {
                         Image(systemName: "chevron.left")
                     }
                     .accessibilityLabel("Vorheriger Monat")
+                    .help("Vorheriger Monat (⌘←)")
                     Button("Heute") {
                         showMonth(PlanCalendar.startOfMonth(for: .now))
                     }
                     .accessibilityHint("Springt zum aktuellen Monat")
+                    .help("Heute (⌘T)")
                     Button {
                         shiftMonth(by: 1)
                     } label: {
                         Image(systemName: "chevron.right")
                     }
                     .accessibilityLabel("Nächster Monat")
+                    .help("Nächster Monat (⌘→)")
                 }
                 .buttonStyle(.glass)
             }
@@ -135,9 +155,7 @@ struct EditorialCalendarView: View {
         FlowLayout(spacing: 14) {
             ForEach(PlanEntry.Kind.allCases, id: \.self) { kind in
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(kind.tint)
-                        .frame(width: 8, height: 8)
+                    PlanKindMarker(kind: kind, size: 8)
                     Text(kind.label)
                 }
                 .font(.caption)
@@ -184,8 +202,9 @@ struct EditorialCalendarView: View {
                     .foregroundStyle(.secondary)
                 FlowLayout(spacing: 8) {
                     ForEach(ideas.prefix(20)) { idea in
-                        IdeaChip(draft: idea) {
-                            idea.plan(on: selectedDay)
+                        IdeaChip(draft: idea, day: selectedDay,
+                                 onChooseDay: { planningDraft = idea }) {
+                            idea.planAnnouncing(on: selectedDay)
                         }
                     }
                 }
@@ -213,6 +232,7 @@ struct EditorialCalendarView: View {
                 } description: {
                     Text("Merk dir eine Idee für einen Tag vor oder plan einen Post in WordPress.")
                 }
+                .centeredClearOfFold()
             }
         }
     }
@@ -230,10 +250,20 @@ struct EditorialCalendarView: View {
         .contextMenu {
             if entry.kind == .planned, let draft = linkedDraft(for: entry) {
                 Button("Anderen Tag wählen", systemImage: "calendar") { planningDraft = draft }
-                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.plan(on: nil) }
+                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.planAnnouncing(on: nil) }
             }
             if let link = entry.link {
                 Button("Im Browser öffnen", systemImage: "safari") { openURL(link) }
+            }
+        }
+        // Dieselben Aktionen für VoiceOver & Co. – das Kontextmenü allein ist schwer zu finden.
+        .accessibilityActions {
+            if entry.kind == .planned, let draft = linkedDraft(for: entry) {
+                Button("Anderen Tag wählen") { planningDraft = draft }
+                Button("Termin entfernen") { draft.planAnnouncing(on: nil) }
+            }
+            if let link = entry.link {
+                Button("Im Browser öffnen") { openURL(link) }
             }
         }
     }
@@ -265,7 +295,7 @@ struct EditorialCalendarView: View {
     private func showMonth(_ target: Date) {
         let calendar = PlanCalendar.calendar
         let start = PlanCalendar.startOfMonth(for: target)
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             month = start
             if calendar.isDate(start, equalTo: .now, toGranularity: .month) {
                 selectedDay = calendar.startOfDay(for: .now)
@@ -280,7 +310,7 @@ struct EditorialCalendarView: View {
         let uuids = Set(ids.compactMap { UUID(uuidString: $0.trimmed) })
         guard !uuids.isEmpty else { return }
         for draft in drafts where uuids.contains(draft.id) {
-            draft.plan(on: day)
+            draft.planAnnouncing(on: day)
         }
         selectedDay = PlanCalendar.calendar.startOfDay(for: day)
     }
@@ -325,7 +355,9 @@ private struct MonthGrid: View {
             ForEach(PlanCalendar.weekdaySymbols.indices, id: \.self) { index in
                 Text(PlanCalendar.weekdaySymbols[index])
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(index >= 5 ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
+                    // Wochenende per Farbe *und* Gewicht etwas zurückgenommen – aber nie unter `.secondary`.
+                    .foregroundStyle(.secondary)
+                    .fontWeight(index >= 5 ? .regular : .semibold)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel(PlanCalendar.weekdayNames[index])
             }
@@ -372,7 +404,10 @@ private struct DayCell: View {
             Text(dayNumber, format: .number)
                 .font(.callout.weight(isToday ? .bold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(isToday ? Color.white : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                // „OnAccent“: hell weiß, dunkel schwarz – Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,7:1.
+                .foregroundStyle(isToday ? Color("OnAccent") : Color.primary)
                 .frame(minWidth: 28, minHeight: 28)
                 .background {
                     if isToday {
@@ -381,17 +416,17 @@ private struct DayCell: View {
                 }
             HStack(spacing: 3) {
                 ForEach(entries.prefix(3)) { entry in
-                    Circle()
-                        .fill(entry.kind.tint)
-                        .frame(width: 6, height: 6)
+                    PlanKindMarker(kind: entry.kind)
                 }
                 if entries.count > 3 {
                     Text("+")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
             }
-            .frame(height: 6)
+            .frame(minHeight: 8)
         }
         .frame(maxWidth: .infinity, minHeight: 48)
         .padding(.vertical, 4)
@@ -449,7 +484,7 @@ struct PlanEntryRow: View {
             Spacer(minLength: 0)
             Image(systemName: entry.draftID == nil ? "arrow.up.right" : "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
@@ -470,15 +505,20 @@ struct PlanEntryRow: View {
 /// Ziehbarer Chip für eine Idee ohne Termin.
 private struct IdeaChip: View {
     let draft: Draft
+    /// Der Tag, für den ein Tipp die Idee vormerkt.
+    let day: Date
+    let onChooseDay: () -> Void
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let dragID = draft.id.uuidString
+        let isLarge = dynamicTypeSize.isAccessibilitySize
         Button(action: onTap) {
             Label {
                 Text(draft.displayTitle)
-                    .lineLimit(1)
-                    .frame(maxWidth: 220, alignment: .leading)
+                    .lineLimit(isLarge ? 4 : 1)
+                    .frame(maxWidth: isLarge ? .infinity : 220, alignment: .leading)
             } icon: {
                 Image(systemName: Phase.idea.symbol)
             }
@@ -490,7 +530,14 @@ private struct IdeaChip: View {
         }
         .buttonStyle(.plain)
         .draggable(dragID)
-        .accessibilityHint("Merkt die Idee für den gewählten Tag vor")
+        .contextMenu {
+            Button("Anderen Tag wählen", systemImage: "calendar") { onChooseDay() }
+        }
+        .accessibilityActions {
+            Button("Anderen Tag wählen", action: onChooseDay)
+        }
+        .accessibilityLabel("Idee: \(draft.displayTitle)")
+        .accessibilityHint("Merkt die Idee für \(PlanCalendar.dayTitle(day)) vor")
     }
 }
 

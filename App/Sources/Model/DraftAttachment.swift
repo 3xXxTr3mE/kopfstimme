@@ -9,7 +9,10 @@ final class DraftAttachment {
     var id: String = UUID().uuidString
     var kindRaw: String = AttachmentKind.image.rawValue
     var mediaType: String = "image/jpeg"
+    /// Nur über `init` oder `replaceData(_:)` setzen, damit `byteCount` stimmt.
     @Attribute(.externalStorage) var data: Data?
+    /// Größe von `data` in Bytes – damit Ansichten nicht alle Blobs laden müssen, um Größen zu summieren.
+    var byteCount: Int = 0
     var filename: String = ""
     var caption: String = ""
     var altText: String = ""
@@ -28,6 +31,7 @@ final class DraftAttachment {
         self.kindRaw = kind.rawValue
         self.mediaType = mediaType
         self.data = data
+        self.byteCount = data.count
         self.filename = filename
         self.order = order
     }
@@ -45,6 +49,22 @@ extension DraftAttachment {
         case .pdf:
             return BriefingAttachment(id: id, kind: .pdf, data: data, caption: caption.nonEmpty ?? filename)
         }
+    }
+
+    /// Daten ersetzen und `byteCount` mitführen.
+    func replaceData(_ newData: Data?) {
+        data = newData
+        byteCount = newData?.count ?? 0
+    }
+
+    /// Größe ohne Blob-Zugriff; nur alte Einträge ohne `byteCount` laden die Daten (bis `backfillByteCount` lief).
+    var sizeInBytes: Int {
+        byteCount > 0 ? byteCount : (data?.count ?? 0)
+    }
+
+    /// Trägt `byteCount` für alte Einträge nach (einmalig beim Start, nicht im View-Body).
+    func backfillByteCount() {
+        if byteCount == 0, let size = data?.count, size > 0 { byteCount = size }
     }
 
     /// Bereits hochgeladenes Medium, falls vorhanden.

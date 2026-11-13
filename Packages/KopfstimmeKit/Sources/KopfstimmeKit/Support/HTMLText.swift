@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// HTML-Hilfen: Entities dekodieren, Text und Attribute escapen.
 public enum HTMLText {
@@ -89,11 +90,27 @@ public enum HTMLText {
     ]
 }
 
-/// Interne Regex-Helfer (NSRegularExpression).
+/// Interne Regex-Helfer (NSRegularExpression). Kompilierte Ausdrücke werden zwischengespeichert –
+/// `plainText` & Co. laufen für jeden Korpus-Post, das Neu-Kompilieren war der Hauptkostenfaktor.
 enum RegexText {
+    private struct Key: Hashable {
+        let pattern: String
+        let options: UInt
+    }
+
+    private static let cache = Mutex<[Key: NSRegularExpression]>([:])
+
+    static func regex(_ pattern: String, options: NSRegularExpression.Options) -> NSRegularExpression? {
+        let key = Key(pattern: pattern, options: options.rawValue)
+        if let cached = cache.withLock({ $0[key] }) { return cached }
+        guard let compiled = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        cache.withLock { $0[key] = compiled }
+        return compiled
+    }
+
     static func replace(_ pattern: String, in text: String, with template: String,
                         options: NSRegularExpression.Options = [.caseInsensitive]) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return text }
+        guard let regex = regex(pattern, options: options) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
     }
@@ -102,7 +119,7 @@ enum RegexText {
     static func replaceMatches(_ pattern: String, in text: String,
                                options: NSRegularExpression.Options = [.caseInsensitive],
                                _ transform: ([String]) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return text }
+        guard let regex = regex(pattern, options: options) else { return text }
         let ns = text as NSString
         var result = ""
         var last = 0
@@ -123,7 +140,7 @@ enum RegexText {
     /// Erste Gruppe der ersten Fundstelle.
     static func firstGroup(_ pattern: String, in text: String,
                            options: NSRegularExpression.Options = [.caseInsensitive]) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        guard let regex = regex(pattern, options: options) else { return nil }
         let ns = text as NSString
         guard let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
               match.numberOfRanges > 1 else { return nil }

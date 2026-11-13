@@ -18,7 +18,7 @@ struct KeychainStore: Sendable {
         }
     }
 
-    let service = "de.kopfnotiz.kopfstimme"
+    let service = "de.patrickrathjen.kopfstimme"
 
     private func baseQuery(_ key: Key) -> [String: Any] {
         var query: [String: Any] = [

@@ -31,13 +31,9 @@ struct ClaudeKeyFields: View {
             }
             .disabled(key.trimmed.isEmpty || isChecking)
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                StatusLabel(errorMessage)
             } else if case .connected(let text) = app.claudeState {
-                Label(text, systemImage: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
+                StatusLabel(text, kind: .success)
             }
             if let url = URL(string: "https://platform.claude.com/settings/keys") {
                 Link(destination: url) {
@@ -66,7 +62,7 @@ struct ClaudeKeyFields: View {
 struct WordPressConnectFields: View {
     @Environment(AppModel.self) private var app
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
-    @State private var site = "kopfnotiz.de"
+    @State private var site = ""
     @State private var showManual = false
     @State private var username = ""
     @State private var appPassword = ""
@@ -83,7 +79,7 @@ struct WordPressConnectFields: View {
                     app.disconnectWordPress()
                 }
             } else {
-                TextField("Blog-Adresse", text: $site)
+                TextField("Blog-Adresse", text: $site, prompt: Text("https://dein-blog.de"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textContentType(.URL)
@@ -116,9 +112,7 @@ struct WordPressConnectFields: View {
                 }
             }
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                StatusLabel(errorMessage)
             }
         }
     }
@@ -129,8 +123,12 @@ struct WordPressConnectFields: View {
     }
 
     private func connectViaBrowser() async {
-        guard let siteURL = WordPressAuth.normalizeSiteURL(site) else {
-            errorMessage = AppError.invalidSite.errorDescription
+        // Prüft auch auf https – bei http kommt eine klare deutsche Meldung statt eines späteren Fehlers.
+        let siteURL: URL
+        do {
+            siteURL = try WordPressAuth.validatedSiteURL(site)
+        } catch {
+            errorMessage = userMessage(for: error)
             return
         }
         isWorking = true
@@ -144,10 +142,10 @@ struct WordPressConnectFields: View {
                 preferredBrowserSession: nil,
                 additionalHeaderFields: [:]
             )
-            guard let credentials = WordPressAuth.credentials(fromCallback: callback) else {
+            // Prüft, dass der Rückruf vom angefragten Blog kommt; `false` = im Browser abgelehnt.
+            guard try await app.connectWordPress(callback: callback, requestedSite: siteURL) else {
                 throw AppError.wordpressRejected
             }
-            try await app.connectWordPress(credentials)
             onSuccess?()
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             // Abgebrochen – kein Fehler.
@@ -157,8 +155,12 @@ struct WordPressConnectFields: View {
     }
 
     private func connectManually() async {
-        guard let siteURL = WordPressAuth.normalizeSiteURL(site) else {
-            errorMessage = AppError.invalidSite.errorDescription
+        // Prüft auch auf https – bei http kommt eine klare deutsche Meldung statt eines späteren Fehlers.
+        let siteURL: URL
+        do {
+            siteURL = try WordPressAuth.validatedSiteURL(site)
+        } catch {
+            errorMessage = userMessage(for: error)
             return
         }
         isWorking = true

@@ -9,6 +9,9 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var showOnboarding = false
+    /// Bestandsnutzer ohne Einwilligung bekommen nur den Datenschutz-Schritt.
+    @State private var consentOnly = false
+    @AppStorage("aiConsentGiven") private var aiConsentGiven = false
 
     var body: some View {
         Group {
@@ -22,12 +25,16 @@ struct RootView: View {
             SplitRootView()
             #endif
         }
+        // iPhone Duo: Falz einmal je Fenster messen und als `\.displayFold` weitergeben.
+        .measuresDisplayFold()
         .task {
             // Erst klären, ob das Onboarding kommt – solange wartet ein „Gedanke einsprechen“-Sheet.
-            if app.isOnboarded {
+            // Demo-Modus (Screenshots/Simulator): Einwilligung überspringen, aber nicht speichern.
+            if app.isOnboarded, aiConsentGiven || DemoData.isActive {
                 quickCapture.releaseCapture()
             } else {
                 quickCapture.holdCapture()
+                consentOnly = app.isOnboarded
                 showOnboarding = true
             }
             await app.bootstrap()
@@ -36,8 +43,9 @@ struct RootView: View {
             // onDismiss kommt erst nach der Animation – dann kann das nächste Sheet sicher hoch.
             quickCapture.releaseCapture()
         }) {
-            OnboardingView()
+            OnboardingView(consentOnly: consentOnly)
                 .interactiveDismissDisabled()
+                .measuresDisplayFold()
         }
     }
 }
@@ -96,57 +104,68 @@ struct SplitRootView: View {
     @Environment(AppModel.self) private var app
     @Environment(QuickCaptureRouter.self) private var quickCapture
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
-    @State private var section: SidebarSection? = .drafts
+    @State private var section: SidebarSection? = DemoData.section.flatMap(SidebarSection.init(rawValue:)) ?? .drafts
     @State private var selectedDraftID: UUID?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     private var selectedDraft: Draft? {
         guard let selectedDraftID else { return nil }
         return drafts.first { $0.id == selectedDraftID }
     }
 
+    /// iPhone Duo aufgeklappt (iPhone-Hardware mit regulärer Breite).
+    private var isPhoneWide: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
-        NavigationSplitView {
-            List(SidebarSection.visible, selection: $section) { item in
-                Label(item.title, systemImage: item.symbol)
-                    .tag(item)
-            }
-            .navigationTitle("Kopfstimme")
-            #if os(macOS)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-            #endif
-        } content: {
-            Group {
-                switch section {
-                case .drafts, .scheduled, .published:
-                    DraftListView(filter: section?.filter ?? .inProgress,
-                                  selection: $selectedDraftID,
-                                  handlesNewDraftRequests: true,
-                                  isSearchable: true)
-                case .ideas:
-                    IdeasInboxView(selection: $selectedDraftID)
-                case .plan:
-                    EditorialCalendarView(selection: $selectedDraftID)
-                case .style:
-                    StyleView()
-                case .settings:
-                    SettingsView()
-                case nil:
-                    ContentUnavailableView("Wähl links einen Bereich", systemImage: "sidebar.left")
+        Group {
+            if isPhoneWide {
+                // Zwei Spalten: Bereich + Liste links vom Falz, Entwurf rechts. Die dreispaltige Ansicht
+                // legt auf iPhone-Hardware die Liste als Überlagerung über den Entwurf (abgedunkelt,
+                // ohne Symbolleiste) – deshalb hier Bereichsmenü statt Seitenleiste.
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sectionContent
+                        .toolbar {
+                            // `.navigation` = links in der Leiste, auch auf dem Mac verfügbar (dort nie aktiv).
+                            ToolbarItem(placement: .navigation) { sectionMenu }
+                        }
+                        // Bewusst ohne Spaltenbreite: Nur so legt das System die Grenze auf den Falz.
+                        // Eine feste, falzbreite Spalte erzwingt flach aufgeklappt die Überlagerung.
+                } detail: {
+                    detailColumn
                 }
-            }
-            .navigationSplitViewColumnWidth(min: 280, ideal: section == .plan ? 420 : 340)
-        } detail: {
-            if let draft = selectedDraft {
-                NavigationStack {
-                    DraftDetailView(draft: draft)
-                }
-                .id(draft.id)
+                .navigationSplitViewStyle(.balanced)
             } else {
-                ContentUnavailableView {
-                    Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
-                } description: {
-                    Text("Wähl einen Entwurf aus oder fang mit ⌘N einen neuen an.")
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    List(SidebarSection.visible, selection: $section) { item in
+                        Label(item.title, systemImage: item.symbol)
+                            .tag(item)
+                    }
+                    .navigationTitle("Kopfstimme")
+                    #if os(macOS)
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+                    #endif
+                } content: {
+                    sectionContent
+                        .modifier(ContentColumnWidth(ideal: section == .plan ? 420 : 340))
+                } detail: {
+                    detailColumn
                 }
+            }
+        }
+        .onAppear {
+            #if os(iOS)
+            // iPhone Duo aufgeklappt: `.automatic` zeigt dort nach dem Aufklappen nur das Detail –
+            // Liste + Entwurf immer nebeneinander (die Liste endet am Falz, siehe ContentColumnWidth).
+            if UIDevice.current.userInterfaceIdiom == .phone { columnVisibility = .all }
+            #endif
+            if DemoData.opensDraft {
+                selectedDraftID = drafts.first { $0.title == DemoData.openTitle }?.id
             }
         }
         .onChange(of: app.pendingNewDraft) {
@@ -160,7 +179,80 @@ struct SplitRootView: View {
             _ = quickCapture.consumeIdeaHighlight()
             section = .ideas
             selectedDraftID = id
+            Announcer.announce("Neue Idee gespeichert – sie steht oben in „Ideen“.")
         }
+    }
+
+    /// Inhalt des gewählten Bereichs (Liste, Ideen, Plan, Stil, Einstellungen).
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch section {
+        case .drafts, .scheduled, .published:
+            DraftListView(filter: section?.filter ?? .inProgress,
+                          selection: $selectedDraftID,
+                          handlesNewDraftRequests: true,
+                          isSearchable: true)
+        case .ideas:
+            IdeasInboxView(selection: $selectedDraftID)
+        case .plan:
+            EditorialCalendarView(selection: $selectedDraftID)
+        case .style:
+            StyleView()
+        case .settings:
+            SettingsView()
+        case nil:
+            ContentUnavailableView("Wähl links einen Bereich", systemImage: "sidebar.left")
+                .centeredClearOfFold()
+        }
+    }
+
+    @ViewBuilder
+    private var detailColumn: some View {
+        if let draft = selectedDraft {
+            if isPhoneWide {
+                // Die Detailspalte bringt auf dem iPhone ihren eigenen Stapel mit – ein zweiter
+                // NavigationStack verschluckt dort die Symbolleiste des Entwurfs.
+                DraftDetailView(draft: draft)
+                    // Liegt der Falz knapp neben der Liste in dieser Spalte: Inhalt ganz rechts davon.
+                    .avoidsNarrowFoldSide()
+                    .id(draft.id)
+            } else {
+                NavigationStack {
+                    DraftDetailView(draft: draft)
+                }
+                .id(draft.id)
+            }
+        } else {
+            ContentUnavailableView {
+                Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
+            } description: {
+                Text("Wähl einen Entwurf aus oder fang mit ⌘N einen neuen an.")
+            }
+            .centeredClearOfFold()
+        }
+    }
+
+    /// Bereichswahl in der Zwei-Spalten-Ansicht (iPhone Duo) – ersetzt die Seitenleiste.
+    private var sectionMenu: some View {
+        Menu {
+            Picker("Bereich", selection: $section) {
+                ForEach(SidebarSection.visible) { item in
+                    Label(item.title, systemImage: item.symbol).tag(Optional(item))
+                }
+            }
+        } label: {
+            Label(section?.title ?? "Bereich", systemImage: "rectangle.stack")
+        }
+        .accessibilityLabel("Bereich wählen, aktuell \(section?.title ?? "keiner")")
+    }
+}
+
+/// Breite der mittleren Spalte (iPad, Mac).
+private struct ContentColumnWidth: ViewModifier {
+    let ideal: CGFloat
+
+    func body(content: Content) -> some View {
+        content.navigationSplitViewColumnWidth(min: 280, ideal: ideal)
     }
 }
 
@@ -171,7 +263,17 @@ struct PhoneRootView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(QuickCaptureRouter.self) private var quickCapture
-    @State private var tab: AppTab = .drafts
+    @State private var tab: AppTab = Self.initialTab
+
+    /// Starttab – `.drafts`, außer der Demo-Modus wünscht einen anderen.
+    private static var initialTab: AppTab {
+        switch DemoData.section {
+        case "plan", "ideas": .plan
+        case "style": .style
+        case "settings": .settings
+        default: .drafts
+        }
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -218,32 +320,46 @@ struct PhoneRootView: View {
 /// Inhalt der Kapsel über der Tab-Leiste: laufender Schritt mit Stopp – sonst „Neuer Gedanke“.
 private struct PipelineAccessory: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let onNewDraft: () -> Void
+    /// Hält den zuletzt laufenden Schritt fest – `activePipeline` ist beim Ende schon `nil`,
+    /// die Fertig-Ansage braucht ihn aber noch.
+    @State private var watched: DraftPipeline?
 
     var body: some View {
-        if let pipeline = app.activePipeline {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(pipeline.progressText.isEmpty ? "Schreibt gerade…" : pipeline.progressText)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Button {
-                    pipeline.cancel()
-                } label: {
-                    Image(systemName: "stop.fill")
+        Group {
+            if let pipeline = app.activePipeline {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(pipeline.progressText.isEmpty ? "Schreibt gerade…" : pipeline.progressText)
+                        .font(.subheadline)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    Spacer(minLength: 4)
+                    Button {
+                        Announcer.stop(pipeline)
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Schreiben stoppen")
                 }
-                .accessibilityLabel("Stopp")
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+            } else {
+                Button(action: onNewDraft) {
+                    Label("Neuer Gedanke", systemImage: "plus.bubble")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityHint("Legt einen neuen Post an")
             }
-            .padding(.horizontal, 16)
-        } else {
-            Button(action: onNewDraft) {
-                Label("Neuer Gedanke", systemImage: "plus.bubble")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity)
-            }
-            .accessibilityHint("Legt einen neuen Post an")
         }
+        .onChange(of: app.activePipeline.map(ObjectIdentifier.init), initial: true) {
+            if let pipeline = app.activePipeline { watched = pipeline }
+        }
+        .announcesProgress(of: watched)
     }
 }
 #endif

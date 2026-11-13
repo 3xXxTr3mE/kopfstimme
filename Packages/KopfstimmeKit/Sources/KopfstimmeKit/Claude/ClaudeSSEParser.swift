@@ -8,7 +8,8 @@ public struct ClaudeSSEParser: Sendable {
     private var startUsage = Usage()
     private var deltaUsage = Usage()
     private var stopReason: String?
-    private var sawMessageDelta = false
+    /// Nur bei `stop_reason == "refusal"` befüllt.
+    public private(set) var stopDetails: StopDetails?
     private var finished = false
 
     public init() {}
@@ -23,10 +24,15 @@ public struct ClaudeSSEParser: Sendable {
         return try handle(json: String(payload))
     }
 
-    /// Am Ende des Byte-Streams aufrufen. Liefert Usage/Stop nach, falls `message_stop` fehlte.
-    public mutating func finish() -> [StreamEvent] {
-        guard !finished, sawMessageDelta else { return [] }
-        return finalEvents()
+    /// Der zuletzt gemeldete stop_reason.
+    public var lastStopReason: String? { stopReason }
+
+    /// Am Ende des Byte-Streams aufrufen. Fehlt `message_stop`, ist der Stream abgerissen → Fehler.
+    public mutating func finish() throws -> [StreamEvent] {
+        guard finished else {
+            throw KopfstimmeError.incomplete("Die Verbindung zu Claude ist mitten in der Antwort abgerissen.")
+        }
+        return []
     }
 
     /// Bequemer Einstieg für Tests: kompletten SSE-Text parsen.
@@ -37,7 +43,7 @@ public struct ClaudeSSEParser: Sendable {
         for line in normalized.split(separator: "\n", omittingEmptySubsequences: false) {
             events += try parser.consume(line: String(line))
         }
-        events += parser.finish()
+        events += try parser.finish()
         return events
     }
 
@@ -49,9 +55,11 @@ public struct ClaudeSSEParser: Sendable {
             let type: String?
             let text: String?
             let stopReason: String?
+            let stopDetails: StopDetails?
             enum CodingKeys: String, CodingKey {
                 case type, text
                 case stopReason = "stop_reason"
+                case stopDetails = "stop_details"
             }
         }
         struct APIError: Decodable { let type: String?; let message: String? }
@@ -76,8 +84,8 @@ public struct ClaudeSSEParser: Sendable {
             }
             return []
         case "message_delta":
-            sawMessageDelta = true
             if let reason = payload.delta?.stopReason { stopReason = reason }
+            if let details = payload.delta?.stopDetails { stopDetails = details }
             if let usage = payload.usage { deltaUsage = usage }
             return []
         case "message_stop":

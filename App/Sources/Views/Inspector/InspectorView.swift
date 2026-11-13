@@ -45,6 +45,7 @@ struct InspectorView: View {
             ScheduleSheet(blogName: app.blogName) { date in
                 pipeline.publish(at: date)
             }
+            .measuresDisplayFold()
         }
         .confirmationDialog("Wirklich jetzt auf \(app.blogName) veröffentlichen?",
                             isPresented: $confirmPublishNow, titleVisibility: .visible) {
@@ -75,9 +76,7 @@ struct InspectorView: View {
             }
             // Auf dem iPhone liegt der Inspector als Sheet über der Ansicht – Fehler deshalb auch hier zeigen.
             if let message = pipeline.errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                StatusLabel(message)
             }
 
             if draft.phase.isLiveOrScheduled {
@@ -93,6 +92,7 @@ struct InspectorView: View {
                           systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
                 }
+                .labelStyle(.prominent)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
@@ -162,10 +162,21 @@ struct InspectorView: View {
         VStack(alignment: .trailing, spacing: 2) {
             TextField(title, text: text, axis: .vertical)
                 .lineLimit(1...4)
-            Text("\(text.wrappedValue.count)/\(limit)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(text.wrappedValue.count > limit ? Color.red : Color.secondary)
-                .accessibilityLabel("\(text.wrappedValue.count) von \(limit) Zeichen")
+            let isOver = text.wrappedValue.count > limit
+            HStack(spacing: 4) {
+                if isOver {
+                    // Farbe allein reicht nicht: Symbol + kräftiger Text in Primärfarbe.
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
+                Text("\(text.wrappedValue.count)/\(limit)")
+                    .fontWeight(isOver ? .semibold : .regular)
+                    .foregroundStyle(isOver ? Color.primary : Color.secondary)
+            }
+            .font(.caption2.monospacedDigit())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isOver ? "\(text.wrappedValue.count) von \(limit) Zeichen – zu lang"
+                                       : "\(text.wrappedValue.count) von \(limit) Zeichen")
         }
     }
 

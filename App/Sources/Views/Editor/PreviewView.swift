@@ -96,18 +96,23 @@ enum PreviewHTML {
     }
 
     private static let css = """
-    :root { color-scheme: light dark; --accent: #7c3aed; }
-    body { font-family: -apple-system, system-ui, sans-serif; font-size: 17px; line-height: 1.65;
+    :root { color-scheme: light dark; --accent: #6e4bf2; --text: #1d1d1f; --bg: #ffffff; }
+    @media (prefers-color-scheme: dark) { :root { --accent: #a08bff; --text: #f5f5f7; --bg: #1c1c1e; } }
+    /* Systemschrift in der eingestellten Textgröße (Dynamic Type); 17 px nur als Rückfall, wo es -apple-system-body nicht gibt. */
+    body { font-size: 17px; font: -apple-system-body; font-family: -apple-system, system-ui, sans-serif; line-height: 1.65;
+           color: var(--text); background: var(--bg);
            margin: 0; padding: 28px 20px 96px; }
     article { max-width: 680px; margin: 0 auto; }
     h1 { font-size: 2em; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 0.8em; }
     h2 { font-size: 1.4em; margin-top: 1.8em; } h3 { font-size: 1.15em; margin-top: 1.5em; }
     img { max-width: 100%; height: auto; border-radius: 14px; display: block; }
     figure { margin: 1.6em 0; }
-    figcaption { font-size: 0.85em; opacity: 0.7; text-align: center; margin-top: 0.5em; }
+    /* Gedämpft per color-mix statt opacity – bleibt über 4.5:1 und dämpft keine Links/Bilder mit. */
+    figcaption { font-size: 0.85em; color: color-mix(in srgb, var(--text) 78%, var(--bg)); text-align: center; margin-top: 0.5em; }
     a { color: var(--accent); }
-    blockquote { border-left: 3px solid var(--accent); margin: 1.4em 0; padding: 0.1em 0 0.1em 1em; opacity: 0.85; }
-    pre { overflow-x: auto; background: rgba(127,127,127,0.12); padding: 12px; border-radius: 10px; font-size: 0.9em; }
-    hr { border: none; border-top: 1px solid rgba(127,127,127,0.3); margin: 2em 0; }
+    blockquote { border-left: 3px solid var(--accent); margin: 1.4em 0; padding: 0.1em 0 0.1em 1em;
+                 color: color-mix(in srgb, var(--text) 88%, var(--bg)); }
+    pre { overflow-x: auto; background: color-mix(in srgb, var(--text) 8%, var(--bg)); padding: 12px; border-radius: 10px; font-size: 0.9em; }
+    hr { border: none; border-top: 1px solid color-mix(in srgb, var(--text) 30%, var(--bg)); margin: 2em 0; }
     """
 }

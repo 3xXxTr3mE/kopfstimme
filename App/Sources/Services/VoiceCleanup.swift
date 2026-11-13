@@ -12,13 +12,16 @@ enum VoiceCleanup {
     static func bulletPoints(from transcript: String, using claude: ClaudeClient) async -> String {
         let request = MessagesRequest(
             model: .haiku,
-            maxTokens: 2_000,
+            // Kurze Aufräum-Aufgabe: wenig Denkaufwand, Budget reicht für lange Diktate samt Denken.
+            maxTokens: 8_000,
             system: [.text(instruction)],
             messages: [.user(transcript)],
-            temperature: 0.2
+            effort: .low
         )
         do {
             let response = try await claude.send(request)
+            // Abgeschnittene Stichpunkte würden Gesagtes verlieren → lieber den Originaltext behalten.
+            guard !response.isTruncated else { return transcript }
             let cleaned = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
             return cleaned.isEmpty ? transcript : cleaned
         } catch {

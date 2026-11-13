@@ -34,15 +34,15 @@ public enum Mood: String, Sendable, Codable, CaseIterable, Identifiable {
     var promptHint: String {
         switch self {
         case .begeistert:
-            "Echte, begründete Begeisterung: Man soll spüren, dass Patrick das Ding nicht mehr aus der Hand legen will. Freude an Details, Vorfreude, kleine Aha-Momente. Trotzdem ehrlich bleiben und Schwächen nicht verschweigen – Begeisterung ist kein Werbetext."
+            "Echte, begründete Begeisterung: Man soll spüren, dass ich das Ding nicht mehr aus der Hand legen will. Freude an Details, Vorfreude, kleine Aha-Momente. Trotzdem ehrlich bleiben und Schwächen nicht verschweigen – Begeisterung ist kein Werbetext."
         case .nachdenklich:
-            "Ruhig und reflektiert: Patrick denkt laut nach, stellt sich selbst Fragen, wägt ab, gibt Zweifel zu. Etwas längere Sätze sind erlaubt, Pointen leiser. Am Ende eine Haltung, keine Belehrung."
+            "Ruhig und reflektiert: laut nachdenken, sich selbst Fragen stellen, abwägen, Zweifel zugeben. Etwas längere Sätze sind erlaubt, Pointen leiser. Am Ende eine Haltung, keine Belehrung."
         case .genervt:
             "Ehrlich genervt, aber mit Humor: Frust wird konkret benannt (was genau nervt, seit wann, wie oft), mit Selbstironie gewürzt. Kein Rant ohne Substanz, keine Beleidigungen – am Ende ein konstruktiver Gedanke oder ein resigniertes Schmunzeln."
         case .nostalgisch:
             "Warm und erinnernd: Damals-Momente, Gerüche, Geräusche, das erste Gerät, das Gefühl von früher – aber nur Erinnerungen, die im Briefing stehen. Brücke ins Heute schlagen, ohne kitschig zu werden."
         case .sachlich:
-            "Klar und informativ, aber weiterhin Patrick: Ich-Perspektive, eigene Einordnung, ein Augenzwinkern ist erlaubt. Fakten stehen im Vordergrund, Gefühle eher in einem Nebensatz. Kein Datenblatt, kein Pressetext."
+            "Klar und informativ, aber weiterhin persönlich: Ich-Perspektive, eigene Einordnung, ein Augenzwinkern ist erlaubt. Fakten stehen im Vordergrund, Gefühle eher in einem Nebensatz. Kein Datenblatt, kein Pressetext."
         case .verspielt:
             "Leicht, frech, mit Spaß am Formulieren: Wortspiele, überraschende Vergleiche, kleine Übertreibungen mit Augenzwinkern. Nicht albern und nicht auf Kosten anderer – der Inhalt bleibt ernst gemeint."
         }
@@ -160,7 +160,7 @@ public struct StyleDossier: Sendable, Codable, Equatable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         if !rules.isEmpty {
-            text += "\n\n## Gelernt aus Patricks Korrekturen\n"
+            text += "\n\n## Gelernt aus eigenen Korrekturen\n"
             text += rules.map { "- \($0)" }.joined(separator: "\n")
         }
         return text
@@ -258,15 +258,15 @@ public enum QuickRewrite: String, Sendable, CaseIterable, Identifiable {
     public var instruction: String {
         switch self {
         case .emotionaler:
-            "Mach die Passage emotionaler: Zeig deutlicher, was das Thema mit Patrick macht – Gefühl, Reaktion, kurzer innerer Monolog. Arbeite nur Gefühle heraus, die im Text oder Kontext schon angelegt sind; erfinde keine neuen Erlebnisse. Kein Kitsch, keine Superlativ-Kaskaden."
+            "Mach die Passage emotionaler: Zeig deutlicher, was das Thema mit mir als Ich-Erzähler macht – Gefühl, Reaktion, kurzer innerer Monolog. Arbeite nur Gefühle heraus, die im Text oder Kontext schon angelegt sind; erfinde keine neuen Erlebnisse. Kein Kitsch, keine Superlativ-Kaskaden."
         case .kuerzer:
             "Kürze die Passage um etwa ein Drittel. Streiche Wiederholungen, Füllwörter und Nebensächliches. Pointen, persönliche Note und alle Fakten bleiben erhalten."
         case .laenger:
-            "Bau die Passage um etwa die Hälfte aus: mehr Einordnung, ein anschauliches Beispiel oder Patricks Perspektive – nur aus dem vorhandenen Material. Keine neuen Fakten erfinden; wo etwas fehlt, setze [TODO: …]."
+            "Bau die Passage um etwa die Hälfte aus: mehr Einordnung, ein anschauliches Beispiel oder die eigene Perspektive – nur aus dem vorhandenen Material. Keine neuen Fakten erfinden; wo etwas fehlt, setze [TODO: …]."
         case .selbstironischer:
-            "Füge eine Prise Selbstironie hinzu: Patrick nimmt sich selbst mit einem Augenzwinkern auf die Schippe (Technik-Spieltrieb, Ungeduld, Kaufentscheidungen). Höchstens ein bis zwei Gags, nicht albern, nie auf Kosten anderer."
+            "Füge eine Prise Selbstironie hinzu: Die Ich-Stimme nimmt sich selbst mit einem Augenzwinkern auf die Schippe (Spieltrieb, Ungeduld, Kaufentscheidungen). Höchstens ein bis zwei Gags, nicht albern, nie auf Kosten anderer."
         case .sachlicher:
-            "Formuliere sachlicher: weniger Ausrufezeichen und Überschwang, klarere Aussagen, Fakten vor Gefühl – aber weiter in Patricks Ich-Perspektive und Tonfall. Kein Pressetext, kein Datenblatt."
+            "Formuliere sachlicher: weniger Ausrufezeichen und Überschwang, klarere Aussagen, Fakten vor Gefühl – aber weiter in der Ich-Perspektive und im gewohnten Tonfall. Kein Pressetext, kein Datenblatt."
         case .klarer:
             "Mach die Passage klarer und leichter lesbar: kürzere Sätze, eine Aussage pro Satz, logische Reihenfolge, Fachbegriffe in einem Halbsatz erklären. Ton und Inhalt bleiben gleich."
         }

@@ -264,4 +264,18 @@ struct CoreGutenbergTests {
         #expect(Gutenberg.plainText(fromHTML: "<p>a<br>b</p><p>c</p>") == "a\nb\n\nc")
         #expect(Gutenberg.plainText(fromHTML: "") == "")
     }
+
+    @Test func linkSchemesAreFiltered() {
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[a](https://x.de)") == "<a href=\"https://x.de\">a</a>")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[a](http://x.de)") == "<a href=\"http://x.de\">a</a>")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[Mail](mailto:hi@x.de)") == "<a href=\"mailto:hi@x.de\">Mail</a>")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[oben](#top)") == "<a href=\"#top\">oben</a>")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[rel](/ueber-mich)") == "<a href=\"/ueber-mich\">rel</a>")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[böse](JavaScript:alert)") == "böse")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[x](data:text/html;base64,AAAA)") == "x")
+        #expect(Gutenberg.inlineHTML(fromMarkdown: "[x](vbscript:msgbox)") == "x")
+        #expect(InlineRenderer.isSafeLinkTarget("java\tscript:alert(1)") == false)
+        #expect(InlineRenderer.isSafeLinkTarget("seite.html"))
+        #expect(InlineRenderer.isSafeLinkTarget("//cdn.x.de/a"))
+    }
 }
