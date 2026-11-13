@@ -533,3 +533,58 @@ struct CoreClaudeTests {
         }
     }
 }
+
+@Suite("Stil-Dossier – Streaming & Fortschritt")
+struct DossierStreamingTests {
+    final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [StyleEngine.DossierProgress] = []
+        func add(_ event: StyleEngine.DossierProgress) { lock.lock(); events.append(event); lock.unlock() }
+        var all: [StyleEngine.DossierProgress] { lock.lock(); defer { lock.unlock() }; return events }
+    }
+
+    static func posts() -> [WPPost] {
+        let paragraph = String(repeating: "Heute war ein langer Tag am Fluss, und ich habe viel fotografiert. ", count: 40)
+        return (1...5).map { WPPost(id: $0, title: "Post \($0)", contentRaw: "<h2>Abschnitt</h2><p>\(paragraph)</p><p>\(paragraph)</p>") }
+    }
+
+    @Test func buildDossierStreamsAndReportsProgress() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let canned = """
+        data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Ton\\n"}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Locker und nah."}}
+        data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}
+        data: {"type":"message_stop"}
+
+        """
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        let recorder = Recorder()
+        let dossier = try await StyleEngine(client: client).buildDossier(from: Self.posts(), blogName: "Testblog") {
+            recorder.add($0)
+        }
+        #expect(dossier.markdown.contains("Locker und nah."))
+        #expect(recorder.all.first.map { if case .analyzing = $0 { true } else { false } } == true)
+        #expect(recorder.all.last == .writing(characters: "## Ton\nLocker und nah.".count))
+    }
+
+    @Test func buildDossierRejectsTruncatedStream() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let canned = """
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Ton"}}
+        data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":5}}
+        data: {"type":"message_stop"}
+
+        """
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        await #expect(throws: KopfstimmeError.self) {
+            _ = try await StyleEngine(client: client).buildDossier(from: Self.posts(), blogName: "Testblog")
+        }
+    }
+}

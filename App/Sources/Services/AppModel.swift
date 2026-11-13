@@ -40,6 +40,10 @@ final class AppModel {
     private(set) var isOnboarded: Bool
     /// Statuszeile während das Stil-Dossier entsteht (`nil` = nichts los).
     private(set) var styleLearningStatus: String?
+    /// Fortschritt beim Stil-Lernen (0…1), `nil` = nichts los. Geschätzt: Posts laden → Claude denkt → Text wächst.
+    private(set) var styleLearningProgress: Double?
+    /// Claude liefert schon Text – ab dann zählt der Text statt der Uhr.
+    @ObservationIgnored private var styleDossierIsWriting = false
     /// Die gerade arbeitende Pipeline (für die Statuskapsel auf dem iPhone).
     var activePipeline: DraftPipeline?
     /// Wird von „Neuer Post“ (⌘N, Kapsel) gesetzt und von der Entwurfsliste eingelöst.
@@ -305,13 +309,47 @@ final class AppModel {
     /// Bestehende Lernnotizen und Lieblingsbeispiele bleiben erhalten.
     func learnStyle(into profile: StyleProfile) async throws {
         guard let engine = styleEngine else { throw AppError.claudeMissing }
-        defer { styleLearningStatus = nil }
+        KeepAwake.begin()
+        let started = Date.now
+        styleDossierIsWriting = false
+        // Während Claude denkt, kommt kein Text – die Anzeige kriecht dann zeitbasiert voran (nie über 45 %).
+        let ticker = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !self.styleDossierIsWriting, self.styleLearningProgress != nil,
+                      self.styleLearningProgress! >= 0.15 else { continue }
+                let seconds = Date.now.timeIntervalSince(started)
+                self.raiseStyleProgress(0.15 + 0.30 * (1 - exp(-seconds / 70)))
+            }
+        }
+        defer {
+            ticker.cancel()
+            styleLearningStatus = nil
+            styleLearningProgress = nil
+            KeepAwake.end()
+        }
+        styleLearningProgress = 0.02
         if corpus.isEmpty || wordpress != nil {
             styleLearningStatus = "Ich lese deine Posts…"
             try await refreshCorpus()
         }
-        styleLearningStatus = "Ich analysiere deinen Stil – das dauert ein, zwei Minuten…"
-        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName)
+        raiseStyleProgress(0.15)
+        styleLearningStatus = "Claude analysiert deine Posts…"
+        let expected = Double(StyleEngine.expectedDossierCharacters)
+        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName) { event in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch event {
+                case .analyzing(let count):
+                    self.styleLearningStatus = "Claude analysiert \(count) Posts…"
+                case .writing(let characters):
+                    self.styleDossierIsWriting = true
+                    self.styleLearningStatus = "Claude schreibt dein Stil-Dossier…"
+                    self.raiseStyleProgress(0.45 + 0.53 * min(Double(characters) / expected, 1))
+                }
+            }
+        }
+        raiseStyleProgress(1)
         let previous = profile.dossier
         var merged = fresh
         if let previous {
@@ -326,6 +364,11 @@ final class AppModel {
         profile.needsRelearn = false
         profile.blogHost = wordpressCredentials.map { Self.bareHost($0.siteURL) } ?? ""
         styleNeedsRelearn = false
+    }
+
+    /// Fortschritt läuft nie rückwärts.
+    private func raiseStyleProgress(_ value: Double) {
+        styleLearningProgress = max(styleLearningProgress ?? 0, min(value, 1))
     }
 
     // MARK: Pipelines

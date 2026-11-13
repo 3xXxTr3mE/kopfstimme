@@ -54,10 +54,7 @@ struct StyleView: View {
     private var learnSection: some View {
         Section {
             if let status = app.styleLearningStatus {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(status).font(.callout)
-                }
+                StyleLearningProgressRow(status: status, progress: app.styleLearningProgress)
             } else if let dossier {
                 if profile?.needsRelearn == true {
                     Label {

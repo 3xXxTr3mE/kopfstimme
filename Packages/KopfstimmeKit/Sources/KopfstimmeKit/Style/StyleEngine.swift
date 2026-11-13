@@ -24,8 +24,22 @@ public struct StyleEngine: Sendable {
 
     // MARK: - 1. Dossier
 
-    /// Opus: analysiert bis zu ~40 Posts → Stil-Dossier (Markdown, deutsch)
-    public func buildDossier(from posts: [WPPost], blogName: String) async throws -> StyleDossier {
+    /// Fortschritt beim Dossier: erst denkt Claude (ohne sichtbaren Text), dann wächst der Text.
+    public enum DossierProgress: Sendable, Equatable {
+        /// Anfrage läuft, Claude analysiert die Posts.
+        case analyzing(postCount: Int)
+        /// So viele Zeichen des Dossiers sind schon da.
+        case writing(characters: Int)
+    }
+
+    /// Erwartete Länge eines Dossiers in Zeichen – nur für die Fortschrittsanzeige.
+    public static let expectedDossierCharacters = 9_000
+
+    /// Opus: analysiert bis zu ~40 Posts → Stil-Dossier (Markdown, deutsch).
+    /// Gestreamt, damit die Oberfläche Fortschritt zeigen kann und keine minutenlange Anfrage ohne
+    /// Lebenszeichen hängt.
+    public func buildDossier(from posts: [WPPost], blogName: String,
+                             onProgress: (@Sendable (DossierProgress) -> Void)? = nil) async throws -> StyleDossier {
         let samples = posts.map(Self.sample)
         let chosen = PostSelection.dossierCorpus(samples, limit: 40)
         guard !chosen.isEmpty else {
@@ -37,9 +51,27 @@ public struct StyleEngine: Sendable {
         var profile = author
         if !blogName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { profile.blogName = blogName }
         let request = Self.dossierRequest(samples: chosen.map { samples[$0] }, author: profile)
-        let response = try await client.send(request)
-        try Self.requireComplete(response, what: "Das Stil-Dossier")
-        var markdown = TextTools.cleanModelMarkdown(response.text)
+        onProgress?(.analyzing(postCount: chosen.count))
+        var text = ""
+        var stopReason: String?
+        for try await event in client.stream(request) {
+            switch event {
+            case .textDelta(let delta):
+                text += delta
+                onProgress?(.writing(characters: text.count))
+            case .stop(let reason):
+                stopReason = reason
+            case .usage:
+                break
+            }
+        }
+        if stopReason == StopReason.maxTokens {
+            throw KopfstimmeError.incomplete("Das Stil-Dossier wurde abgeschnitten, weil das Token-Budget aufgebraucht war. Versuch es nochmal.")
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw KopfstimmeError.incomplete("Claude hat kein Stil-Dossier geliefert. Versuch es nochmal.")
+        }
+        var markdown = TextTools.cleanModelMarkdown(text)
         // Falls das Modell doch eine H1 voranstellt (z. B. "# Stil-Dossier"), entfernen – promptText setzt sie selbst.
         if markdown.hasPrefix("# ") {
             markdown = TextTools.cleanModelMarkdown(markdown, dropLeadingH1: true)
@@ -58,7 +90,8 @@ public struct StyleEngine: Sendable {
         let posts = samples.map { (sample: $0, headings: headings(in: $0.contentRaw), captions: captions(in: $0.contentRaw)) }
         return MessagesRequest(
             model: .opus,
-            maxTokens: 32_000,
+            // Gestreamt: großzügiges Budget, Denken zählt mit.
+            maxTokens: MessagesRequest.defaultStreamingMaxTokens,
             system: [.text(Prompts.dossierSystem)],
             messages: [.user(Prompts.dossierUser(author: author, metrics: metrics, posts: posts))],
             effort: .high

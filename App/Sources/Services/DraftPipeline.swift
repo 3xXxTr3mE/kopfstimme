@@ -127,7 +127,10 @@ final class DraftPipeline {
         // nicht auf der Rechnung dieses Entwurfs.
         let claude = app.makeClaudeClient()
         client = claude
+        // Bildschirm an lassen, solange Claude arbeitet – gesperrt würde die Anfrage abreißen.
+        KeepAwake.begin()
         task = Task { [weak self] in
+            defer { KeepAwake.end() }
             guard let self else { return }
             do {
                 try await self.perform(operation)

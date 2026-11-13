@@ -103,10 +103,7 @@ struct OnboardingView: View {
     private var styleSection: some View {
         Section {
             if let status = app.styleLearningStatus {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(status)
-                }
+                StyleLearningProgressRow(status: status, progress: app.styleLearningProgress)
             } else if let preview = dossierPreview {
                 Text(preview)
                     .font(.callout)
