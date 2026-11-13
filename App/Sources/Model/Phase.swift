@@ -1,13 +1,14 @@
 import Foundation
 
-/// Lebenszyklus eines Entwurfs – vom Briefing bis zum veröffentlichten Post.
+/// Lebenszyklus eines Entwurfs – von der losen Idee über das Briefing bis zum veröffentlichten Post.
 enum Phase: String, CaseIterable, Codable, Sendable, Identifiable {
-    case briefing, outline, writing, editing, inWordPress, scheduled, published
+    case idea, briefing, outline, writing, editing, inWordPress, scheduled, published
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .idea: "Idee"
         case .briefing: "Briefing"
         case .outline: "Gliederung"
         case .writing: "Schreibt…"
@@ -20,7 +21,8 @@ enum Phase: String, CaseIterable, Codable, Sendable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .briefing: "lightbulb"
+        case .idea: "lightbulb"
+        case .briefing: "text.bubble"
         case .outline: "list.bullet.indent"
         case .writing: "pencil.line"
         case .editing: "text.cursor"
@@ -33,7 +35,7 @@ enum Phase: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Phasen, in denen der Text bereits existiert (Editor statt Briefing/Gliederung).
     var hasText: Bool {
         switch self {
-        case .briefing, .outline: false
+        case .idea, .briefing, .outline: false
         default: true
         }
     }

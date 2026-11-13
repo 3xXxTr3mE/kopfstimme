@@ -1,0 +1,207 @@
+import SwiftUI
+import SwiftData
+
+/// Ideen-Inbox: Gedanken schnell festhalten (tippen oder einsprechen), später ausarbeiten oder einplanen.
+/// Mit `selection` für die Split-Ansicht, ohne für den NavigationStack auf dem iPhone.
+struct IdeasInboxView: View {
+    var selection: Binding<UUID?>?
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Draft.createdAt, order: .reverse) private var allDrafts: [Draft]
+    @State private var newIdea = ""
+    @State private var planningDraft: Draft?
+    @State private var pushedDraft: Draft?
+    @FocusState private var captureFocused: Bool
+
+    private var ideas: [Draft] {
+        allDrafts.filter(\.isIdea)
+    }
+
+    var body: some View {
+        Group {
+            if let selection {
+                List(selection: selection) {
+                    captureSection
+                    ideasSection(tagged: true)
+                }
+            } else {
+                List {
+                    captureSection
+                    ideasSection(tagged: false)
+                }
+                .navigationDestination(item: $pushedDraft) { draft in
+                    DraftDetailView(draft: draft)
+                }
+            }
+        }
+        .navigationTitle("Ideen")
+        .sheet(item: $planningDraft) { draft in
+            PlanDateSheet(title: draft.displayTitle, initialDate: draft.plannedDate) { date in
+                draft.plan(on: date)
+            }
+        }
+    }
+
+    // MARK: Erfassen
+
+    private var captureSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                TextField("Was geht dir durch den Kopf?", text: $newIdea)
+                    .focused($captureFocused)
+                    .submitLabel(.done)
+                    .onSubmit(addFromField)
+                Button(action: addFromField) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                }
+                .buttonStyle(.borderless)
+                .disabled(newIdea.trimmed.isEmpty)
+                .accessibilityLabel("Idee speichern")
+            }
+            VoiceCaptureButton(title: "Einsprechen") { transcript in
+                addIdea(transcript)
+            }
+        } footer: {
+            Text("Ein Satz reicht. Ausarbeiten kannst du später.")
+        }
+    }
+
+    // MARK: Liste
+
+    @ViewBuilder
+    private func ideasSection(tagged: Bool) -> some View {
+        if ideas.isEmpty {
+            Section {
+                ContentUnavailableView {
+                    Label("Noch keine Ideen", systemImage: Phase.idea.symbol)
+                } description: {
+                    Text("Schreib oder sprich oben rein, was dir einfällt – hier sammelt sich alles, bis du Zeit dafür hast.")
+                }
+                .listRowBackground(Color.clear)
+            }
+        } else {
+            Section("\(ideas.count) \(ideas.count == 1 ? "Idee" : "Ideen")") {
+                ForEach(ideas) { draft in
+                    row(for: draft, tagged: tagged)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(for draft: Draft, tagged: Bool) -> some View {
+        let dragID = draft.id.uuidString
+        Group {
+            if tagged {
+                IdeaRow(draft: draft)
+            } else {
+                Button {
+                    pushedDraft = draft
+                } label: {
+                    IdeaRow(draft: draft)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .draggable(dragID)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                elaborate(draft)
+            } label: {
+                Label("Ausarbeiten", systemImage: "arrow.right.circle")
+            }
+            .tint(Color.accentColor)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                delete(draft)
+            } label: {
+                Label("Löschen", systemImage: "trash")
+            }
+            Button {
+                planningDraft = draft
+            } label: {
+                Label("Einplanen", systemImage: "calendar.badge.plus")
+            }
+            .tint(PlanEntry.Kind.planned.tint)
+        }
+        .contextMenu {
+            Button("Ausarbeiten", systemImage: "arrow.right.circle") { elaborate(draft) }
+            Button("Einplanen", systemImage: "calendar.badge.plus") { planningDraft = draft }
+            if draft.plannedDate != nil {
+                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.plan(on: nil) }
+            }
+            Divider()
+            Button("Löschen", systemImage: "trash", role: .destructive) { delete(draft) }
+        }
+        .tag(draft.id)
+    }
+
+    // MARK: Aktionen
+
+    private func addFromField() {
+        addIdea(newIdea)
+        newIdea = ""
+        captureFocused = true
+    }
+
+    private func addIdea(_ text: String) {
+        guard let topic = text.trimmed.nonEmpty else { return }
+        let draft = Draft(phase: .idea, topic: topic)
+        context.insert(draft)
+    }
+
+    /// Aus der Idee wird ein Briefing – und es geht direkt auf.
+    private func elaborate(_ draft: Draft) {
+        draft.phase = .briefing
+        draft.updatedAt = .now
+        if let selection {
+            selection.wrappedValue = draft.id
+        } else {
+            pushedDraft = draft
+        }
+    }
+
+    private func delete(_ draft: Draft) {
+        if selection?.wrappedValue == draft.id { selection?.wrappedValue = nil }
+        Task {
+            await app.discardPipeline(for: draft.id)
+            guard draft.modelContext != nil, !draft.isDeleted else { return }
+            context.delete(draft)
+        }
+    }
+}
+
+/// Eine Idee: Text, wann sie kam und ggf. der vorgemerkte Tag.
+struct IdeaRow: View {
+    let draft: Draft
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: Phase.idea.symbol)
+                .foregroundStyle(Phase.idea.tint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(draft.displayTitle)
+                    .font(.body)
+                    .lineLimit(3)
+                HStack(spacing: 8) {
+                    Text(draft.createdAt, format: .relative(presentation: .named, unitsStyle: .wide))
+                    if let planned = draft.plannedDate {
+                        Label(PlanCalendar.shortDay(planned), systemImage: "calendar")
+                            .foregroundStyle(PlanEntry.Kind.planned.tint)
+                            .accessibilityLabel("Vorgemerkt für \(PlanCalendar.dayTitle(planned))")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+}

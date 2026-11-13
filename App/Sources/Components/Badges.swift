@@ -4,6 +4,7 @@ import KopfstimmeKit
 extension Phase {
     var tint: Color {
         switch self {
+        case .idea: .mint
         case .briefing: .orange
         case .outline: .teal
         case .writing: .purple

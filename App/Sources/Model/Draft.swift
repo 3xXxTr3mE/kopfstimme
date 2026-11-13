@@ -40,15 +40,23 @@ final class Draft {
     var wpPostID: Int?
     var wpLink: String?
     var scheduledAt: Date?
+    /// Vorgemerkter Erscheinungstag im Redaktionsplan (nur lokal – in WordPress noch nicht geplant).
+    var plannedDate: Date?
     var costUSD: Double = 0
 
     @Relationship(deleteRule: .cascade, inverse: \DraftAttachment.draft)
     var attachments: [DraftAttachment]? = []
 
-    init(topic: String = "") {
+    init(phase: Phase = .briefing, topic: String = "") {
         self.id = UUID()
         self.createdAt = Date()
         self.updatedAt = Date()
+        self.phaseRaw = phase.rawValue
         self.topic = topic
     }
+}
+
+extension Draft {
+    /// Noch eine lose Idee aus der Inbox – kein Entwurf.
+    var isIdea: Bool { phaseRaw == Phase.idea.rawValue }
 }

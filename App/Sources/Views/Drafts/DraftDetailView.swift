@@ -59,7 +59,8 @@ struct DraftDetailView: View {
     @ViewBuilder
     private func content(_ pipeline: DraftPipeline) -> some View {
         switch draft.phase {
-        case .briefing:
+        case .idea, .briefing:
+            // Eine Idee öffnet direkt im Briefing – sobald Claude gliedert, wird sie zum Entwurf.
             BriefingView(draft: draft, pipeline: pipeline)
         case .outline:
             OutlineEditorView(draft: draft, pipeline: pipeline)

@@ -34,13 +34,15 @@ struct RootView: View {
 
 /// Bereiche der Seitenleiste.
 enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
-    case drafts, scheduled, published, style, settings
+    case drafts, ideas, plan, scheduled, published, style, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .drafts: "Entwürfe"
+        case .ideas: "Ideen"
+        case .plan: "Redaktionsplan"
         case .scheduled: "Geplant"
         case .published: "Veröffentlicht"
         case .style: "Stil"
@@ -51,6 +53,8 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .drafts: "square.and.pencil"
+        case .ideas: "lightbulb"
+        case .plan: "calendar"
         case .scheduled: "calendar.badge.clock"
         case .published: "checkmark.seal"
         case .style: "wand.and.sparkles"
@@ -63,14 +67,14 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         case .drafts: .inProgress
         case .scheduled: .scheduled
         case .published: .published
-        case .style, .settings: nil
+        case .ideas, .plan, .style, .settings: nil
         }
     }
 
     /// Auf dem Mac gibt's Einstellungen im App-Menü (⌘,).
     static var visible: [SidebarSection] {
         #if os(macOS)
-        return [.drafts, .scheduled, .published, .style]
+        return [.drafts, .ideas, .plan, .scheduled, .published, .style]
         #else
         return allCases
         #endif
@@ -107,6 +111,10 @@ struct SplitRootView: View {
                                   selection: $selectedDraftID,
                                   handlesNewDraftRequests: true,
                                   isSearchable: true)
+                case .ideas:
+                    IdeasInboxView(selection: $selectedDraftID)
+                case .plan:
+                    EditorialCalendarView(selection: $selectedDraftID)
                 case .style:
                     StyleView()
                 case .settings:
@@ -115,7 +123,7 @@ struct SplitRootView: View {
                     ContentUnavailableView("Wähl links einen Bereich", systemImage: "sidebar.left")
                 }
             }
-            .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+            .navigationSplitViewColumnWidth(min: 280, ideal: section == .plan ? 420 : 340)
         } detail: {
             if let draft = selectedDraft {
                 NavigationStack {
@@ -141,7 +149,7 @@ struct SplitRootView: View {
 #if os(iOS)
 /// iPhone: Tabs mit Suche, minimierender Tab-Leiste und Status-Kapsel.
 struct PhoneRootView: View {
-    enum AppTab: Hashable { case drafts, live, style, settings, search }
+    enum AppTab: Hashable { case drafts, plan, style, settings, search }
 
     @Environment(AppModel.self) private var app
     @State private var tab: AppTab = .drafts
@@ -153,9 +161,10 @@ struct PhoneRootView: View {
                     DraftListView(filter: .inProgress, handlesNewDraftRequests: true)
                 }
             }
-            Tab("Geplant & Live", systemImage: "calendar", value: AppTab.live) {
+            // „Geplant & Live“ steckt jetzt im Plan (Segment „Live“) – so bleibt's bei fünf Tabs inkl. Suche.
+            Tab("Plan", systemImage: "calendar", value: AppTab.plan) {
                 NavigationStack {
-                    DraftListView(filter: .live)
+                    PlanView()
                 }
             }
             Tab("Stil", systemImage: "wand.and.sparkles", value: AppTab.style) {

@@ -19,7 +19,8 @@ enum DraftFilter: String, Hashable, CaseIterable, Identifiable {
 
     func includes(_ phase: Phase) -> Bool {
         switch self {
-        case .inProgress: !phase.isLiveOrScheduled
+        // Ideen leben in der Ideen-Inbox, nicht zwischen den Entwürfen.
+        case .inProgress: phase != .idea && !phase.isLiveOrScheduled
         case .scheduled: phase == .scheduled
         case .published: phase == .published
         case .live: phase.isLiveOrScheduled
@@ -197,6 +198,15 @@ struct DraftRow: View {
                     Text(draft.updatedAt, format: .relative(presentation: .named, unitsStyle: .wide))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if let planned = draft.plannedDate, !draft.phase.isLiveOrScheduled {
+                    Label {
+                        Text("Vorgemerkt: \(planned.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))")
+                    } icon: {
+                        Image(systemName: "calendar")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
         }
