@@ -10,6 +10,17 @@ final class RootSelection {
     var area: String?
     /// Der zuletzt offene Entwurf.
     var openDraftID: UUID?
+    /// Details des offenen Entwurfs eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
+    /// oder Sheet (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen übersteht.
+    var showsInspector = DemoData.showsInspector
+    /// Der gerade sichtbare Entwurf – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt.
+    var inspectorDraftID: UUID?
+}
+
+extension EnvironmentValues {
+    /// iPhone Duo aufgeklappt: Der Entwurf zeigt seine Details nicht als eigene Spalte, sondern die
+    /// Wurzel stellt sie auf die andere Falzseite (`RootSelection.showsInspector`).
+    @Entry var showsInspectorBesideDraft = false
 }
 
 /// Wurzel: iPhone → Tabs, iPad/Mac → dreispaltige Split-Ansicht. Zeigt beim ersten Start das Onboarding.
@@ -37,6 +48,20 @@ struct RootView: View {
             SplitRootView()
             #endif
         }
+        #if os(iOS)
+        // Details-Sheet auf dem iPhone hier an der Wurzel: Sie übersteht das Aufklappen des Duo und schließt
+        // das Sheet dabei sauber (auf dem aufgeklappten Duo stehen die Details dann links vom Falz).
+        .sheet(isPresented: Binding(
+            get: { horizontalSizeClass == .compact && rootSelection.showsInspector && rootSelection.inspectorDraftID != nil },
+            set: { if !$0, horizontalSizeClass == .compact { rootSelection.showsInspector = false } }
+        )) {
+            if let id = rootSelection.inspectorDraftID {
+                CompactInspectorSheet(draftID: id)
+                    .environment(rootSelection)
+                    .measuresDisplayFold()
+            }
+        }
+        #endif
         .environment(rootSelection)
         // iPhone Duo: Falz einmal je Fenster messen und als `\.displayFold` weitergeben.
         .measuresDisplayFold()
@@ -139,21 +164,24 @@ struct SplitRootView: View {
     var body: some View {
         Group {
             if isPhoneWide {
-                // Zwei Spalten: Bereich + Liste links vom Falz, Entwurf rechts. Die dreispaltige Ansicht
-                // legt auf iPhone-Hardware die Liste als Überlagerung über den Entwurf (abgedunkelt,
-                // ohne Symbolleiste) – deshalb hier Bereichsmenü statt Seitenleiste.
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sectionContent
-                        .toolbar {
-                            // `.navigation` = links in der Leiste, auch auf dem Mac verfügbar (dort nie aktiv).
-                            ToolbarItem(placement: .navigation) { sectionMenu }
-                        }
-                        // Bewusst ohne Spaltenbreite: Nur so legt das System die Grenze auf den Falz.
-                        // Eine feste, falzbreite Spalte erzwingt flach aufgeklappt die Überlagerung.
-                } detail: {
-                    detailColumn
+                // Wie ein aufgeschlagenes Buch: links Liste (bzw. Details), rechts der Entwurf – die Grenze
+                // liegt genau auf dem Falz. Bewusst ohne NavigationSplitView: Die legt auf iPhone-Hardware
+                // ihre Spalten nicht auf den Falz und überlagert bzw. quetscht den Entwurf.
+                FoldSplitPanes(minimum: 280) {
+                    leadingPane
+                } second: {
+                    trailingPane
+                } single: {
+                    HStack(spacing: 0) {
+                        leadingPane.frame(width: 340)
+                        Divider().ignoresSafeArea()
+                        trailingPane
+                    }
                 }
-                .navigationSplitViewStyle(.balanced)
+                .environment(\.showsInspectorBesideDraft, true)
+                .onChange(of: selectedDraftID) { _, new in
+                    if new == nil { rootSelection.showsInspector = false }
+                }
             } else {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
                     List(SidebarSection.visible, selection: $section) { item in
@@ -173,11 +201,6 @@ struct SplitRootView: View {
             }
         }
         .onAppear {
-            #if os(iOS)
-            // iPhone Duo aufgeklappt: `.automatic` zeigt dort nach dem Aufklappen nur das Detail –
-            // Liste + Entwurf immer nebeneinander (die Liste endet am Falz, siehe ContentColumnWidth).
-            if UIDevice.current.userInterfaceIdiom == .phone { columnVisibility = .all }
-            #endif
             if DemoData.opensDraft {
                 selectedDraftID = drafts.first { $0.title == DemoData.openTitle }?.id
             }
@@ -228,19 +251,10 @@ struct SplitRootView: View {
     @ViewBuilder
     private var detailColumn: some View {
         if let draft = selectedDraft {
-            if isPhoneWide {
-                // Die Detailspalte bringt auf dem iPhone ihren eigenen Stapel mit – ein zweiter
-                // NavigationStack verschluckt dort die Symbolleiste des Entwurfs.
+            NavigationStack {
                 DraftDetailView(draft: draft)
-                    // Liegt der Falz knapp neben der Liste in dieser Spalte: Inhalt ganz rechts davon.
-                    .avoidsNarrowFoldSide()
-                    .id(draft.id)
-            } else {
-                NavigationStack {
-                    DraftDetailView(draft: draft)
-                }
-                .id(draft.id)
             }
+            .id(draft.id)
         } else {
             ContentUnavailableView {
                 Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
@@ -249,6 +263,38 @@ struct SplitRootView: View {
             }
             .centeredClearOfFold()
         }
+    }
+
+    /// iPhone Duo, linke Falzseite: Bereich mit Liste – oder die Details des offenen Entwurfs.
+    @ViewBuilder
+    private var leadingPane: some View {
+        if rootSelection.showsInspector, let draft = selectedDraft {
+            NavigationStack {
+                InspectorView(draft: draft, pipeline: app.pipeline(for: draft))
+                    .navigationTitle("Details")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Fertig") { rootSelection.showsInspector = false }
+                        }
+                    }
+            }
+            .id(draft.id)
+        } else {
+            NavigationStack {
+                sectionContent
+                    .toolbar {
+                        ToolbarItem(placement: .navigation) { sectionMenu }
+                    }
+            }
+        }
+    }
+
+    /// iPhone Duo, rechte Falzseite: der Entwurf.
+    private var trailingPane: some View {
+        detailColumn
     }
 
     /// Bereichswahl in der Zwei-Spalten-Ansicht (iPhone Duo) – ersetzt die Seitenleiste.

@@ -1,42 +1,32 @@
 import SwiftUI
+import SwiftData
 import KopfstimmeKit
 
 /// Ein Entwurf – die Ansicht folgt der Phase: Briefing → Gliederung → Editor. Inspector für Metadaten.
 struct DraftDetailView: View {
     @Bindable var draft: Draft
     @Environment(AppModel.self) private var app
-    @State private var showInspector = DemoData.showsInspector
+    @Environment(RootSelection.self) private var rootSelection
+    /// iPhone Duo aufgeklappt: Die Details stehen auf der anderen Falzseite statt in einer eigenen Spalte.
+    @Environment(\.showsInspectorBesideDraft) private var inspectorBeside
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var touchTask: Task<Void, Never>?
 
-    /// Auf dem iPhone wird der Inspector zum Sheet – dort braucht er einen „Fertig“-Knopf.
-    @ViewBuilder
-    private func inspectorContent(_ pipeline: DraftPipeline) -> some View {
+    /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
+    private var showInspector: Bool {
+        get { rootSelection.showsInspector }
+        nonmutating set { rootSelection.showsInspector = newValue }
+    }
+
+    /// Kompakte Breite: Die Wurzel zeigt die Details als Sheet (`CompactInspectorSheet`) – ein Sheet dieser
+    /// Ansicht bliebe beim Aufklappen des Duo als leerer Geist stehen, weil die Ansicht mitten darin verschwindet.
+    private var isCompact: Bool {
         #if os(iOS)
-        if horizontalSizeClass == .compact {
-            // Eigene Kopfzeile statt NavigationStack: Im Inspector-Sheet blendet iOS dessen Leiste aus.
-            InspectorView(draft: draft, pipeline: pipeline)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    HStack {
-                        Text("Details")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button("Fertig") { showInspector = false }
-                            .buttonStyle(.glassProminent)
-                            .tint(.accentColor)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-                    .padding(.bottom, 8)
-                }
-        } else {
-            InspectorView(draft: draft, pipeline: pipeline)
-        }
+        horizontalSizeClass == .compact
         #else
-        InspectorView(draft: draft, pipeline: pipeline)
+        false
         #endif
     }
 
@@ -63,12 +53,16 @@ struct DraftDetailView: View {
                     .accessibilityLabel(showInspector ? "Details ausblenden" : "Details einblenden")
                 }
             }
-            .inspector(isPresented: $showInspector) {
-                inspectorContent(pipeline)
+            .inspector(isPresented: Binding(
+                get: { showInspector && !inspectorBeside && !isCompact },
+                set: { showInspector = $0 }
+            )) {
+                InspectorView(draft: draft, pipeline: pipeline)
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
-                    #if os(iOS)
-                    .presentationDetents([.medium, .large])
-                    #endif
+            }
+            .onAppear { rootSelection.inspectorDraftID = draft.id }
+            .onDisappear {
+                if rootSelection.inspectorDraftID == draft.id { rootSelection.inspectorDraftID = nil }
             }
             .alert("Hoppla", isPresented: Binding(
                 get: { pipeline.errorMessage != nil },
@@ -167,3 +161,35 @@ struct DraftDetailView: View {
         .accessibilityLabel("Schritt wechseln, aktuell \(draft.phase.label)")
     }
 }
+
+#if os(iOS)
+/// iPhone: Details eines Entwurfs als Sheet, präsentiert von der Wurzel (siehe `DraftDetailView.isCompact`).
+struct CompactInspectorSheet: View {
+    let draftID: UUID
+    @Environment(AppModel.self) private var app
+    @Environment(RootSelection.self) private var rootSelection
+    @Query private var drafts: [Draft]
+
+    var body: some View {
+        if let draft = drafts.first(where: { $0.id == draftID }) {
+            // Eigene Kopfzeile statt NavigationStack: Im Sheet blendet iOS dessen Leiste aus.
+            InspectorView(draft: draft, pipeline: app.pipeline(for: draft))
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Text("Details")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button("Fertig") { rootSelection.showsInspector = false }
+                            .buttonStyle(.glassProminent)
+                            .tint(.accentColor)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
+                }
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+#endif
