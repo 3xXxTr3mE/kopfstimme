@@ -20,7 +20,11 @@ struct OutlineEditorView: View {
                 ContentUnavailableView {
                     Label("Noch keine Gliederung", systemImage: "list.bullet.indent")
                 } description: {
-                    Text("Ich schlage dir aus deinem Briefing eine Struktur vor.")
+                    if app.claude == nil {
+                        Text("Ich schlage dir aus deinem Briefing eine Struktur vor – dafür erst den Claude-Key in den Einstellungen eintragen.")
+                    } else {
+                        Text("Ich schlage dir aus deinem Briefing eine Struktur vor.")
+                    }
                 } actions: {
                     Button("Gliederung vorschlagen") { pipeline.makeOutline() }
                         .buttonStyle(.borderedProminent)

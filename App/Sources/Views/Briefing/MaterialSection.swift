@@ -102,10 +102,13 @@ struct MaterialSection: View {
                 }
             VStack(alignment: .leading, spacing: 6) {
                 if isFeatured {
-                    Label("Beitragsbild", systemImage: "star.fill")
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                        Text("Beitragsbild")
+                    }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tint)
-                        .labelStyle(.titleAndIcon)
+                        .accessibilityElement(children: .combine)
                 }
                 if attachment.kind == .pdf {
                     Text(attachment.filename.nonEmpty ?? "PDF")

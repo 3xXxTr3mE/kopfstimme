@@ -14,8 +14,15 @@ struct MoodChips: View {
                 Button {
                     withAnimation(reduceMotion ? nil : .snappy) { selection = mood }
                 } label: {
-                    Label(mood.label, systemImage: mood.symbol)
-                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    // HStack statt Label, einzeilig mit fester Größe: In der Form-Zeile bekam das Label sonst
+                    // keine Breite für den Text – die Chips zerliefen zu hohen, leeren Säulen.
+                    HStack(spacing: 6) {
+                        Image(systemName: mood.symbol)
+                        Text(mood.label)
+                    }
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .fixedSize()
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)

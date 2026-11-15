@@ -13,7 +13,8 @@ final class RootSelection {
     /// Details des offenen Entwurfs eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
     /// oder Sheet (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen übersteht.
     var showsInspector = DemoData.showsInspector
-    /// Der gerade sichtbare Entwurf – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt.
+    /// Der gerade sichtbare Entwurf – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt, und um dort
+    /// „Neuer Gedanke“ über der Tab-Leiste auszublenden.
     var inspectorDraftID: UUID?
 }
 
@@ -202,11 +203,14 @@ struct SplitRootView: View {
         }
         .onAppear {
             if DemoData.opensDraft {
-                selectedDraftID = drafts.first { $0.title == DemoData.openTitle }?.id
+                selectedDraftID = drafts.first { DemoData.isOpenTarget($0) }?.id
             }
             // Nach dem Wechsel aus der Tab-Ansicht (z. B. Duo aufgeklappt) dort weitermachen.
             if let area = rootSelection.area.flatMap(SidebarSection.init(rawValue:)) { section = area }
             if let id = rootSelection.openDraftID, drafts.contains(where: { $0.id == id }) { selectedDraftID = id }
+            // iPad hochkant: `.automatic` zeigt beim Start nur „Kein Entwurf ausgewählt“ – ohne offenen
+            // Entwurf deshalb Seitenleiste und Liste einblenden.
+            if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
         }
         .onChange(of: section) { _, new in rootSelection.area = new?.rawValue }
         .onChange(of: selectedDraftID) { _, new in rootSelection.openDraftID = new }
@@ -251,17 +255,51 @@ struct SplitRootView: View {
     @ViewBuilder
     private var detailColumn: some View {
         if let draft = selectedDraft {
-            NavigationStack {
+            if isPhoneWide {
+                // Duo: eigene Falzseite ohne NavigationSplitView – braucht ihren eigenen Stapel für die Leiste.
+                NavigationStack {
+                    DraftDetailView(draft: draft)
+                }
+                .id(draft.id)
+            } else {
+                // iPad/Mac: Die Detailspalte bringt ihre Leiste selbst mit. Ein verschachtelter NavigationStack
+                // ließ auf dem iPad alle Knöpfe des Entwurfs verschwinden (Text/Vorschau, Teilen, Details).
                 DraftDetailView(draft: draft)
+                    .id(draft.id)
             }
-            .id(draft.id)
         } else {
+            emptyDetail
+                .centeredClearOfFold()
+        }
+    }
+
+    /// Platzhalter der Detailspalte – passend zum Bereich, damit z. B. neben den Einstellungen
+    /// nicht „Kein Entwurf ausgewählt“ steht.
+    @ViewBuilder
+    private var emptyDetail: some View {
+        switch section {
+        case .ideas:
+            ContentUnavailableView("Keine Idee ausgewählt", systemImage: "lightbulb",
+                                   description: Text("Tipp eine Idee an, um sie auszuarbeiten."))
+        case .plan:
+            ContentUnavailableView("Nichts ausgewählt", systemImage: "calendar",
+                                   description: Text("Tipp einen Termin an, um den Entwurf zu öffnen."))
+        case .style:
+            ContentUnavailableView("Dein Stil", systemImage: SidebarSection.style.symbol,
+                                   description: Text("Hier lernt Claude aus deinen Posts, wie du schreibst."))
+        case .settings:
+            ContentUnavailableView("Einstellungen", systemImage: SidebarSection.settings.symbol,
+                                   description: Text("Claude-Key, WordPress und Schreibvorgaben richtest du hier ein."))
+        default:
             ContentUnavailableView {
                 Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
             } description: {
+                #if os(macOS)
                 Text("Wähl einen Entwurf aus oder fang mit ⌘N einen neuen an.")
+                #else
+                Text("Wähl einen Entwurf aus oder fang einen neuen an.")
+                #endif
             }
-            .centeredClearOfFold()
         }
     }
 
@@ -390,12 +428,12 @@ struct PhoneRootView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
-            PipelineAccessory {
-                tab = .drafts
-                app.requestNewDraft()
-            }
-        }
+        // Im offenen Entwurf ausgeblendet (wie die Tab-Leiste, siehe `DraftDetailView`) – dort zeigt der Entwurf
+        // den laufenden Schritt selbst an.
+        .modifier(PipelineAccessoryModifier(isEnabled: rootSelection.inspectorDraftID == nil) {
+            tab = .drafts
+            app.requestNewDraft()
+        })
         .onChange(of: app.pendingNewDraft) {
             if app.pendingNewDraft { tab = .drafts }
         }
@@ -414,6 +452,20 @@ struct PhoneRootView: View {
         .onChange(of: quickCapture.createdDraftID) { _, id in
             // Eingesprochener Gedanke → Plan-Tab; `PlanView` schaltet auf „Ideen“ und hebt ihn hervor.
             if id != nil { tab = .plan }
+        }
+    }
+}
+
+/// „Neuer Gedanke“ bzw. laufender Schritt über der Tab-Leiste. Ausblenden geht erst ab iOS 26.1.
+private struct PipelineAccessoryModifier: ViewModifier {
+    let isEnabled: Bool
+    let onNewDraft: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) { PipelineAccessory(onNewDraft: onNewDraft) }
+        } else {
+            content.tabViewBottomAccessory { PipelineAccessory(onNewDraft: onNewDraft) }
         }
     }
 }

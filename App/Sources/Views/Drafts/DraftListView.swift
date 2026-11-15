@@ -141,7 +141,7 @@ struct DraftListView: View {
         }
         .onAppear {
             if DemoData.opensDraft, pushedDraft == nil, filter == .inProgress {
-                pushedDraft = allDrafts.first { $0.title == DemoData.openTitle }
+                pushedDraft = allDrafts.first { DemoData.isOpenTarget($0) }
             }
             // Aus der Split-Ansicht kommend (Duo zugeklappt): den dort offenen Entwurf wieder öffnen.
             if handlesNewDraftRequests, pushedDraft == nil, let id = rootSelection.openDraftID {
@@ -310,6 +310,7 @@ struct DraftRow: View {
                     Text(draft.updatedAt, format: .relative(presentation: .named, unitsStyle: .wide))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(isLarge ? nil : 1)
                 }
                 if let planned = draft.plannedDate, !draft.phase.isLiveOrScheduled {
                     Label {

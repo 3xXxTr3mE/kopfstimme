@@ -36,6 +36,9 @@ struct DraftDetailView: View {
             .navigationTitle(draft.displayTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            // iPhone: Im Entwurf keine Tab-Leiste samt „Neuer Gedanke“ – sonst stapeln sich unten bis zu drei
+            // schwebende Ebenen über dem Text (Tab-Leiste, Zubehör, Hauptknopf des Schritts).
+            .toolbarVisibility(isCompact ? .hidden : .automatic, for: .tabBar)
             #endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {

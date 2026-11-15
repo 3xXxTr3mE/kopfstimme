@@ -22,18 +22,21 @@ struct PhaseBadge: View {
 
     var body: some View {
         // Text in Primärfarbe (Kontrast ≥ 4.5:1), die Phasenfarbe tragen Symbol und Hintergrund.
-        Label {
-            Text(phase.label)
-                .foregroundStyle(.primary)
-        } icon: {
+        // Bewusst HStack statt Label: In Listenzeilen reserviert iOS für Label-Symbole die breite
+        // Symbolspalte der Liste – dann klafft eine Lücke und der Text bricht um („In / WordPress“).
+        HStack(spacing: 4) {
             Image(systemName: phase.symbol)
                 .foregroundStyle(phase.tint)
+            Text(phase.label)
+                .foregroundStyle(.primary)
         }
-            .labelStyle(.titleAndIcon)
             .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(phase.tint.opacity(0.14), in: Capsule())
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Phase: \(phase.label)")
     }
 }

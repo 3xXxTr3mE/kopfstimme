@@ -8,6 +8,7 @@ import KopfstimmeKit
 /// - `-demo YES` – Speicher nur im Arbeitsspeicher mit Beispielentwürfen, Onboarding übersprungen.
 /// - `-demoSection drafts|ideas|plan|style|settings` – Startbereich.
 /// - `-demoOpen YES` – öffnet direkt den Beispielentwurf im Feinschliff.
+/// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Entwurf mit diesem Titel bzw. Thema öffnen.
 /// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.
 /// - `-demoPlan calendar|ideas|live` – Bereich im Plan-Tab (iPhone).
 /// - `-demoCalendar month|agenda` – Ansicht des Redaktionsplans.
@@ -37,8 +38,19 @@ enum DemoData {
                                              "_jetpack_dont_email_post_to_subs", "_share_on_mastodon"])
     }
 
-    /// Titel des Entwurfs, den `-demoOpen` öffnet.
-    static let openTitle = "Warum ich wieder mit der Kamera spazieren gehe"
+    /// Titel (oder Thema) des Entwurfs, den `-demoOpen` öffnet.
+    static var openTitle: String {
+        UserDefaults.standard.string(forKey: "demoOpenTitle") ?? editingTitle
+    }
+
+    /// Titel des Beispielentwurfs im Feinschliff.
+    static let editingTitle = "Warum ich wieder mit der Kamera spazieren gehe"
+
+
+    /// Der Entwurf, den `-demoOpen` öffnet – Ideen, Briefings und Gliederungen haben noch keinen Titel.
+    static func isOpenTarget(_ draft: Draft) -> Bool {
+        draft.title == openTitle || draft.topic == openTitle
+    }
 
     @MainActor
     static func container() -> ModelContainer {
@@ -50,11 +62,11 @@ enum DemoData {
         let day: TimeInterval = 86_400
 
         let editing = Draft(phase: .editing, topic: "Fotospaziergänge")
-        editing.title = openTitle
+        editing.title = editingTitle
         editing.notes = "- jeden Sonntag eine Stunde\n- nur 35 mm\n- kein Ziel"
         editing.personalMoment = "Ich habe gemerkt, wie sehr mir das langsame Sehen gefehlt hat."
         editing.markdown = """
-        # \(openTitle)
+        # \(editingTitle)
 
         Es fing mit einem verregneten Sonntag an. Keine Pläne, kein Termin, nur eine Kamera mit einer einzigen Festbrennweite und die Frage, ob ich überhaupt noch hinschauen kann, ohne gleich an das fertige Bild zu denken.
 
@@ -92,6 +104,13 @@ enum DemoData {
             idea.updatedAt = .now.addingTimeInterval(-offset * day)
             context.insert(idea)
         }
+
+        let inWordPress = Draft(phase: .inWordPress, topic: "Passwortmanager")
+        inWordPress.title = "Der Geheimschlüssel und ich: 1Password macht die Zwei-Faktor-Einrichtung einfacher"
+        inWordPress.markdown = "Zwei-Faktor-Codes im Passwortmanager – bequem oder leichtsinnig?"
+        inWordPress.wpPostID = 102
+        inWordPress.updatedAt = .now.addingTimeInterval(-15 * 3_600)
+        context.insert(inWordPress)
 
         let scheduled = Draft(phase: .scheduled, topic: "Mein Arbeitsplatz")
         scheduled.title = "So sieht mein Arbeitsplatz wirklich aus"

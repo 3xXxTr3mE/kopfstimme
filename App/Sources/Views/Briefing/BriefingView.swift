@@ -9,6 +9,16 @@ struct BriefingView: View {
 
     var body: some View {
         Form {
+            if app.claude == nil {
+                // Als Formularzeile statt über dem Knopf – schwebend überdeckte der Hinweis den Inhalt.
+                Section {
+                    Label("Für Vorschläge erst den Claude-Key in den Einstellungen eintragen.",
+                          systemImage: "key")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 TextField("Worüber willst du schreiben?", text: $draft.topic, axis: .vertical)
                     .font(.title3.weight(.semibold))
@@ -97,12 +107,7 @@ struct BriefingView: View {
     }
 
     private var primaryButton: some View {
-        VStack(spacing: 6) {
-            if app.claude == nil {
-                Text("Erst den Claude-Key in den Einstellungen eintragen.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+        VStack(spacing: 8) {
             Button {
                 pipeline.makeOutline()
             } label: {

@@ -564,12 +564,12 @@ private struct IdeaChip: View {
         let dragID = draft.id.uuidString
         let isLarge = dynamicTypeSize.isAccessibilitySize
         Button(action: { if isEnabled { onTap() } else { onChooseDay() } }) {
-            Label {
+            // HStack statt Label: In Listen bekäme das Symbol sonst die breite Symbolspalte der Liste.
+            HStack(spacing: 6) {
+                Image(systemName: Phase.idea.symbol)
                 Text(draft.displayTitle)
                     .lineLimit(isLarge ? 4 : 1)
                     .frame(maxWidth: isLarge ? .infinity : 220, alignment: .leading)
-            } icon: {
-                Image(systemName: Phase.idea.symbol)
             }
             .font(.subheadline)
             .padding(.horizontal, 10)
