@@ -97,7 +97,9 @@ struct BriefingView: View {
             MaterialSection(draft: draft)
         }
         .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
+        // Als Leiste statt Einschub – so blendet der Scroll-Rand den Inhalt unter dem Knopf aus.
+        .safeAreaBar(edge: .bottom) {
             primaryButton
         }
     }

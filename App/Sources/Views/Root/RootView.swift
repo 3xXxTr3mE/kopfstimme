@@ -391,11 +391,15 @@ struct PhoneRootView: View {
     /// Starttab – `.drafts`, außer der Demo-Modus wünscht einen anderen.
     private static var initialTab: AppTab {
         switch DemoData.section {
-        case "plan", "ideas": .plan
+        case "plan", "ideas", "scheduled", "published": .plan
         case "style": .style
         case "settings": .settings
         default: .drafts
         }
+    }
+
+    private var accessoryClearance: AccessoryClearance {
+        AccessoryClearance(isEnabled: rootSelection.inspectorDraftID == nil)
     }
 
     var body: some View {
@@ -407,24 +411,29 @@ struct PhoneRootView: View {
                     DraftListView(filter: .inProgress, handlesNewDraftRequests: true)
                         .toolbarTitleDisplayMode(.inlineLarge)
                 }
+                .modifier(accessoryClearance)
             }
             // „Geplant & Live“ steckt jetzt im Plan (Segment „Live“) – so bleibt's bei fünf Tabs inkl. Suche.
             Tab("Plan", systemImage: "calendar", value: AppTab.plan) {
                 NavigationStack {
                     PlanView()
                 }
+                .modifier(accessoryClearance)
             }
             Tab("Stil", systemImage: "wand.and.sparkles", value: AppTab.style) {
                 NavigationStack { StyleView().toolbarTitleDisplayMode(.inlineLarge) }
+                    .modifier(accessoryClearance)
             }
             Tab("Einstellungen", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack { SettingsView().toolbarTitleDisplayMode(.inlineLarge) }
+                    .modifier(accessoryClearance)
             }
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack {
                     DraftListView(filter: .all, isSearchable: true)
                         .toolbarTitleDisplayMode(.inlineLarge)
                 }
+                .modifier(accessoryClearance)
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -453,6 +462,23 @@ struct PhoneRootView: View {
             // Eingesprochener Gedanke → Plan-Tab; `PlanView` schaltet auf „Ideen“ und hebt ihn hervor.
             if id != nil { tab = .plan }
         }
+    }
+}
+
+/// Duo zugeklappt: Dort steht die Tab-Leiste seitlich, und das System rechnet die Kapsel „Neuer Gedanke“
+/// nicht in den unteren Sicherheitsbereich ein – Kalender und Einstellungen liefen sonst unter ihr durch.
+/// Fehlt der Kapsel ihr Platz (unterer Rand nur Home-Indikator), schafft dieser Modifier ihn.
+private struct AccessoryClearance: ViewModifier {
+    let isEnabled: Bool
+    @State private var systemBottomInset: CGFloat = 100
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, isEnabled && systemBottomInset < 50 ? 64 : 0)
+            // Dichter Text (Kalender, Formulare) soll unter Kapsel und Tab-Leiste nicht durchscheinen.
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
+            // Außen gemessen – also der Rand, den das System vorgibt, ohne den eigenen Ausgleich.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { systemBottomInset = $0 }
     }
 }
 

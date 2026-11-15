@@ -355,7 +355,7 @@ final class AppModel {
         raiseStyleProgress(0.15)
         styleLearningStatus = "Claude analysiert deine Posts…"
         let expected = Double(StyleEngine.expectedDossierCharacters)
-        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName) { event in
+        let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName) { [weak self] event in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 switch event {

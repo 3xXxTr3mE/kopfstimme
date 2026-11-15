@@ -424,7 +424,7 @@ private struct MonthGrid: View {
                     }
                     .buttonStyle(.plain)
                     .dropDestination(for: String.self) { ids, _ in
-                        onDrop(ids, date)
+                        _ = onDrop(ids, date)
                     }
                 } else {
                     Color.clear
