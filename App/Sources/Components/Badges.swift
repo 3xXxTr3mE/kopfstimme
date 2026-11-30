@@ -19,23 +19,26 @@ extension Phase {
 /// Kleine Kapsel mit der Phase eines Entwurfs.
 struct PhaseBadge: View {
     let phase: Phase
+    /// In einer ausgewählten Mac-Listenzeile (Akzentfläche) wären Phasenfarbe und Primärtext unsichtbar.
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     var body: some View {
+        let onAccent = backgroundProminence == .increased
         // Text in Primärfarbe (Kontrast ≥ 4.5:1), die Phasenfarbe tragen Symbol und Hintergrund.
         // Bewusst HStack statt Label: In Listenzeilen reserviert iOS für Label-Symbole die breite
         // Symbolspalte der Liste – dann klafft eine Lücke und der Text bricht um („In / WordPress“).
         HStack(spacing: 4) {
             Image(systemName: phase.symbol)
-                .foregroundStyle(phase.tint)
+                .foregroundStyle(onAccent ? Color.white : phase.tint)
             Text(phase.label)
-                .foregroundStyle(.primary)
+                .foregroundStyle(onAccent ? Color.white : Color.primary)
         }
             .font(.caption2.weight(.semibold))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(phase.tint.opacity(0.14), in: Capsule())
+            .background(onAccent ? Color.white.opacity(0.2) : phase.tint.opacity(0.14), in: Capsule())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Phase: \(phase.label)")
     }

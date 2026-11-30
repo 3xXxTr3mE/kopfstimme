@@ -9,6 +9,10 @@ struct ThoughtDumpSection: View {
     /// Ohne Claude-Key gibt's nichts zu sortieren – dann kein Hinweis (die Leiste führt zum Key).
     var canUseClaude: Bool
     var isFocused: FocusState<Bool>.Binding
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Zeilenhöhe des Fließtexts – die Höchsthöhe des Felds ist ein Vielfaches davon, damit unten keine Zeile
+    /// halb angeschnitten stehen bleibt.
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
 
     static let placeholder = "Was geht dir durch den Kopf? Tipp, sprich, füg Links ein – unsortiert ist okay."
 
@@ -35,6 +39,14 @@ struct ThoughtDumpSection: View {
                     .scrollContentBackground(.hidden)
                     .focused(isFocused)
                     .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
+                    // Weicher Auslauf unten: Scrollt das Feld, steht dort keine halb abgeschnittene Zeile.
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 14)
+                        }
+                    }
                     .accessibilityLabel("Kopf ausleeren")
                     .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
                 if draft.thoughts.isEmpty {
@@ -47,12 +59,17 @@ struct ThoughtDumpSection: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            // Bei Bedienungshilfe-Größen untereinander – nebeneinander trennte „Einsprechen“ mitten im Wort.
+            let voiceLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 12))
+            voiceLayout {
                 VoiceCaptureButton(title: "Einsprechen") { text in
                     draft.appendThoughts(text)
                     draft.updatedAt = .now
                 }
-                Spacer(minLength: 0)
+                .lineLimit(1)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 if let words = wordCount {
                     Text(words)
                         .font(.footnote.monospacedDigit())
@@ -73,10 +90,12 @@ struct ThoughtDumpSection: View {
     /// Lange Diktate scrollen im Feld, statt Zusammenfassung und Rückfragen weit nach unten zu schieben.
     private var editorMaxHeight: CGFloat {
         #if os(macOS)
-        420
+        let lines: CGFloat = 18
         #else
-        300
+        let lines: CGFloat = dynamicTypeSize.isAccessibilitySize ? 8 : 12
         #endif
+        // Ganze Zeilen plus Innenabstand des TextEditors (oben/unten).
+        return (lines * lineHeight).rounded() + 16
     }
 
     private var placeholderInsets: EdgeInsets {
@@ -94,19 +113,31 @@ struct ThoughtDumpSection: View {
     }
 
     /// Neue Gedanken seit dem letzten Sortieren.
+    @ViewBuilder
     private var unsortedHint: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(Color.accentColor)
-                .accessibilityHidden(true)
-            Text(draft.extraction == nil
-                 ? "Soll ich das erst sortieren und kurz nachfragen? „Los, schreib!“ geht auch direkt."
-                 : "Da ist Neues dazugekommen, das noch nicht im Briefing steht.")
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Sortieren") { pipeline.sortThoughts() }
-                .buttonStyle(.bordered)
-                .help("Gedanken neu ins Briefing sortieren (⇧⌘K)")
+        let text = Text(draft.extraction == nil
+                        ? "Soll ich das erst sortieren und kurz nachfragen? „Los, schreib!“ geht auch direkt."
+                        : "Da ist Neues dazugekommen, das noch nicht im Briefing steht.")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+        let button = Button("Sortieren") { pipeline.sortThoughts() }
+            .buttonStyle(.bordered)
+            .lineLimit(1)
+            .help("Gedanken neu ins Briefing sortieren (⇧⌘K)")
+        if dynamicTypeSize.isAccessibilitySize {
+            // Große Schrift: Knopf unter den Text, sonst wird beides zu schmal.
+            VStack(alignment: .leading, spacing: 10) {
+                text
+                button
+            }
+        } else {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                text.frame(maxWidth: .infinity, alignment: .leading)
+                button
+            }
         }
     }
 }

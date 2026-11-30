@@ -9,6 +9,7 @@ struct ClaudeKeyFields: View {
     @State private var isChecking = false
     @State private var errorMessage: String?
     var onSuccess: (() -> Void)?
+    @FocusState private var keyFocused: Bool
 
     var body: some View {
         Group {
@@ -24,6 +25,15 @@ struct ClaudeKeyFields: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .onSubmit { if !key.trimmed.isEmpty, !isChecking { Task { await save() } } }
+                .focused($keyFocused)
+                #if os(macOS)
+                // Kein Startfokus: Das Fenster macht sonst das Passwortfeld zum ersten Responder, und das
+                // Passwortmanager-Overlay verdeckt „Prüfen & speichern“.
+                .task {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    keyFocused = false
+                }
+                #endif
             #if os(macOS)
             // Mac: Link links, Hauptknopf rechts – wie in Systemeinstellungen.
             HStack {
@@ -117,8 +127,13 @@ struct WordPressConnectFields: View {
                     .textInputAutocapitalization(.never)
                     #endif
                 #if os(macOS)
+                // Erklärung links, Knopf rechts – wie in Systemeinstellungen, statt eines einsamen Knopfs.
                 HStack {
-                    Spacer()
+                    Text("Du meldest dich im Browser an und erlaubst Kopfstimme den Zugriff.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
                     if isWorking { ProgressView().controlSize(.small) }
                     Button("Im Browser verbinden") {
                         Task { await connectViaBrowser() }

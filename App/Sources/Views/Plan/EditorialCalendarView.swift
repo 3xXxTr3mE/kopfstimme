@@ -44,6 +44,8 @@ struct EditorialCalendarView: View {
     /// Breite des Kalenders – ab `wideLayoutWidth` stehen Tagesliste und Ideen rechts neben dem Raster.
     /// Mit Abstand zwischen Ein- und Ausschalten, damit das Umschalten nicht hin- und herpendelt.
     @State private var isWide = false
+    /// Sichtbare Höhe der Monatsansicht (für die Zellenhöhe auf breiten Flächen).
+    @State private var viewportHeight: CGFloat = 0
     private static let wideLayoutWidth: CGFloat = 760
     private static let sideColumnWidth: CGFloat = 320
 
@@ -71,7 +73,8 @@ struct EditorialCalendarView: View {
         }
         // Überfällige „geplante“ Posts in WordPress nachfragen, alten Post-Cache auffrischen.
         .task { await app.refreshPlan(in: context) }
-        .onAppear {
+        // Per .task statt onAppear: Beim Wechsel der Spaltenstruktur erscheint die Ansicht ggf. mehrfach.
+        .task {
             if let demo = DemoData.calendarMode.flatMap(Mode.init(rawValue:)) { mode = demo }
         }
         .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
@@ -157,9 +160,11 @@ struct EditorialCalendarView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            let wide = isWide ? width >= Self.wideLayoutWidth - 40 : width >= Self.wideLayoutWidth
+        // Gemessen wird die ScrollView selbst – ihre Größe hängt nicht vom Inhalt ab, also keine Layout-Schleife.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            let wide = isWide ? size.width >= Self.wideLayoutWidth - 40 : size.width >= Self.wideLayoutWidth
             if wide != isWide { isWide = wide }
+            if abs(size.height - viewportHeight) > 1 { viewportHeight = size.height }
         }
         // ⌘← / ⌘→ / ⌘T nur, solange der Plan den Fokus hat – im Texteditor bleiben die Kürzel beim Text.
         .focusable()
@@ -171,9 +176,16 @@ struct EditorialCalendarView: View {
         ))
     }
 
+    /// Breite Fläche (Mac, iPad quer): Zellen so hoch, dass das Raster die Höhe füllt – ohne Kopf, Hinweis und
+    /// Legende (~230 pt) auf sechs Wochenzeilen verteilt, zwischen 76 und 150 pt.
+    private var wideCellHeight: CGFloat {
+        guard viewportHeight > 0 else { return 76 }
+        return min(150, max(76, ((viewportHeight - 230) / 6).rounded(.down)))
+    }
+
     private func monthGrid(_ schedule: PlanSchedule) -> some View {
         MonthGrid(month: month, schedule: schedule, selectedDay: selectedDay,
-                  cellHeight: isWide ? 76 : 48,
+                  cellHeight: isWide ? wideCellHeight : 48,
                   onSelect: { selectedDay = $0 },
                   onDrop: planDrop)
     }
@@ -312,7 +324,11 @@ struct EditorialCalendarView: View {
                     if PlanCalendar.isPast(selectedDay) {
                         Text("Wähl im Kalender einen Tag ab heute, um eine Idee vorzumerken.")
                     } else {
+                        #if os(macOS)
+                        Text("Zieh eine Idee auf einen Tag – oder klick sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        #else
                         Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        #endif
                     }
                 }
                 .font(.footnote)
@@ -596,6 +612,7 @@ private struct DayCell: View {
 /// Ein Eintrag in der Tagesliste bzw. Agenda.
 struct PlanEntryRow: View {
     let entry: PlanEntry
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: 12) {
@@ -633,7 +650,9 @@ struct PlanEntryRow: View {
     private var subtitle: String {
         switch entry.kind {
         case .scheduled:
-            "\(entry.kind.label) · \(entry.date.formatted(date: .omitted, time: .shortened)) Uhr"
+            // Große Schrift: Uhrzeit in eigener Zeile statt mitten im Umbruch.
+            "\(entry.kind.label)\(dynamicTypeSize.isAccessibilitySize ? "\n" : " · ")"
+                + "\(entry.date.formatted(date: .omitted, time: .shortened)) Uhr"
         case .published:
             entry.draftID == nil ? "\(entry.kind.label) · nur in WordPress" : entry.kind.label
         case .planned:
@@ -652,6 +671,19 @@ private struct IdeaChip: View {
     let onChooseDay: () -> Void
     let onTap: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// Nur auf schmalen Bildschirmen begrenzen – auf iPad/Mac ist Platz für den ganzen Titel.
+    private var maxTitleWidth: CGFloat? {
+        if dynamicTypeSize.isAccessibilitySize { return .infinity }
+        #if os(iOS)
+        return horizontalSizeClass == .compact ? 220 : nil
+        #else
+        return nil
+        #endif
+    }
 
     var body: some View {
         let dragID = draft.id.uuidString
@@ -662,7 +694,7 @@ private struct IdeaChip: View {
                 Image(systemName: Phase.idea.symbol)
                 Text(draft.displayTitle)
                     .lineLimit(isLarge ? 4 : 1)
-                    .frame(maxWidth: isLarge ? .infinity : 220, alignment: .leading)
+                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
             }
             .font(.subheadline)
             .padding(.horizontal, 10)

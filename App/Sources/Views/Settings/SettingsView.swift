@@ -16,13 +16,13 @@ struct SettingsView: View {
         // Mac-Konvention: Einstellungsfenster mit Tabs statt eines langen iOS-Formulars.
         TabView {
             Tab("Claude", systemImage: "sparkles") {
-                settingsForm {
+                settingsForm(height: app.claude == nil ? 400 : 470) {
                     claudeSection
                     modelsSection
                 }
             }
             Tab("WordPress", systemImage: "globe") {
-                settingsForm {
+                settingsForm(height: app.wordpress == nil ? 280 : 560) {
                     wordpressSection
                     if app.wordpress != nil {
                         BlogFeaturesSection()
@@ -30,23 +30,24 @@ struct SettingsView: View {
                 }
             }
             Tab("Schreiben", systemImage: "pencil.and.outline") {
-                settingsForm {
+                settingsForm(height: 340) {
                     writingSection
                     costSection
                 }
             }
             Tab("Erinnerungen", systemImage: "bell") {
-                settingsForm {
+                settingsForm(height: 320) {
                     PlanReminderSection()
                 }
             }
             Tab("Info", systemImage: "info.circle") {
-                settingsForm {
+                settingsForm(height: 220) {
                     aboutSection
                 }
             }
         }
-        .frame(width: 600, height: 440)
+        // Höhe je Tab (siehe `settingsForm`) – das Fenster passt sich an, statt leere Fläche zu zeigen.
+        .frame(width: 600)
         #else
         Form {
             claudeSection
@@ -66,11 +67,13 @@ struct SettingsView: View {
     }
 
     #if os(macOS)
-    private func settingsForm<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func settingsForm<Content: View>(height: CGFloat,
+                                             @ViewBuilder _ content: () -> Content) -> some View {
         Form {
             content()
         }
         .formStyle(.grouped)
+        .frame(width: 600, height: height)
     }
     #endif
 
@@ -123,7 +126,7 @@ struct SettingsView: View {
 
     private var costSection: some View {
         Section {
-            LabeledContent("Posts, diesen Monat bearbeitet", value: monthlyCost, format: .currency(code: "USD"))
+            LabeledContent("Diesen Monat", value: monthlyCost, format: .currency(code: "USD"))
             LabeledContent("Insgesamt", value: totalCost, format: .currency(code: "USD"))
         } header: {
             Text("Kosten")
@@ -133,14 +136,15 @@ struct SettingsView: View {
     }
 
     private var aboutSection: some View {
-        Section("Über") {
+        Section {
             LabeledContent("Version", value: appVersion)
             Link(destination: URL(string: "https://github.com/3xXxTr3mE/kopfstimme")!) {
                 Label("Quellcode auf GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
             }
+        } header: {
+            Text("Über")
+        } footer: {
             Text("Kopfstimme schreibt mit dir – veröffentlicht wird nur, wenn du es sagst.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 

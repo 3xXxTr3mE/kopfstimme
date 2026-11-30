@@ -61,11 +61,21 @@ struct OutlineEditorView: View {
     private var bottomBar: some View {
         // Passt beides mit Beschriftung nicht nebeneinander (iPhone, große Schrift), zeigt
         // „Neu vorschlagen“ nur sein Symbol – die Hauptaktion behält ihren Text.
-        ViewThatFits(in: .horizontal) {
-            bottomButtons(compact: false)
-            bottomButtons(compact: true)
+        Group {
+            if app.claude == nil {
+                // Ohne Key kein toter grauer „Los, schreib!“, sondern der Weg zum Key.
+                SettingsJumpButton(title: "Claude-Key eintragen…")
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .help("Einstellungen öffnen – ohne Claude-Key kann ich nicht schreiben")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    bottomButtons(compact: false)
+                    bottomButtons(compact: true)
+                }
+                .disabled(pipeline.isRunning)
+            }
         }
-        .disabled(pipeline.isRunning || app.claude == nil)
         .padding(.horizontal)
         .padding(.bottom, 12)
         .confirmationDialog("Neue Gliederung vorschlagen?", isPresented: $confirmRegenerate,

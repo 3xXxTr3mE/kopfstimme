@@ -201,7 +201,7 @@ struct DraftDetailView: View {
             Button {
                 draft.phase = .briefing
             } label: {
-                stepLabel("Gedanken & Briefing", symbol: Phase.briefing.symbol, isCurrent: current == 0)
+                stepLabel("Gedanken", symbol: Phase.briefing.symbol, isCurrent: current == 0)
             }
             Button {
                 draft.phase = .outline

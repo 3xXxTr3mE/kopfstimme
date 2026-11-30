@@ -6,8 +6,6 @@ import KopfstimmeKit
 struct ExtractionSummary: View {
     @Bindable var draft: Draft
     let extraction: BriefingExtraction
-    @Binding var detailsExpanded: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Section {
@@ -41,14 +39,6 @@ struct ExtractionSummary: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 2)
-
-            Button {
-                withAnimation(reduceMotion ? nil : .snappy) { detailsExpanded = true }
-            } label: {
-                Label("Im Detail ansehen und ändern", systemImage: "slider.horizontal.3")
-            }
-            .buttonStyle(.borderless)
-            .disabled(detailsExpanded)
         } header: {
             Text("Das hab ich verstanden")
         }

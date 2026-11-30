@@ -168,6 +168,15 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         }
     }
 
+    /// Gehört der Entwurf in die Liste dieses Bereichs? (Plan, Stil, Einstellungen haben keine Liste.)
+    func contains(_ draft: Draft) -> Bool {
+        switch self {
+        case .ideas: draft.isIdea
+        case .drafts, .scheduled, .published: filter?.includes(draft.phase) ?? false
+        case .plan, .style, .settings: true
+        }
+    }
+
     /// Auf dem Mac gibt's Einstellungen im App-Menü (⌘,).
     static var visible: [SidebarSection] {
         #if os(macOS)
@@ -184,7 +193,20 @@ struct SplitRootView: View {
     @Environment(QuickCaptureRouter.self) private var quickCapture
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
     @Environment(RootSelection.self) private var rootSelection
-    @State private var section: SidebarSection? = DemoData.section.flatMap(SidebarSection.init(rawValue:)) ?? .drafts
+    @State private var section: SidebarSection? = Self.initialSection
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
+
+    /// Startbereich (Demo: `-demoSection`). Auf dem Mac sind die Einstellungen ein eigenes Fenster – dort
+    /// öffnet `-demoSection settings` das Fenster (siehe `onAppear`), die Seitenleiste bleibt bei den Entwürfen.
+    private static var initialSection: SidebarSection {
+        let demo = DemoData.section.flatMap(SidebarSection.init(rawValue:))
+        #if os(macOS)
+        if demo == .settings { return .drafts }
+        #endif
+        return demo ?? .drafts
+    }
     @State private var selectedDraftID: UUID?
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 
@@ -247,6 +269,9 @@ struct SplitRootView: View {
             }
         }
         .onAppear {
+            #if os(macOS)
+            if DemoData.section == "settings" { openSettings() }
+            #endif
             if DemoData.opensDraft {
                 selectedDraftID = drafts.first { DemoData.isOpenTarget($0) }?.id
             }
@@ -257,7 +282,11 @@ struct SplitRootView: View {
             // Entwurf deshalb Seitenleiste und Liste einblenden.
             if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
         }
-        .onChange(of: section) { _, new in rootSelection.area = new?.rawValue }
+        .onChange(of: section) { _, new in
+            rootSelection.area = new?.rawValue
+            // Rechts keinen Entwurf stehen lassen, der in der neuen Liste gar nicht vorkommt.
+            if let draft = selectedDraft, let new, !new.contains(draft) { selectedDraftID = nil }
+        }
         #if os(iOS)
         .onChange(of: rootSelection.settingsRequest) { section = .settings }
         #endif
@@ -347,6 +376,15 @@ struct SplitRootView: View {
         }
     }
 
+    /// „Tipp … an“ auf Touch-Geräten, „Wähl … aus“ auf dem Mac.
+    static func pickText(_ object: String, then purpose: String) -> String {
+        #if os(macOS)
+        "Wähl \(object) aus, \(purpose)."
+        #else
+        "Tipp \(object) an, \(purpose)."
+        #endif
+    }
+
     /// Platzhalter der Detailspalte – passend zum Bereich, damit z. B. neben den Einstellungen
     /// nicht „Kein Entwurf ausgewählt“ steht.
     @ViewBuilder
@@ -354,17 +392,21 @@ struct SplitRootView: View {
         switch section {
         case .ideas:
             ContentUnavailableView("Keine Idee ausgewählt", systemImage: "lightbulb",
-                                   description: Text("Tipp eine Idee an, um sie auszuarbeiten."))
+                                   description: Text(Self.pickText("eine Idee", then: "um sie auszuarbeiten")))
         case .plan:
             // Nur noch auf dem aufgeklappten Duo – dort steht der Kalender links vom Falz.
             ContentUnavailableView("Nichts ausgewählt", systemImage: "calendar",
-                                   description: Text("Tipp einen Termin an, um den Entwurf zu öffnen."))
+                                   description: Text(Self.pickText("einen Termin", then: "um den Entwurf zu öffnen")))
         case .style:
             ContentUnavailableView("Dein Stil", systemImage: SidebarSection.style.symbol,
                                    description: Text("Hier lernt Claude aus deinen Posts, wie du schreibst."))
         case .settings:
             ContentUnavailableView("Einstellungen", systemImage: SidebarSection.settings.symbol,
                                    description: Text("Claude-Key, WordPress und Schreibvorgaben richtest du hier ein."))
+        case .scheduled, .published:
+            // Hier entsteht kein neuer Post – also auch kein Hinweis auf ⌘N.
+            ContentUnavailableView("Kein Post ausgewählt", systemImage: "doc.text",
+                                   description: Text(Self.pickText("einen Post", then: "um ihn zu öffnen")))
         default:
             ContentUnavailableView {
                 Label("Kein Entwurf ausgewählt", systemImage: "doc.text")

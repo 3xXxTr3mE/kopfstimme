@@ -2,7 +2,7 @@ import SwiftUI
 import KopfstimmeKit
 
 /// Das klassische Briefing (Thema, Stichpunkte, Moment, Stimmung, Länge, Kategorie, Links) – eingeklappt unter
-/// „Details“. Claude füllt es beim Sortieren, du kannst alles ändern.
+/// „Briefing“. Claude füllt es beim Sortieren, du kannst alles ändern.
 struct BriefingDetailsSections: View {
     @Bindable var draft: Draft
     @Binding var isExpanded: Bool
@@ -15,7 +15,8 @@ struct BriefingDetailsSections: View {
                 withAnimation(reduceMotion ? nil : .snappy) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Label("Details", systemImage: "slider.horizontal.3")
+                    // „Briefing“ statt „Details“ – „Details“ heißt schon die Seitenleiste mit Titel, Tags & SEO.
+                    Label("Briefing", systemImage: "slider.horizontal.3")
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     if !isExpanded {
@@ -33,7 +34,7 @@ struct BriefingDetailsSections: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Details")
+            .accessibilityLabel("Briefing")
             .accessibilityValue(isExpanded ? "aufgeklappt" : "zugeklappt")
             .accessibilityHint("Thema, Stichpunkte, Stimmung, Länge, Moment, Links und Kategorie")
         } footer: {

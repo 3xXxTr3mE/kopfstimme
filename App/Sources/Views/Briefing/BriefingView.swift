@@ -22,7 +22,7 @@ struct BriefingView: View {
             ThoughtDumpSection(draft: draft, pipeline: pipeline, canUseClaude: hasClaude, isFocused: $thoughtsFocused)
 
             if let extraction = draft.extraction {
-                ExtractionSummary(draft: draft, extraction: extraction, detailsExpanded: $detailsExpanded)
+                ExtractionSummary(draft: draft, extraction: extraction)
             }
 
             if !draft.openQuestions.isEmpty {
