@@ -9,6 +9,9 @@ extension AppModel {
     /// - Ist der Post-Cache älter als sechs Stunden, lädt sie ihn neu (für die „Live“-Einträge).
     /// Fehler bleiben still – der Plan zeigt dann eben den letzten bekannten Stand.
     func refreshPlan(in context: ModelContext) async {
+        #if DEBUG
+        if DemoData.fakesConnection { return }
+        #endif
         guard let wordpress else { return }
         let now = Date.now
         let overdue = ((try? context.fetch(FetchDescriptor<Draft>())) ?? []).filter { draft in

@@ -23,6 +23,9 @@ struct KopfstimmeApp: App {
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
+                #if DEBUG
+                .preferredColorScheme(DemoData.appearance.flatMap { $0 == "dark" ? .dark : $0 == "light" ? .light : nil })
+                #endif
         }
         .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in

@@ -15,6 +15,11 @@ import KopfstimmeKit
 /// - `-demoDump YES` – „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und
 ///   zwei offenen Rückfragen; dazu ein zweiter Entwurf nur mit unsortierten Gedanken
 ///   (öffnen mit `-demoOpenTitle "Okay, also das mit"`).
+/// - `-demoConnected YES` – tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier,
+///   Beispiel-Posts und Kategorien kommen aus dem Speicher, Schlüsselbund und Post-Cache bleiben unberührt, beim Start
+///   gibt es keine Netzaufrufe (nur für Screenshots – Aktionen wie „Senden“ schlagen fehl).
+/// - `-demoPreview YES` – mit `-demoOpen`: Editor startet in der Vorschau statt im Text.
+/// - `-demoAppearance light|dark` – Hell/Dunkel nur für diese App.
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
@@ -27,6 +32,10 @@ enum DemoData {
     static var planSegment: String? { isActive ? UserDefaults.standard.string(forKey: "demoPlan") : nil }
     static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
     static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
+    static var fakesConnection: Bool { isActive && UserDefaults.standard.bool(forKey: "demoConnected") }
+    static var showsPreview: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoPreview") }
+    /// `-demoAppearance light|dark`: Hell/Dunkel nur für die App (Mac-Screenshots, ohne das System umzustellen).
+    static var appearance: String? { isActive ? UserDefaults.standard.string(forKey: "demoAppearance") : nil }
     #else
     static let isActive = false
     static let section: String? = nil
@@ -35,6 +44,8 @@ enum DemoData {
     static let planSegment: String? = nil
     static let calendarMode: String? = nil
     static let showsThoughtsDump = false
+    static let fakesConnection = false
+    static let showsPreview = false
     #endif
 
     /// Blog-Funktionen wie bei einem Blog mit Jetpack und „Share on Mastodon“ (nur im Demo-Modus).
@@ -66,9 +77,12 @@ enum DemoData {
     @MainActor
     static func container() -> ModelContainer {
         let schema = Schema([Draft.self, DraftAttachment.self, StyleProfile.self])
+        // Ohne `cloudKitDatabase: .none` spiegelt SwiftData auch den In-Memory-Speicher in die private iCloud-
+        // Datenbank (Standard `.automatic`) – Beispielentwürfe landeten dann in den echten Entwürfen.
         // swiftlint:disable:next force_try
         let container = try! ModelContainer(for: schema,
-                                            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+                                            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true,
+                                                                               cloudKitDatabase: .none)])
         let context = container.mainContext
         let day: TimeInterval = 86_400
 
@@ -92,8 +106,26 @@ enum DemoData {
         ## Was bleibt
 
         Vielleicht ist das der eigentliche Grund: Die Kamera ist nur der Vorwand. Was ich wirklich suche, ist diese Stunde, in der nichts anderes zählt als das, was gerade vor mir liegt.
+
+        Inzwischen ist der Sonntagsspaziergang ein fester Termin. Kein Handy in der Hand, keine Kopfhörer, nur die Kamera und ein grober Weg durchs Viertel. Ich gehe meistens dieselben Straßen, und trotzdem sieht es jedes Mal anders aus: Mal liegt Nebel über dem Kanal, mal steht die Sonne so tief, dass jede Hauswand leuchtet.
+
+        Was sich verändert hat, merke ich vor allem unter der Woche. Ich bleibe öfter stehen, auch ohne Kamera. Ich sehe, wie das Licht morgens durch die Küche wandert, und freue mich über Dinge, die ich früher gar nicht bemerkt hätte. Das klingt größer, als es ist – aber es fühlt sich gut an.
+
+        Und noch etwas: Ich vergleiche weniger. Früher habe ich nach jedem Ausflug sofort durch fremde Fotos gescrollt und mich gefragt, warum meine nicht so aussehen. Heute ist mir das ziemlich egal. Meine Bilder müssen niemandem gefallen, sie sollen mich nur an diese eine Stunde erinnern.
+
+        ## Und die Bilder?
+
+        Die meisten Fotos lösche ich am Abend wieder. Zwei, drei bleiben – und die erzählen mir mehr über meine Woche als jedes Tagebuch. Wenn du das selbst ausprobieren willst: Nimm eine Festbrennweite, lass das Ziel weg und gib dir eine Stunde. Mehr braucht es nicht.
         """
         editing.excerpt = "Warum eine Stunde mit der Kamera ohne Ziel mehr bringt als jedes geplante Shooting."
+        editing.metaDescription = "Eine Stunde, eine Festbrennweite, kein Ziel: Warum mir der Sonntagsspaziergang mit der Kamera wieder das langsame Sehen beibringt."
+        editing.seoTitle = "Fotospaziergang ohne Ziel: Warum ich wieder losgehe"
+        editing.slug = "fotospaziergang-ohne-ziel"
+        editing.category = "Fotografie"
+        editing.lengthRaw = TargetLength.kurz.rawValue
+        editing.mood = .nachdenklich
+        editing.plannedDate = PlanCalendar.anchor(for: .now)
+        editing.createdAt = .now.addingTimeInterval(-3 * day)
         editing.tagsText = "Fotografie, Achtsamkeit, Sonntag"
         editing.updatedAt = .now
         context.insert(editing)
@@ -126,18 +158,21 @@ enum DemoData {
             closing: "Danke fürs Mitlesen – das zweite Jahr wird noch persönlicher."
         )
         outline.updatedAt = .now.addingTimeInterval(-3_600)
+        outline.plannedDate = Calendar.current.date(byAdding: .day, value: 14, to: .now).map(PlanCalendar.anchor(for:))
         context.insert(outline)
 
         let briefing = Draft(phase: .briefing, topic: "Herbst an der Stör")
         briefing.notes = "- Nebel am Morgen\n- Kraniche"
         briefing.updatedAt = .now.addingTimeInterval(-2 * day)
-        briefing.plannedDate = Calendar.current.date(byAdding: .day, value: 3, to: .now)
+        briefing.plannedDate = Calendar.current.date(byAdding: .day, value: 3, to: .now).map(PlanCalendar.anchor(for:))
         context.insert(briefing)
 
         for (topic, offset) in [("Lieblingsobjektiv im Test", 1.0), ("Bücher, die mich 2026 geprägt haben", 2.0),
                                 ("Warum ich wieder Briefe schreibe", 4.0)] {
             let idea = Draft(phase: .idea, topic: topic)
             idea.updatedAt = .now.addingTimeInterval(-offset * day)
+            idea.createdAt = idea.updatedAt
+            if offset == 2 { idea.plannedDate = Calendar.current.date(byAdding: .day, value: 10, to: .now).map(PlanCalendar.anchor(for:)) }
             context.insert(idea)
         }
 
@@ -152,6 +187,7 @@ enum DemoData {
         scheduled.title = "So sieht mein Arbeitsplatz wirklich aus"
         scheduled.markdown = "Ein ehrlicher Blick auf Schreibtisch, Kabelsalat und Kaffeetassen."
         scheduled.scheduledAt = Calendar.current.date(byAdding: .day, value: 6, to: .now)
+            .flatMap { Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: $0) }
         scheduled.wpPostID = 101
         context.insert(scheduled)
 
@@ -163,6 +199,16 @@ enum DemoData {
         context.insert(published)
 
         if showsThoughtsDump { insertThoughtsDump(into: context) }
+        #if DEBUG
+        if fakesConnection {
+            let profile = StyleProfile()
+            profile.dossier = connectedDossier
+            profile.postCount = connectedCorpus.count
+            profile.corpusUpdatedAt = .now.addingTimeInterval(-2 * 3_600)
+            profile.blogHost = connectedSiteURL.host() ?? ""
+            context.insert(profile)
+        }
+        #endif
 
         try? context.save()
         return container
@@ -215,3 +261,84 @@ enum DemoData {
         context.insert(unsorted)
     }
 }
+
+// MARK: - Vorgetäuschte Verbindung (`-demoConnected YES`)
+
+#if DEBUG
+extension DemoData {
+    /// Adresse des Beispielblogs, so wie sie in der App erscheint.
+    static let connectedSiteURL = URL(string: "https://kopfnotiz.de")!
+
+    /// Zugang, den der Demo-Client wirklich benutzt: `.invalid` löst nie auf (RFC 2606) – versehentliche
+    /// Aufrufe scheitern also lokal, statt beim echten Blog zu landen.
+    static let unreachableCredentials = WordPressCredentials(
+        siteURL: URL(string: "https://demo.invalid")!, username: "demo", appPassword: "demo")
+
+    static let connectedAuthor = AuthorProfile(authorName: "Patrick", blogName: "Kopfnotiz",
+                                               blogDescription: "Gedanken, Fotos und Alltagskram")
+
+    static let connectedCategories: [WPTerm] = [
+        WPTerm(id: 2, name: "Alltag", slug: "alltag"),
+        WPTerm(id: 3, name: "Bücher", slug: "buecher"),
+        WPTerm(id: 4, name: "Fotografie", slug: "fotografie"),
+        WPTerm(id: 5, name: "Technik", slug: "technik"),
+    ]
+
+    /// Beispiel-Posts: Stil-Korpus, „Passt dazu“ und „Live“-Einträge im Redaktionsplan.
+    static var connectedCorpus: [WPPost] {
+        let day: TimeInterval = 86_400
+        let posts: [(Int, String, String, Double, Int)] = [
+            (99, "Zwei Wochen Dänemark mit einer Kamera", "Dünen, Wind und viel zu viele Fotos von Leuchttürmen. Was ich aus zwei Wochen mit nur einem Objektiv mitgenommen habe.", 10, 4),
+            (98, "Mein Morgen ohne Handy", "Vier Wochen lang lag das Handy bis zum ersten Kaffee in der Schublade. Ein ehrlicher Zwischenstand.", 3, 2),
+            (97, "Analog fotografieren für Ungeduldige", "36 Bilder, keine Vorschau, zwei Wochen Warten aufs Labor – und warum genau das so gut tut.", 6, 4),
+            (96, "Drei Bücher, die ich zweimal gelesen habe", "Manche Bücher wirken beim zweiten Mal ganz anders. Diese drei haben mich gleich doppelt erwischt.", 13, 3),
+            (95, "Warum mein Schreibtisch jetzt am Fenster steht", "Ein Umzug um drei Meter, der meinen Arbeitstag spürbar verändert hat.", 17, 2),
+            (94, "Notizen auf Papier, Ordnung im Kopf", "Ich habe drei Notiz-Apps ausprobiert und bin beim Notizbuch gelandet. Warum Papier für mich gewinnt.", 20, 5),
+            (93, "Herbstlicht im Hafen", "Eine kleine Fotostrecke vom frühen Morgen, als der Nebel noch über dem Wasser lag.", 24, 4),
+            (92, "Was ich vom Bloggen nach einem Jahr gelernt habe", "Regelmäßig schlägt perfekt, und die besten Ideen kommen beim Spazierengehen.", 31, 2),
+            (91, "Kaffee, langsam", "Warum ich morgens wieder Filterkaffee mache und dabei fünf Minuten nichts anderes tue.", 38, 2),
+            (90, "Ein Wochenende ohne Plan", "Kein Programm, keine Liste – nur zwei Tage, die einfach passieren durften.", 45, 2),
+            (89, "Die Kamera, die ich immer dabeihabe", "Klein, leise, ein Objektiv. Warum die beste Kamera die ist, die in die Jackentasche passt.", 52, 4),
+            (88, "Bahnfahren als Schreibzeit", "Zwei Stunden ohne WLAN zwischen Hamburg und Kiel – mein produktivster Schreibort.", 59, 2),
+        ]
+        return posts.map { id, title, text, age, category in
+            WPPost(id: id, title: title, contentRaw: "<!-- wp:paragraph --><p>\(text)</p><!-- /wp:paragraph -->",
+                   excerpt: text, date: .now.addingTimeInterval(-age * day), status: .publish,
+                   link: connectedSiteURL.appending(path: "\(id)"), categories: [category])
+        }
+    }
+
+    /// Ein gelerntes Stil-Dossier wie nach „Stil lernen“.
+    static var connectedDossier: StyleDossier {
+        StyleDossier(
+            markdown: """
+            ## Ton
+            Persönlich und ruhig, wie ein Gespräch beim Kaffee. Du-Form gegenüber den Lesern, Ich-Perspektive im Text. \
+            Lieber leise Begeisterung als Superlative.
+
+            ## Satzbau
+            Kurze bis mittellange Sätze, gern ein Gedankenstrich für die Pointe. Ab und zu ein Ein-Wort-Satz. \
+            Absätze mit höchstens vier Sätzen.
+
+            ## Einstieg
+            Fast immer eine konkrete Szene: ein Ort, ein Wochentag, ein kleines Detail. Nie mit einer Definition anfangen.
+
+            ## Aufbau
+            Drei bis vier Zwischenüberschriften, kurz und bildhaft. Am Ende ein Gedanke statt einer Zusammenfassung, \
+            manchmal eine Einladung zum Selbst-Ausprobieren.
+
+            ## Wortwahl
+            Alltagssprache, keine Anglizismen, wo es ein gutes deutsches Wort gibt. Zahlen konkret („vierzig Sekunden“ \
+            statt „kurz“). Keine Ausrufezeichen im Fließtext.
+            """,
+            learnings: [
+                "Keine rhetorischen Fragen als Zwischenüberschrift.",
+                "„Spazieren“ statt „Walk“ – auch bei Fotothemen deutsch bleiben.",
+                "Den Schluss nicht mit „Fazit“ überschreiben.",
+            ],
+            examplePostIDs: [97, 93],
+            version: 3,
+            updatedAt: .now.addingTimeInterval(-2 * 86_400))
+    }
+}
+#endif

@@ -100,6 +100,9 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
 | `-demoDump YES` | „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und zwei offenen Rückfragen; dazu ein Entwurf nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
 | `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
+| `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
+| `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |
+| `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
 ```bash

@@ -14,7 +14,7 @@ struct EditorView: View {
         var id: String { rawValue }
     }
 
-    @State private var mode: Mode = .text
+    @State private var mode: Mode = DemoData.showsPreview ? .preview : .text
     @Environment(\.displayFold) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frame: CGRect = .zero

@@ -90,6 +90,12 @@ final class AppModel {
 
     init() {
         isOnboarded = UserDefaults.standard.bool(forKey: SettingsKey.onboarded) || DemoData.isActive
+        #if DEBUG
+        if DemoData.fakesConnection {
+            applyDemoConnection()
+            return
+        }
+        #endif
         if let key = keychain.string(for: .claudeAPIKey)?.trimmed, !key.isEmpty {
             claude = ClaudeClient(apiKey: key)
             claudeKey = key
@@ -104,8 +110,30 @@ final class AppModel {
         }
     }
 
+    #if DEBUG
+    /// `-demoConnected YES`: Claude-Key und Beispielblog vortäuschen – ohne Schlüsselbund, Post-Cache und Netz.
+    /// Der WordPress-Client zeigt auf eine `.invalid`-Adresse, versehentliche Aufrufe scheitern also lokal.
+    private func applyDemoConnection() {
+        let demoKey = "sk-ant-demo-0000"
+        claude = ClaudeClient(apiKey: demoKey)
+        claudeKey = demoKey
+        claudeKeyHint = String(demoKey.suffix(4))
+        claudeState = .connected("Key funktioniert")
+        wordpressCredentials = WordPressCredentials(siteURL: DemoData.connectedSiteURL, username: "patrick", appPassword: "")
+        wordpress = WordPressClient(credentials: DemoData.unreachableCredentials)
+        wordpressState = .connected("patrick")
+        authorProfile = DemoData.connectedAuthor
+        corpus = DemoData.connectedCorpus
+        categories = DemoData.connectedCategories
+        corpusUpdatedAt = .now.addingTimeInterval(-2 * 3_600)
+    }
+    #endif
+
     /// Lädt den lokalen Korpus-Cache und frische Kategorien.
     func bootstrap() async {
+        #if DEBUG
+        if DemoData.fakesConnection { return }
+        #endif
         if let snapshot = await corpusStore.load() {
             corpus = snapshot.posts
             categories = snapshot.categories
