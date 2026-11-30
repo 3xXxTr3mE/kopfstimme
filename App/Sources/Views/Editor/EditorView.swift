@@ -18,6 +18,22 @@ struct EditorView: View {
     @Environment(\.displayFold) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frame: CGRect = .zero
+    /// Führende `# Titel`-Zeile samt Leerzeilen – im Editor ausgeblendet (der Titel steht im Inspector),
+    /// beim Zurückschreiben unverändert vorangestellt. So geht nichts verloren.
+    @State private var hiddenTitlePrefix = ""
+    /// Sichtbarer Text mit rein kosmetischen Markdown-Attributen. Die Zeichen sind immer exakt der
+    /// Markdown-String ohne `hiddenTitlePrefix`; zurückgeschrieben wird nur `String(styledText.characters)`.
+    @State private var styledText = AttributedString()
+    @State private var selection = AttributedTextSelection()
+    /// Zuletzt abgeglichener Klartext – erkennt, ob eine Änderung vom Editor oder von außen kam.
+    /// `nil` = noch nicht geladen (bzw. nach dem Live-Schreiben neu zu laden).
+    @State private var syncedVisible: String?
+    /// Entprelltes Neu-Stylen: erst nach einer Tipp-Pause, nie mitten in einer IME-/Diktat-Eingabe.
+    @State private var restyleTask: Task<Void, Never>?
+    private static let restyleDelay: Duration = .milliseconds(350)
+
+    /// Höhe der freien Leiste unter dem Text, in der die KI-Kapsel sitzt.
+    private static let aiBarHeight: CGFloat = 76
 
     /// Mindestgröße jeder Falzseite, damit Text und Vorschau nebeneinander lesbar bleiben.
     private static let minimumPane: CGFloat = 300
@@ -44,6 +60,31 @@ struct EditorView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             statusBar
+        }
+        .onAppear {
+            hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
+            loadEditorText()
+        }
+        .onChange(of: draft.id) {
+            hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
+            loadEditorText()
+        }
+        .onChange(of: draft.markdown) {
+            // Text kam von außen (Pipeline, Rückgängig, Sync) und beginnt nicht mehr mit dem ausgeblendeten Titel.
+            if !draft.markdown.hasPrefix(hiddenTitlePrefix) {
+                hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
+            }
+            // Eigene Eingaben beenden das Angebot „Rückgängig“ (Pipeline-Änderungen erkennt die Pipeline selbst).
+            pipeline.userDidEdit()
+            // Beim Live-Schreiben ist der Editor nicht zu sehen – nicht bei jedem Token neu stylen.
+            if pipeline.isWriting {
+                syncedVisible = nil
+            } else if visibleMarkdown != syncedVisible {
+                loadEditorText()
+            }
+        }
+        .onChange(of: pipeline.isWriting) { _, writing in
+            if !writing { loadEditorText() }
         }
         .focusedSceneValue(\.editorModeActions, isFoldSplit ? nil : EditorModeActions(
             isPreview: mode == .preview,
@@ -75,10 +116,12 @@ struct EditorView: View {
 
             if !pipeline.isWriting, draft.markdown.nonEmpty != nil {
                 GlassAIButton(paragraphs: MarkdownTools.paragraphs(in: draft.markdown),
-                              isBusy: pipeline.locksText) { kind, target in
+                              isBusy: pipeline.locksText,
+                              isDisabled: pipeline.isRunning) { kind, target in
                     pipeline.rewrite(kind, target: target)
                 }
-                .padding(20)
+                .padding(.trailing, 20)
+                .padding(.bottom, 10)
             }
         }
     }
@@ -86,17 +129,33 @@ struct EditorView: View {
     /// Bearbeitbarer Text – angenehme Zeilenhöhe, Lesebreite max. ~720 pt.
     /// Während Stil-Check/Umschreiben gesperrt, damit deine Änderungen nicht überschrieben werden.
     private var editor: some View {
-        TextEditor(text: $draft.markdown)
+        TextEditor(text: $styledText, selection: $selection)
+            .onChange(of: styledText) { editorTextChanged() }
             // Label direkt am Editor – nicht am Container samt Sperr-Hinweis.
             .accessibilityLabel("Text des Blogposts")
             .font(.body)
             .lineSpacing(6)
             .scrollContentBackground(.hidden)
-            // Platz unter der letzten Zeile: Sie lässt sich über die KI-Kapsel und „Neuer Gedanke“ hinausscrollen.
-            .contentMargins(.bottom, 96, for: .scrollContent)
+            .contentMargins(.top, 12, for: .scrollContent)
+            #if os(macOS)
+            // NSTextView ignoriert den oberen Content-Rand – sonst klebt die erste Zeile an der Symbolleiste.
+            .safeAreaPadding(.top, 16)
+            #endif
+            .contentMargins(.bottom, 24, for: .scrollContent)
             .frame(maxWidth: 720)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Weicher Auslauf am unteren Rand statt einer Kante mitten durch die Zeile.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 28)
+                }
+            }
+            // Eigene Zone für die KI-Kapsel: Der Text endet darüber, statt dauerhaft von ihr verdeckt zu werden.
+            // (Ein Safe-Area-Einschub erreicht den Text-View auf iOS nicht zuverlässig.)
+            .padding(.bottom, draft.markdown.nonEmpty != nil ? Self.aiBarHeight : 0)
             .disabled(pipeline.locksText)
             .opacity(pipeline.locksText ? 0.6 : 1)
             .overlay {
@@ -113,12 +172,78 @@ struct EditorView: View {
             .animation(reduceMotion ? nil : .snappy, value: pipeline.locksText)
     }
 
+    /// Markdown ohne ausgeblendete Titelzeile – ungetrimmt, damit Leerzeichen und Umbrüche bleiben, wie getippt.
+    private var visibleMarkdown: String {
+        let prefix = hiddenTitlePrefix
+        guard !prefix.isEmpty, draft.markdown.hasPrefix(prefix) else { return draft.markdown }
+        return String(draft.markdown.dropFirst(prefix.count))
+    }
+
+    /// Lädt den Editor aus dem Entwurf (beim Öffnen und wenn der Text von außen kam). Setzt die Auswahl zurück.
+    private func loadEditorText() {
+        restyleTask?.cancel()
+        let visible = visibleMarkdown
+        syncedVisible = visible
+        var text = AttributedString(visible)
+        MarkdownHighlighter.apply(to: &text)
+        styledText = text
+        selection = AttributedTextSelection()
+    }
+
+    /// Der Editor hat sich geändert: Klartext zurückschreiben (Zeichen 1:1), dann nur die Attribute neu setzen.
+    private func editorTextChanged() {
+        let plain = String(styledText.characters)
+        if plain != syncedVisible {
+            // Eingefügte Bilder/Anhänge wären Objektzeichen – die gehören nicht in den Markdown-Text.
+            let cleaned = plain.replacingOccurrences(of: "\u{FFFC}", with: "")
+            syncedVisible = cleaned
+            let prefix = hiddenTitlePrefix
+            let keepsPrefix = !prefix.isEmpty && draft.markdown.hasPrefix(prefix)
+            draft.markdown = (keepsPrefix ? prefix : "") + cleaned
+            if cleaned != plain {
+                loadEditorText()
+                return
+            }
+        }
+        scheduleRestyle()
+    }
+
+    /// Stylt nach ~350 ms Ruhe neu – nur wenn sich der Klartext seitdem nicht geändert hat und keine
+    /// markierte Eingabe (IME, Diktat) läuft. Der Klartext selbst ist da längst im Entwurf.
+    private func scheduleRestyle() {
+        restyleTask?.cancel()
+        let expected = String(styledText.characters)
+        restyleTask = Task { @MainActor in
+            while true {
+                guard (try? await Task.sleep(for: Self.restyleDelay)) != nil else { return }
+                guard String(styledText.characters) == expected else { return }
+                if !MarkedTextProbe.isComposing { break }
+            }
+            // Nur Attribute ändern sich – `transform(updating:)` hält Cursor und Auswahl gültig. Ist das Ergebnis
+            // gleich, meldet `onChange` nichts mehr, es gibt also keine Schleife.
+            styledText.transform(updating: &selection) { text in
+                MarkdownHighlighter.apply(to: &text)
+            }
+        }
+    }
+
+    /// Führende Leerzeichen, `# Titel`-Zeile und die Leerzeilen danach – oder leer, wenn der Text nicht so beginnt.
+    static func titlePrefix(of markdown: String) -> String {
+        guard let start = markdown.firstIndex(where: { !$0.isWhitespace }),
+              markdown[start...].hasPrefix("# "),
+              let lineEnd = markdown[start...].firstIndex(of: "\n") else { return "" }
+        var end = markdown.index(after: lineEnd)
+        while end < markdown.endIndex, markdown[end].isNewline { end = markdown.index(after: end) }
+        return String(markdown[..<end])
+    }
+
     /// Während Claude schreibt: Live-Text, scrollt automatisch mit.
     private var streamingText: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(draft.markdown.isEmpty ? "…" : draft.markdown)
+                    let visible = MarkdownTools.strippingLeadingTitle(draft.markdown)
+                    Text(visible.isEmpty ? "…" : visible)
                         .font(.body)
                         .lineSpacing(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,12 +269,13 @@ struct EditorView: View {
                 StreamingIndicator(text: pipeline.progressText) { Announcer.stop(pipeline) }
             } else if pipeline.undoMarkdown != nil {
                 HStack(spacing: 8) {
-                    Label("Neue Fassung übernommen", systemImage: "wand.and.sparkles")
+                    Label(pipeline.isRedoAvailable ? "Vorige Fassung zurückgeholt" : "Neue Fassung übernommen",
+                          systemImage: pipeline.isRedoAvailable ? "arrow.uturn.backward" : "wand.and.sparkles")
                         .font(.footnote)
                     Button {
                         withAnimation(reduceMotion ? nil : .default) { pipeline.undo() }
                     } label: {
-                        Text("Rückgängig")
+                        Text(pipeline.isRedoAvailable ? "Wiederherstellen" : "Rückgängig")
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
@@ -157,7 +283,9 @@ struct EditorView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor)
-                    .accessibilityHint("Stellt die vorherige Fassung wieder her")
+                    .accessibilityHint(pipeline.isRedoAvailable ? "Holt Claudes Fassung zurück"
+                                                                : "Stellt die vorherige Fassung wieder her")
+                    .help(pipeline.isRedoAvailable ? "Claudes Fassung zurückholen" : "Vorherige Fassung wiederherstellen")
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, 4)

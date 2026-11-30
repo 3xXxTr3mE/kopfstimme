@@ -100,6 +100,31 @@ enum DemoData {
 
         let outline = Draft(phase: .outline, topic: "Ein Jahr Kopfnotiz")
         outline.notes = "- Rückblick\n- was ich gelernt habe\n- was als Nächstes kommt"
+        // Eine fertige Gliederung, damit sich die Gliederungsansicht ohne Claude-Key prüfen lässt.
+        outline.outline = Outline(
+            title: "Ein Jahr Kopfnotiz – was das Schreiben mit mir gemacht hat",
+            hook: "Vor einem Jahr habe ich den ersten Post veröffentlicht, ohne zu wissen, ob ihn jemand liest.",
+            sections: [
+                Outline.Section(heading: "Wie alles anfing", points: [
+                    "Der erste Post: drei Abende für 600 Wörter",
+                    "Warum ich überhaupt wieder schreiben wollte",
+                ]),
+                Outline.Section(heading: "Was ich gelernt habe", points: [
+                    "Regelmäßig schlägt perfekt",
+                    "Die besten Ideen kommen beim Spazierengehen",
+                    "Kommentare sind seltener, aber dafür ehrlicher als gedacht",
+                ]),
+                Outline.Section(heading: "Zahlen, die mich überrascht haben", points: [
+                    "Der meistgelesene Post war der, den ich fast nicht veröffentlicht hätte",
+                    "Sonntagabend ist die beste Zeit zum Veröffentlichen",
+                ]),
+                Outline.Section(heading: "Was als Nächstes kommt", points: [
+                    "Mehr Fotostrecken",
+                    "Ein Newsletter – vielleicht",
+                ]),
+            ],
+            closing: "Danke fürs Mitlesen – das zweite Jahr wird noch persönlicher."
+        )
         outline.updatedAt = .now.addingTimeInterval(-3_600)
         context.insert(outline)
 

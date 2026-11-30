@@ -16,6 +16,38 @@ final class RootSelection {
     /// Der gerade sichtbare Entwurf – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt, und um dort
     /// „Neuer Gedanke“ über der Tab-Leiste auszublenden.
     var inspectorDraftID: UUID?
+    /// Zählt Anfragen „Einstellungen zeigen“ – die Wurzel springt bei jeder Erhöhung einmal hin.
+    private(set) var settingsRequest = 0
+
+    /// Springt live zu den Einstellungen (iPhone: Tab, iPad/Duo: Seitenleisten-Bereich) und schließt
+    /// dabei offene Details. Auf dem Mac stattdessen `SettingsLink` bzw. `SettingsJumpButton` nehmen.
+    func openSettings() {
+        showsInspector = false
+        settingsRequest += 1
+    }
+}
+
+/// Knopf, der zu den Einstellungen führt – Mac: Einstellungsfenster (`SettingsLink`),
+/// iPhone/iPad/Duo: Tab bzw. Bereich „Einstellungen“ über `RootSelection.openSettings()`.
+struct SettingsJumpButton: View {
+    let title: String
+    #if os(iOS)
+    @Environment(RootSelection.self) private var rootSelection
+    @Environment(\.dismiss) private var dismiss
+    /// In einem Sheet erst das Sheet schließen, dann springen.
+    var dismissesSheet = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        SettingsLink { Text(title) }
+        #else
+        Button(title) {
+            if dismissesSheet { dismiss() }
+            rootSelection.openSettings()
+        }
+        #endif
+    }
 }
 
 extension EnvironmentValues {
@@ -119,6 +151,14 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         }
     }
 
+    /// iPad/Mac: Bereich ohne Liste/Detail-Paar – bekommt die ganze Fläche neben der Seitenleiste.
+    var usesFullWidth: Bool {
+        switch self {
+        case .plan, .style, .settings: true
+        default: false
+        }
+    }
+
     var filter: DraftFilter? {
         switch self {
         case .drafts: .inProgress
@@ -183,19 +223,24 @@ struct SplitRootView: View {
                 .onChange(of: selectedDraftID) { _, new in
                     if new == nil { rootSelection.showsInspector = false }
                 }
+            } else if section?.usesFullWidth == true {
+                // Plan, Stil, Einstellungen: Seitenleiste + eine breite Fläche. In der dreispaltigen Ansicht
+                // klemmte der Kalender in der schmalen Listenspalte, und rechts stand nur ein Platzhalter.
+                // Ein Entwurf aus dem Plan öffnet sich hier per Push (mit Zurück zum Kalender).
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar
+                } detail: {
+                    NavigationStack {
+                        fullWidthContent
+                    }
+                    .id(section)
+                }
             } else {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
-                    List(SidebarSection.visible, selection: $section) { item in
-                        Label(item.title, systemImage: item.symbol)
-                            .tag(item)
-                    }
-                    .navigationTitle("Kopfstimme")
-                    #if os(macOS)
-                    .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-                    #endif
+                    sidebar
                 } content: {
                     sectionContent
-                        .modifier(ContentColumnWidth(ideal: section == .plan ? 420 : 340))
+                        .modifier(ContentColumnWidth(ideal: 340))
                 } detail: {
                     detailColumn
                 }
@@ -213,6 +258,9 @@ struct SplitRootView: View {
             if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
         }
         .onChange(of: section) { _, new in rootSelection.area = new?.rawValue }
+        #if os(iOS)
+        .onChange(of: rootSelection.settingsRequest) { section = .settings }
+        #endif
         .onChange(of: selectedDraftID) { _, new in rootSelection.openDraftID = new }
         .onChange(of: app.pendingNewDraft) {
             if app.pendingNewDraft, section?.filter == nil || section == .scheduled || section == .published {
@@ -226,6 +274,32 @@ struct SplitRootView: View {
             section = .ideas
             selectedDraftID = id
             Announcer.announce("Neue Idee gespeichert – sie steht oben in „Ideen“.")
+        }
+    }
+
+    private var sidebar: some View {
+        List(SidebarSection.visible, selection: $section) { item in
+            Label(item.title, systemImage: item.symbol)
+                .tag(item)
+        }
+        .navigationTitle("Kopfstimme")
+        #if os(macOS)
+        .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+        #endif
+    }
+
+    /// Breite Bereiche (iPad/Mac, zweispaltig). Der Plan öffnet Entwürfe per Push im eigenen Stapel.
+    @ViewBuilder
+    private var fullWidthContent: some View {
+        switch section {
+        case .plan:
+            EditorialCalendarView()
+        case .style:
+            StyleView()
+        case .settings:
+            SettingsView()
+        default:
+            EmptyView()
         }
     }
 
@@ -282,6 +356,7 @@ struct SplitRootView: View {
             ContentUnavailableView("Keine Idee ausgewählt", systemImage: "lightbulb",
                                    description: Text("Tipp eine Idee an, um sie auszuarbeiten."))
         case .plan:
+            // Nur noch auf dem aufgeklappten Duo – dort steht der Kalender links vom Falz.
             ContentUnavailableView("Nichts ausgewählt", systemImage: "calendar",
                                    description: Text("Tipp einen Termin an, um den Entwurf zu öffnen."))
         case .style:
@@ -455,6 +530,7 @@ struct PhoneRootView: View {
                 tab = Self.tab(for: area)
             }
         }
+        .onChange(of: rootSelection.settingsRequest) { tab = .settings }
         .onChange(of: tab) { _, new in
             if let area = Self.area(for: new) { rootSelection.area = area.rawValue }
         }

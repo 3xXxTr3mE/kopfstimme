@@ -31,8 +31,13 @@ struct PlanDateSheet: View {
                     DatePicker("Erscheinen am", selection: $date, in: PlanCalendar.calendar.startOfDay(for: .now)...,
                                displayedComponents: [.date])
                         .datePickerStyle(.graphical)
+                        // Der Abschnittstitel ist das Label – sonst schiebt es auf dem Mac den Kalender zur Seite.
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
                         .environment(\.locale, PlanCalendar.locale)
                         .environment(\.calendar, PlanCalendar.calendar)
+                } header: {
+                    Text("Erscheinen am")
                 } footer: {
                     Text("Nur für deinen Redaktionsplan – in WordPress ändert sich dadurch nichts.")
                 }
@@ -66,6 +71,7 @@ struct PlanDateSheet: View {
         .presentationDetents([.large])
         #else
         .frame(minWidth: 380, minHeight: 520)
+        .presentationSizing(.form)
         #endif
     }
 }

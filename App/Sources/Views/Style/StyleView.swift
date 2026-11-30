@@ -10,7 +10,6 @@ struct StyleView: View {
 
     @State private var editedMarkdown = ""
     @State private var loadedVersion: Int?
-    @State private var isLearning = false
     @State private var errorMessage: String?
     /// Stand des Dossiers, auf dem `editedMarkdown` beruht – für ungespeicherte Änderungen.
     @State private var loadedMarkdown = ""
@@ -33,6 +32,7 @@ struct StyleView: View {
             examplesSection
         }
         .formStyle(.grouped)
+        .readableFormWidth(780)
         .navigationTitle("Stil")
         .onAppear {
             app.markStyleForRelearnIfNeeded(in: context)
@@ -72,17 +72,21 @@ struct StyleView: View {
                 }
                 LabeledContent("Gelernt aus", value: "\(profile?.postCount ?? 0) Posts")
             } else {
-                Text("Noch kein Stil-Dossier. Ich lese deine letzten Posts auf \(app.blogName) und beschreibe, wie du schreibst.")
+                Text("Noch kein Stil-Dossier. Ich lese deine letzten Posts auf \(app.blogNameDative) und beschreibe, wie du schreibst.")
                     .foregroundStyle(.secondary)
             }
-            Button {
-                Task { await learn() }
-            } label: {
-                Label(dossier == nil ? "Stil lernen" : "Stil neu lernen", systemImage: "wand.and.sparkles")
+            // Fehlt Claude-Key oder WordPress, nicht nur ausgrauen, sondern den Weg dorthin anbieten.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    learnButton
+                    Spacer()
+                    missingSetupButton
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    learnButton
+                    missingSetupButton
+                }
             }
-            .labelStyle(.prominent)
-            .buttonStyle(.borderedProminent)
-            .disabled(isLearning || app.claude == nil || app.wordpress == nil)
         } header: {
             Text("Dein Stil")
         } footer: {
@@ -91,6 +95,27 @@ struct StyleView: View {
             } else {
                 Text("Deine Lernnotizen und Lieblingsbeispiele bleiben beim Neu-Lernen erhalten.")
             }
+        }
+    }
+
+    private var learnButton: some View {
+        Button {
+            Task { await learn() }
+        } label: {
+            Label(dossier == nil ? "Stil lernen" : "Stil neu lernen", systemImage: "wand.and.sparkles")
+        }
+        .labelStyle(.prominent)
+        .buttonStyle(.borderedProminent)
+        // Global statt lokal: Läuft das Lernen schon (z. B. aus dem Onboarding), bleibt der Knopf aus.
+        .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
+    }
+
+    @ViewBuilder
+    private var missingSetupButton: some View {
+        if app.claude == nil {
+            SettingsJumpButton(title: "Claude-Key eintragen…")
+        } else if app.wordpress == nil {
+            SettingsJumpButton(title: "WordPress verbinden…")
         }
     }
 
@@ -213,8 +238,6 @@ struct StyleView: View {
     }
 
     private func learn() async {
-        isLearning = true
-        defer { isLearning = false }
         do {
             try await app.learnStyle(into: profile ?? StyleProfile.current(in: context))
         } catch {

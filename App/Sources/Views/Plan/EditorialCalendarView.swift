@@ -41,6 +41,11 @@ struct EditorialCalendarView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
+    /// Breite des Kalenders – ab `wideLayoutWidth` stehen Tagesliste und Ideen rechts neben dem Raster.
+    /// Mit Abstand zwischen Ein- und Ausschalten, damit das Umschalten nicht hin- und herpendelt.
+    @State private var isWide = false
+    private static let wideLayoutWidth: CGFloat = 760
+    private static let sideColumnWidth: CGFloat = 320
 
     /// Bei Bedienungshilfen-Schriftgrößen passt kein Monatsraster – dann immer die Agenda.
     private var usesAgendaOnly: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -109,6 +114,8 @@ struct EditorialCalendarView: View {
             }
         }
         .pickerStyle(.segmented)
+        // Sonst zieht sich der Picker in der breiten Detail-Symbolleiste (iPad) über die ganze Breite.
+        .fixedSize()
         .help("Monat oder Agenda")
     }
 
@@ -116,17 +123,43 @@ struct EditorialCalendarView: View {
 
     private func monthView(_ schedule: PlanSchedule) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                monthHeader
-                weekHint(schedule)
-                MonthGrid(month: month, schedule: schedule, selectedDay: selectedDay,
-                          onSelect: { selectedDay = $0 },
-                          onDrop: planDrop)
-                legend
-                dayAgenda(schedule)
-                unplannedIdeas
+            Group {
+                if isWide {
+                    // Breite Fläche (Mac, iPad quer): Raster links, gewählter Tag und Ideen als Spalte rechts –
+                    // wie in Kalender-Apps, statt alles untereinander in eine schmale Spalte zu stapeln.
+                    HStack(alignment: .top, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            monthHeader
+                            weekHint(schedule)
+                            monthGrid(schedule)
+                            legend
+                        }
+                        .frame(maxWidth: .infinity)
+                        Divider()
+                        VStack(alignment: .leading, spacing: 24) {
+                            dayAgenda(schedule)
+                            unplannedIdeas
+                        }
+                        .frame(width: Self.sideColumnWidth)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        monthHeader
+                        weekHint(schedule)
+                        monthGrid(schedule)
+                        legend
+                        dayAgenda(schedule)
+                        unplannedIdeas
+                    }
+                    .padding()
+                }
             }
-            .padding()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            let wide = isWide ? width >= Self.wideLayoutWidth - 40 : width >= Self.wideLayoutWidth
+            if wide != isWide { isWide = wide }
         }
         // ⌘← / ⌘→ / ⌘T nur, solange der Plan den Fokus hat – im Texteditor bleiben die Kürzel beim Text.
         .focusable()
@@ -138,39 +171,81 @@ struct EditorialCalendarView: View {
         ))
     }
 
+    private func monthGrid(_ schedule: PlanSchedule) -> some View {
+        MonthGrid(month: month, schedule: schedule, selectedDay: selectedDay,
+                  cellHeight: isWide ? 76 : 48,
+                  onSelect: { selectedDay = $0 },
+                  onDrop: planDrop)
+    }
+
+    /// Monatstitel mit Blättern. Passt beides nicht nebeneinander (schmale Spalte, große Schrift),
+    /// rutschen die Knöpfe unter den Titel – statt dass „Heute“ buchstabenweise umbricht.
     private var monthHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(month.formatted(.dateTime.month(.wide).year().locale(PlanCalendar.locale)))
-                .font(.title2.bold())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button {
-                        shiftMonth(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .accessibilityLabel("Vorheriger Monat")
-                    .help("Vorheriger Monat (⌘←)")
-                    Button("Heute") {
-                        showMonth(PlanCalendar.startOfMonth(for: .now))
-                    }
-                    .accessibilityHint("Springt zum aktuellen Monat")
-                    .help("Heute (⌘T)")
-                    Button {
-                        shiftMonth(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .accessibilityLabel("Nächster Monat")
-                    .help("Nächster Monat (⌘→)")
-                }
-                .buttonStyle(.glass)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                monthTitle
+                Spacer(minLength: 0)
+                monthNavigation
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                monthTitle
+                monthNavigation
             }
         }
+    }
+
+    private var monthTitle: some View {
+        Text(month.formatted(.dateTime.month(.wide).year().locale(PlanCalendar.locale)))
+            .font(.title2.bold())
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Mac: Steuergruppe wie in Kalender („‹ Heute ›“). iPhone/iPad: Glas-Knöpfe der Steuerebene.
+    private var monthNavigation: some View {
+        #if os(macOS)
+        ControlGroup {
+            monthButtons
+        }
+        .controlGroupStyle(.navigation)
+        .fixedSize()
+        #else
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                monthButtons
+            }
+            .buttonStyle(.glass)
+        }
+        .fixedSize()
+        #endif
+    }
+
+    @ViewBuilder
+    private var monthButtons: some View {
+        Button {
+            shiftMonth(by: -1)
+        } label: {
+            Label("Vorheriger Monat", systemImage: "chevron.left")
+                .labelStyle(.iconOnly)
+        }
+        .help("Vorheriger Monat (⌘←)")
+        Button {
+            showMonth(PlanCalendar.startOfMonth(for: .now))
+        } label: {
+            Text("Heute")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityHint("Springt zum aktuellen Monat")
+        .help("Heute (⌘T)")
+        Button {
+            shiftMonth(by: 1)
+        } label: {
+            Label("Nächster Monat", systemImage: "chevron.right")
+                .labelStyle(.iconOnly)
+        }
+        .help("Nächster Monat (⌘→)")
     }
 
     @ViewBuilder
@@ -371,6 +446,8 @@ private struct MonthGrid: View {
     let month: Date
     let schedule: PlanSchedule
     let selectedDay: Date
+    /// Mindesthöhe einer Zelle – auf breiten Flächen höher, damit das Raster nicht flachgedrückt wirkt.
+    var cellHeight: CGFloat = 48
     let onSelect: (Date) -> Void
     let onDrop: ([String], Date) -> Bool
 
@@ -412,15 +489,18 @@ private struct MonthGrid: View {
             ForEach(cells) { cell in
                 if let date = cell.date {
                     let entries = schedule.entries(on: date)
-                    let isGap = entries.isEmpty && date >= today && currentWeek.contains(date)
+                    let isToday = calendar.isDate(date, inSameDayAs: today)
+                    // Heute ist schon durch Kreis (und meist Auswahl) markiert – keine dritte Betonung.
+                    let isGap = entries.isEmpty && date > today && currentWeek.contains(date)
                     Button {
                         onSelect(date)
                     } label: {
                         DayCell(date: date,
                                 entries: entries,
-                                isToday: calendar.isDate(date, inSameDayAs: today),
+                                isToday: isToday,
                                 isSelected: calendar.isDate(date, inSameDayAs: selectedDay),
-                                isGap: isGap)
+                                isGap: isGap,
+                                minHeight: cellHeight)
                     }
                     .buttonStyle(.plain)
                     .dropDestination(for: String.self) { ids, _ in
@@ -428,7 +508,7 @@ private struct MonthGrid: View {
                     }
                 } else {
                     Color.clear
-                        .frame(minHeight: 44)
+                        .frame(minHeight: cellHeight)
                         .accessibilityHidden(true)
                 }
             }
@@ -443,6 +523,7 @@ private struct DayCell: View {
     let isToday: Bool
     let isSelected: Bool
     let isGap: Bool
+    var minHeight: CGFloat = 48
 
     private var dayNumber: Int { PlanCalendar.calendar.component(.day, from: date) }
 
@@ -475,11 +556,13 @@ private struct DayCell: View {
             }
             .frame(minHeight: 8)
         }
-        .frame(maxWidth: .infinity, minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: minHeight)
         .padding(.vertical, 4)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+                // Hohe Zellen (breite Ansicht) bekommen eine zarte Fläche, damit das Raster als Raster lesbar ist.
+                .fill(isSelected ? Color.accentColor.opacity(0.15)
+                      : minHeight > 48 ? Color.secondary.opacity(0.06) : Color.clear)
         }
         .overlay {
             if isGap {
@@ -529,10 +612,20 @@ struct PlanEntryRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            #if os(macOS)
+            // Mac: Nur der Sprung in den Browser bekommt ein Zeichen – Chevrons in Listen sind iOS-Sprache.
+            if entry.draftID == nil {
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            #else
             Image(systemName: entry.draftID == nil ? "arrow.up.right" : "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
+            #endif
         }
         .accessibilityElement(children: .combine)
     }

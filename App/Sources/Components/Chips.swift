@@ -10,28 +10,52 @@ struct MoodChips: View {
     var body: some View {
         FlowLayout(spacing: 8) {
             ForEach(Mood.allCases) { mood in
-                let isSelected = mood == selection
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy) { selection = mood }
-                } label: {
-                    // HStack statt Label, einzeilig mit fester Größe: In der Form-Zeile bekam das Label sonst
-                    // keine Breite für den Text – die Chips zerliefen zu hohen, leeren Säulen.
-                    HStack(spacing: 6) {
-                        Image(systemName: mood.symbol)
-                        Text(mood.label)
-                    }
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .lineLimit(1)
-                    .fixedSize()
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                // Nicht gewählte Chips in Primärfarbe – `.secondary` als Tint wäre zu kontrastarm.
-                .tint(isSelected ? Color.accentColor : Color.primary)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                chip(mood, isSelected: mood == selection)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Gewählt: gefüllt in Akzentfarbe (deutlich), sonst dezent umrandet.
+    @ViewBuilder
+    private func chip(_ mood: Mood, isSelected: Bool) -> some View {
+        let button = Button {
+            withAnimation(reduceMotion ? nil : .snappy) { selection = mood }
+        } label: {
+            // HStack statt Label, einzeilig mit fester Größe: In der Form-Zeile bekam das Label sonst
+            // keine Breite für den Text – die Chips zerliefen zu hohen, leeren Säulen.
+            HStack(spacing: 5) {
+                Image(systemName: mood.symbol)
+                Text(mood.label)
+            }
+            .font(chipFont.weight(isSelected ? .semibold : .regular))
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .buttonBorderShape(.capsule)
+        #if os(macOS)
+        .controlSize(.regular)
+        #endif
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+        if isSelected {
+            button
+                .buttonStyle(.borderedProminent)
+                .tint(.accentColor)
+        } else {
+            button
+                .buttonStyle(.bordered)
+                // Nicht gewählte Chips in Primärfarbe – `.secondary` als Tint wäre zu kontrastarm.
+                .tint(.primary)
+        }
+    }
+
+    private var chipFont: Font {
+        #if os(macOS)
+        .callout
+        #else
+        .subheadline
+        #endif
     }
 }
 

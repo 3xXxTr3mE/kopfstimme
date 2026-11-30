@@ -6,6 +6,8 @@ import KopfstimmeKit
 struct GlassAIButton: View {
     let paragraphs: [String]
     let isBusy: Bool
+    /// Ein anderer KI-Schritt läuft (z. B. Metadaten) – Kapsel nicht bedienbar, aber ohne Spinner.
+    var isDisabled: Bool = false
     let onRewrite: (QuickRewrite, DraftPipeline.RewriteTarget) -> Void
 
     @State private var isExpanded = false
@@ -42,6 +44,7 @@ struct GlassAIButton: View {
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .glassEffectID(kind.id, in: glassNamespace)
                         .accessibilityHint("Schreibt \(targetDescription) um")
+                        .help("\(kind.label): \(targetLabel)")
                     }
                 }
 
@@ -55,17 +58,20 @@ struct GlassAIButton: View {
                             Image(systemName: isExpanded ? "xmark" : "sparkles")
                                 .font(.title2.weight(.semibold))
                                 .contentTransition(.symbolEffect(.replace))
+                                .opacity(isDisabled ? 0.4 : 1)
                         }
                     }
                     .frame(width: 56, height: 56)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isBusy)
+                .disabled(isBusy || isDisabled)
                 .glassEffect(.regular.tint(Color.accentColor.opacity(0.6)).interactive(), in: .circle)
                 .glassEffectID("toggle", in: glassNamespace)
                 .accessibilityLabel(isExpanded ? "KI-Aktionen schließen" : "Mit KI umschreiben")
-                .help(isExpanded ? "KI-Aktionen schließen (Esc)" : "Mit KI umschreiben")
+                .accessibilityHint(isDisabled && !isBusy ? "Gerade arbeitet Claude an etwas anderem" : "")
+                .help(isExpanded ? "KI-Aktionen schließen (Esc)"
+                      : isDisabled && !isBusy ? "Claude arbeitet gerade – kurz warten" : "Mit KI umschreiben")
                 // Aufgeklappt schließt Esc das Menü – auch ohne Tastaturfokus auf der Kapsel.
                 .keyboardShortcut(isExpanded ? KeyboardShortcut.cancelAction : nil)
             }
@@ -81,6 +87,10 @@ struct GlassAIButton: View {
             if isExpanded { withAnimation(morph) { isExpanded = false } }
         }
         #endif
+        // Startet ein anderer Schritt, klappt das Menü zu – seine Aktionen wären ohnehin gesperrt.
+        .onChange(of: isDisabled) { _, disabled in
+            if disabled, isExpanded { withAnimation(morph) { isExpanded = false } }
+        }
         .onChange(of: targetParagraph) { _, index in
             targetText = index.flatMap { paragraphs.indices.contains($0) ? paragraphs[$0] : nil }
         }

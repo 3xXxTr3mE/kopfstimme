@@ -16,6 +16,8 @@ struct IdeasInboxView: View {
     @State private var pushedDraft: Draft?
     @FocusState private var captureFocused: Bool
     @State private var isDictating = false
+    /// Idee, die gerade an einen Entwurf angehängt wird.
+    @State private var attachingIdea: Draft?
 
     private var ideas: [Draft] {
         allDrafts.filter(\.isIdea)
@@ -54,6 +56,12 @@ struct IdeasInboxView: View {
             }
             .measuresDisplayFold()
         }
+        .sheet(item: $attachingIdea) { idea in
+            AttachToDraftSheet(idea: idea) { target in
+                attach(idea, to: target)
+            }
+            .measuresDisplayFold()
+        }
         .focusedSceneValue(\.ideaActions, IdeaActions(
             newIdea: { captureFocused = true },
             dictate: { isDictating = true }
@@ -65,7 +73,9 @@ struct IdeasInboxView: View {
     private var captureSection: some View {
         Section {
             HStack(spacing: 10) {
-                TextField("Was geht dir durch den Kopf?", text: $newIdea)
+                // Kurzer Platzhalter: Der lange wurde auf dem iPad abgeschnitten. Einzeilig, damit ↩ speichert.
+                TextField("Neue Idee", text: $newIdea, prompt: Text("Neue Idee…"))
+                    .labelsHidden()
                     .focused($captureFocused)
                     .submitLabel(.done)
                     .onSubmit(addFromField)
@@ -145,9 +155,16 @@ struct IdeasInboxView: View {
                 Label("Einplanen", systemImage: "calendar.badge.plus")
             }
             .tint(PlanEntry.Kind.planned.tint)
+            Button {
+                attachingIdea = draft
+            } label: {
+                Label("An Entwurf anhängen", systemImage: "arrow.turn.down.right")
+            }
+            .tint(.indigo)
         }
         .contextMenu {
             Button("Ausarbeiten", systemImage: "arrow.right.circle") { elaborate(draft) }
+            Button("An Entwurf anhängen…", systemImage: "arrow.turn.down.right") { attachingIdea = draft }
             Button("Einplanen", systemImage: "calendar.badge.plus") { planningDraft = draft }
             if draft.plannedDate != nil {
                 Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.planAnnouncing(on: nil) }
@@ -186,6 +203,19 @@ struct IdeasInboxView: View {
         }
     }
 
+    /// Gedanken, Notizen, Links und Fotos der Idee wandern in den Entwurf; die Idee verschwindet danach.
+    private func attach(_ idea: Draft, to target: Draft) {
+        target.absorb(idea)
+        if selection?.wrappedValue == idea.id { selection?.wrappedValue = nil }
+        Task {
+            await app.discardPipeline(for: idea.id)
+            guard idea.modelContext != nil, !idea.isDeleted else { return }
+            context.delete(idea)
+            try? context.save()
+            Announcer.announce("Angehängt an „\(target.listTitle)“")
+        }
+    }
+
     private func delete(_ draft: Draft) {
         if selection?.wrappedValue == draft.id { selection?.wrappedValue = nil }
         Task {
@@ -211,7 +241,7 @@ struct IdeaRow: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(draft.displayTitle)
+                Text(draft.listTitle)
                     .font(.body)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 8 : 3)
                 metaLayout {

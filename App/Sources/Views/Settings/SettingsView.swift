@@ -12,71 +12,136 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.styleCheck) private var styleCheck = true
 
     var body: some View {
-        Form {
-            Section {
-                ClaudeKeyFields()
-                if app.claude != nil {
-                    Button("Key entfernen", role: .destructive) { app.removeClaudeKey() }
+        #if os(macOS)
+        // Mac-Konvention: Einstellungsfenster mit Tabs statt eines langen iOS-Formulars.
+        TabView {
+            Tab("Claude", systemImage: "sparkles") {
+                settingsForm {
+                    claudeSection
+                    modelsSection
                 }
-            } header: {
-                Text("Claude")
-            } footer: {
-                Text("Der Key liegt nur in deinem Schlüsselbund. Tipp: Setz dir in der Claude Console ein Ausgabenlimit.")
             }
-
-            Section {
-                LabeledContent("Schreibt", value: ClaudeModel.sonnet.displayName)
-                LabeledContent("Prüft & lernt", value: ClaudeModel.opus.displayName)
-                LabeledContent("Titel, Tags & SEO", value: ClaudeModel.haiku.displayName)
-            } header: {
-                Text("Modelle")
-            } footer: {
-                Text("Fest eingestellt – jedes Modell macht, was es am besten kann.")
+            Tab("WordPress", systemImage: "globe") {
+                settingsForm {
+                    wordpressSection
+                    if app.wordpress != nil {
+                        BlogFeaturesSection()
+                    }
+                }
             }
-
-            Section {
-                Toggle("Stil-Check nach dem Schreiben", isOn: $styleCheck)
-            } header: {
-                Text("Schreiben")
-            } footer: {
-                Text("Der Stil-Check lässt Opus den Text gegen deinen Stil prüfen und überarbeiten.")
+            Tab("Schreiben", systemImage: "pencil.and.outline") {
+                settingsForm {
+                    writingSection
+                    costSection
+                }
             }
-
+            Tab("Erinnerungen", systemImage: "bell") {
+                settingsForm {
+                    PlanReminderSection()
+                }
+            }
+            Tab("Info", systemImage: "info.circle") {
+                settingsForm {
+                    aboutSection
+                }
+            }
+        }
+        .frame(width: 600, height: 440)
+        #else
+        Form {
+            claudeSection
+            modelsSection
+            writingSection
             PlanReminderSection()
-
-            Section {
-                WordPressConnectFields()
-            } header: {
-                Text("WordPress")
-            } footer: {
-                Text("Kopfstimme nutzt ein Anwendungspasswort, das du in WordPress unter Benutzer → Profil jederzeit widerrufen kannst.")
-            }
-
+            wordpressSection
             if app.wordpress != nil {
                 BlogFeaturesSection()
             }
-
-            Section {
-                LabeledContent("Posts, diesen Monat bearbeitet", value: monthlyCost, format: .currency(code: "USD"))
-                LabeledContent("Insgesamt", value: totalCost, format: .currency(code: "USD"))
-            } header: {
-                Text("Kosten")
-            } footer: {
-                Text("Schätzung aus den Token-Angaben beim Schreiben. Die erste Zeile zählt die gesamten Kosten aller Posts, die du diesen Monat angefasst hast – die genaue Abrechnung steht in der Claude Console.")
-            }
-
-            Section("Über") {
-                LabeledContent("Version", value: appVersion)
-                Link(destination: URL(string: "https://github.com/3xXxTr3mE/kopfstimme")!) {
-                    Label("Quellcode auf GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                }
-                Text("Kopfstimme schreibt mit dir – veröffentlicht wird nur, wenn du es sagst.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+            costSection
+            aboutSection
         }
         .formStyle(.grouped)
         .navigationTitle("Einstellungen")
+        #endif
+    }
+
+    #if os(macOS)
+    private func settingsForm<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Form {
+            content()
+        }
+        .formStyle(.grouped)
+    }
+    #endif
+
+    // MARK: Abschnitte (iOS und Mac teilen sie)
+
+    private var claudeSection: some View {
+        Section {
+            ClaudeKeyFields()
+            if app.claude != nil {
+                Button("Key entfernen", role: .destructive) { app.removeClaudeKey() }
+            }
+        } header: {
+            Text("Claude")
+        } footer: {
+            Text("Der Key liegt nur in deinem Schlüsselbund. Tipp: Setz dir in der Claude Console ein Ausgabenlimit.")
+        }
+    }
+
+    private var modelsSection: some View {
+        Section {
+            LabeledContent("Schreibt", value: ClaudeModel.sonnet.displayName)
+            LabeledContent("Prüft & lernt", value: ClaudeModel.opus.displayName)
+            LabeledContent("Titel, Tags & SEO", value: ClaudeModel.haiku.displayName)
+        } header: {
+            Text("Modelle")
+        } footer: {
+            Text("Fest eingestellt – jedes Modell macht, was es am besten kann.")
+        }
+    }
+
+    private var writingSection: some View {
+        Section {
+            Toggle("Stil-Check nach dem Schreiben", isOn: $styleCheck)
+        } header: {
+            Text("Schreiben")
+        } footer: {
+            Text("Der Stil-Check lässt Opus den Text gegen deinen Stil prüfen und überarbeiten.")
+        }
+    }
+
+    private var wordpressSection: some View {
+        Section {
+            WordPressConnectFields()
+        } header: {
+            Text("WordPress")
+        } footer: {
+            Text("Kopfstimme nutzt ein Anwendungspasswort, das du in WordPress unter Benutzer → Profil jederzeit widerrufen kannst.")
+        }
+    }
+
+    private var costSection: some View {
+        Section {
+            LabeledContent("Posts, diesen Monat bearbeitet", value: monthlyCost, format: .currency(code: "USD"))
+            LabeledContent("Insgesamt", value: totalCost, format: .currency(code: "USD"))
+        } header: {
+            Text("Kosten")
+        } footer: {
+            Text("Schätzung aus den Token-Angaben beim Schreiben. Die erste Zeile zählt die gesamten Kosten aller Posts, die du diesen Monat angefasst hast – die genaue Abrechnung steht in der Claude Console.")
+        }
+    }
+
+    private var aboutSection: some View {
+        Section("Über") {
+            LabeledContent("Version", value: appVersion)
+            Link(destination: URL(string: "https://github.com/3xXxTr3mE/kopfstimme")!) {
+                Label("Quellcode auf GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+            Text("Kopfstimme schreibt mit dir – veröffentlicht wird nur, wenn du es sagst.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var monthlyCost: Double {
@@ -244,5 +309,28 @@ private struct BlogFeaturesSection: View {
         }
         lines.append("Zuletzt geprüft: \(features.checkedAt.formatted(date: .abbreviated, time: .shortened)).")
         return lines.joined(separator: " ")
+    }
+}
+
+extension View {
+    /// Mac: Formulare in breiten Fenstern nicht über die ganze Breite ziehen – der Inhalt bleibt lesbar
+    /// schmal und mittig, gescrollt wird trotzdem überall. iOS rückt gruppierte Formulare selbst ein.
+    func readableFormWidth(_ maxWidth: CGFloat = 720) -> some View {
+        modifier(ReadableFormWidth(maxWidth: maxWidth))
+    }
+}
+
+private struct ReadableFormWidth: ViewModifier {
+    let maxWidth: CGFloat
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .contentMargins(.horizontal, max(0, (width - maxWidth) / 2), for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        #else
+        content
+        #endif
     }
 }

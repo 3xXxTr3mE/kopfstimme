@@ -90,6 +90,7 @@ private struct PipelineAnnouncer: ViewModifier {
 
     private static func completion(after step: DraftPipeline.Step) -> String {
         switch step {
+        case .extracting: "Deine Gedanken sind sortiert."
         case .outlining: "Die Gliederung steht."
         case .writing: "Der Text steht."
         case .critiquing: "Stil-Check fertig."

@@ -15,32 +15,61 @@ struct ClaudeKeyFields: View {
             if app.claude != nil, let hint = app.claudeKeyHint {
                 LabeledContent("Gespeicherter Key", value: "••••\(hint)")
             }
-            SecureField(app.claude == nil ? "sk-ant-…" : "Neuen Key eintragen", text: $key)
+            // Erster String = Zeilenlabel (Mac-Formular), `prompt` = Platzhalter im Feld.
+            SecureField(app.claude == nil ? "API-Key" : "Neuer Key", text: $key,
+                        prompt: Text(verbatim: app.claude == nil ? "sk-ant-…" : "Neuen Key eintragen"))
                 .autocorrectionDisabled()
                 .textContentType(.password)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-            Button {
-                Task { await save() }
-            } label: {
-                HStack {
-                    Text("Prüfen & speichern")
-                    if isChecking { Spacer(); ProgressView().controlSize(.small) }
-                }
+                .onSubmit { if !key.trimmed.isEmpty, !isChecking { Task { await save() } } }
+            #if os(macOS)
+            // Mac: Link links, Hauptknopf rechts – wie in Systemeinstellungen.
+            HStack {
+                keyLink
+                Spacer()
+                if isChecking { ProgressView().controlSize(.small) }
+                saveButton
+                    .buttonStyle(.borderedProminent)
             }
-            .disabled(key.trimmed.isEmpty || isChecking)
+            #else
+            saveButton
+            #endif
             if let errorMessage {
                 StatusLabel(errorMessage)
             } else if case .connected(let text) = app.claudeState {
                 StatusLabel(text, kind: .success)
             }
-            if let url = URL(string: "https://platform.claude.com/settings/keys") {
-                Link(destination: url) {
-                    Label("Key holen auf platform.claude.com", systemImage: "arrow.up.right.square")
-                }
-                .font(.footnote)
+            #if os(iOS)
+            keyLink
+            #endif
+        }
+    }
+
+    private var saveButton: some View {
+        Button {
+            Task { await save() }
+        } label: {
+            #if os(macOS)
+            Text("Prüfen & speichern")
+            #else
+            HStack {
+                Text("Prüfen & speichern")
+                if isChecking { Spacer(); ProgressView().controlSize(.small) }
             }
+            #endif
+        }
+        .disabled(key.trimmed.isEmpty || isChecking)
+    }
+
+    @ViewBuilder
+    private var keyLink: some View {
+        if let url = URL(string: "https://platform.claude.com/settings/keys") {
+            Link(destination: url) {
+                Label("Key holen auf platform.claude.com", systemImage: "arrow.up.right.square")
+            }
+            .font(.footnote)
         }
     }
 
@@ -79,13 +108,25 @@ struct WordPressConnectFields: View {
                     app.disconnectWordPress()
                 }
             } else {
-                TextField("Blog-Adresse", text: $site, prompt: Text("https://dein-blog.de"))
+                // `verbatim`: Als LocalizedStringKey würde die Adresse zum blauen Link.
+                TextField("Blog-Adresse", text: $site, prompt: Text(verbatim: "https://dein-blog.de"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textContentType(.URL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     #endif
+                #if os(macOS)
+                HStack {
+                    Spacer()
+                    if isWorking { ProgressView().controlSize(.small) }
+                    Button("Im Browser verbinden") {
+                        Task { await connectViaBrowser() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isWorking || site.trimmed.isEmpty)
+                }
+                #else
                 Button {
                     Task { await connectViaBrowser() }
                 } label: {
@@ -95,26 +136,38 @@ struct WordPressConnectFields: View {
                     }
                 }
                 .disabled(isWorking || site.trimmed.isEmpty)
+                #endif
 
                 DisclosureGroup("Manuell mit Anwendungspasswort", isExpanded: $showManual) {
-                    TextField("Benutzername", text: $username)
+                    TextField("Benutzername", text: $username, prompt: Text("Benutzername"))
                         .autocorrectionDisabled()
                         .textContentType(.username)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
-                    SecureField("Anwendungspasswort", text: $appPassword)
+                    SecureField("Anwendungspasswort", text: $appPassword, prompt: Text(verbatim: "xxxx xxxx xxxx xxxx xxxx xxxx"))
                         .textContentType(.password)
-                    Button("Verbinden") {
-                        Task { await connectManually() }
+                    #if os(macOS)
+                    HStack {
+                        Spacer()
+                        manualConnectButton
                     }
-                    .disabled(isWorking || username.trimmed.isEmpty || appPassword.trimmed.isEmpty)
+                    #else
+                    manualConnectButton
+                    #endif
                 }
             }
             if let errorMessage {
                 StatusLabel(errorMessage)
             }
         }
+    }
+
+    private var manualConnectButton: some View {
+        Button("Verbinden") {
+            Task { await connectManually() }
+        }
+        .disabled(isWorking || username.trimmed.isEmpty || appPassword.trimmed.isEmpty)
     }
 
     private var connectedName: String? {

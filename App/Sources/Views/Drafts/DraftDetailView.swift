@@ -13,6 +13,8 @@ struct DraftDetailView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var touchTask: Task<Void, Never>?
+    /// „Los, schreib!“, obwohl schon Text da ist – erst nachfragen.
+    @State private var confirmsRewrite = false
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -33,7 +35,7 @@ struct DraftDetailView: View {
     var body: some View {
         let pipeline = app.pipeline(for: draft)
         content(pipeline)
-            .navigationTitle(draft.displayTitle)
+            .navigationTitle(draft.listTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             // iPhone: Im Entwurf keine Tab-Leiste samt „Neuer Gedanke“ – sonst stapeln sich unten bis zu drei
@@ -41,8 +43,11 @@ struct DraftDetailView: View {
             .toolbarVisibility(isCompact ? .hidden : .automatic, for: .tabBar)
             #endif
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    exportMenu
+                // Teilen erst, wenn es Text gibt – ein ausgegrauter Knopf ohne Erklärung hilft niemandem.
+                if draft.markdown.nonEmpty != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        exportMenu
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     phaseMenu
@@ -82,8 +87,21 @@ struct DraftDetailView: View {
                 canStop: pipeline.isRunning,
                 stop: { Announcer.stop(pipeline) },
                 isInspectorShown: showInspector,
-                toggleInspector: { showInspector.toggle() }
+                toggleInspector: { showInspector.toggle() },
+                canSortThoughts: !pipeline.isRunning && app.claude != nil && draft.effectiveThoughts.nonEmpty != nil,
+                sortThoughts: { pipeline.sortThoughts() },
+                canWriteDirectly: !pipeline.isRunning && app.claude != nil
+                    && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
+                writeDirectly: { requestWrite(pipeline) },
+                canOutlineFirst: !pipeline.isRunning && app.claude != nil && draft.topic.nonEmpty != nil,
+                outlineFirst: { pipeline.makeOutline() }
             ))
+            .confirmationDialog("Text neu schreiben?", isPresented: $confirmsRewrite, titleVisibility: .visible) {
+                Button("Neu schreiben", role: .destructive) { pipeline.writeDirectly() }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Es gibt schon einen Text zu diesem Entwurf. Ich ersetze ihn durch eine neue Fassung.")
+            }
             // VoiceOver: Beginn, Schrittwechsel, Ende und „Neue Fassung – Rückgängig möglich“ ansagen.
             .announcesProgress(of: pipeline)
             .onChange(of: draft.markdown) {
@@ -105,6 +123,15 @@ struct DraftDetailView: View {
             }
     }
 
+    /// „Los, schreib!“ – mit Rückfrage, wenn dabei ein vorhandener Text ersetzt würde.
+    private func requestWrite(_ pipeline: DraftPipeline) {
+        if pipeline.hasExistingText {
+            confirmsRewrite = true
+        } else {
+            pipeline.writeDirectly()
+        }
+    }
+
     private func touch() {
         touchTask = nil
         guard draft.modelContext != nil, !draft.isDeleted else { return }
@@ -115,8 +142,8 @@ struct DraftDetailView: View {
     private func content(_ pipeline: DraftPipeline) -> some View {
         switch draft.phase {
         case .idea, .briefing:
-            // Eine Idee öffnet direkt im Briefing – sobald Claude gliedert, wird sie zum Entwurf.
-            BriefingView(draft: draft, pipeline: pipeline)
+            // „Kopf ausleeren“: Gedanken einkippen, sortieren lassen, Rückfragen beantworten, losschreiben.
+            BriefingView(draft: draft, pipeline: pipeline) { requestWrite(pipeline) }
         case .outline:
             OutlineEditorView(draft: draft, pipeline: pipeline)
         case .writing, .editing, .inWordPress, .scheduled, .published:
@@ -142,26 +169,54 @@ struct DraftDetailView: View {
         } label: {
             Label("Teilen", systemImage: "square.and.arrow.up")
         }
-        .disabled(draft.markdown.nonEmpty == nil)
         .accessibilityLabel("Teilen oder exportieren")
-        .accessibilityHint(draft.markdown.nonEmpty == nil ? "Geht, sobald der Text steht." : "")
+        .help("Als Markdown oder HTML teilen, Gutenberg-HTML kopieren")
     }
 
-    /// Zurückspringen zu früheren Schritten, ohne etwas zu verlieren.
+    /// Zurückspringen zu früheren Schritten, ohne etwas zu verlieren. Fester Name und festes Symbol – der aktuelle
+    /// Schritt ist im Menü abgehakt.
     private var phaseMenu: some View {
-        Menu {
-            Button("Briefing", systemImage: Phase.briefing.symbol) { draft.phase = .briefing }
-            Button("Gliederung", systemImage: Phase.outline.symbol) { draft.phase = .outline }
-                .disabled(draft.outline == nil)
-            Button("Text", systemImage: Phase.editing.symbol) {
+        let current = currentStep
+        return Menu {
+            Button {
+                draft.phase = .briefing
+            } label: {
+                stepLabel("Gedanken & Briefing", symbol: Phase.briefing.symbol, isCurrent: current == 0)
+            }
+            Button {
+                draft.phase = .outline
+            } label: {
+                stepLabel("Gliederung", symbol: Phase.outline.symbol, isCurrent: current == 1)
+            }
+            .disabled(draft.outline == nil)
+            Button {
                 draft.phase = draft.wpPostID == nil ? .editing : .inWordPress
+            } label: {
+                stepLabel("Text", symbol: Phase.editing.symbol, isCurrent: current == 2)
             }
             .disabled(draft.markdown.nonEmpty == nil || draft.phase.hasText)
         } label: {
-            Label("Schritt", systemImage: draft.phase.symbol)
+            Label("Schritt", systemImage: "arrow.triangle.branch")
+                #if os(macOS)
+                .labelStyle(.titleAndIcon)
+                #endif
         }
         .disabled(app.pipeline(for: draft).isRunning || draft.phase.isLiveOrScheduled)
+        .help("Zu einem früheren Schritt zurück – es geht nichts verloren")
         .accessibilityLabel("Schritt wechseln, aktuell \(draft.phase.label)")
+    }
+
+    /// 0 = Gedanken/Briefing, 1 = Gliederung, 2 = Text.
+    private var currentStep: Int {
+        switch draft.phase {
+        case .idea, .briefing: 0
+        case .outline: 1
+        default: 2
+        }
+    }
+
+    private func stepLabel(_ title: String, symbol: String, isCurrent: Bool) -> some View {
+        Label(title, systemImage: isCurrent ? "checkmark" : symbol)
     }
 }
 

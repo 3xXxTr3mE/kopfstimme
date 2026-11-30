@@ -99,6 +99,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |
 | `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
 | `-demoDump YES` | „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und zwei offenen Rückfragen; dazu ein Entwurf nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
+| `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
 ```bash

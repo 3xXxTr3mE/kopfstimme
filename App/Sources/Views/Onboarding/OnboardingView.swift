@@ -18,7 +18,6 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("aiConsentGiven") private var aiConsentGiven = false
     @State private var step: Step = .consent
-    @State private var isLearning = false
     @State private var styleError: String?
     @State private var dossierPreview: String?
     /// Live: kommt das Dossier per iCloud von einem anderen Gerät an, erscheint es hier sofort.
@@ -78,7 +77,9 @@ struct OnboardingView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 520, minHeight: 560)
+        // Formular-Sheet in Systemgröße; die Mindestmaße verhindern nur, dass das Form zusammenfällt.
+        .frame(minWidth: 480, idealWidth: 540, minHeight: 520, idealHeight: 600)
+        .presentationSizing(.form)
         #endif
     }
 
@@ -148,7 +149,7 @@ struct OnboardingView: View {
                     Label("Trotzdem neu lernen", systemImage: "wand.and.sparkles")
                 }
                 .buttonStyle(.bordered)
-                .disabled(isLearning || app.claude == nil || app.wordpress == nil)
+                .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
             } else {
                 Button {
                     Task { await learn() }
@@ -157,7 +158,7 @@ struct OnboardingView: View {
                 }
                 .labelStyle(.prominent)
                 .buttonStyle(.borderedProminent)
-                .disabled(isLearning || app.claude == nil || app.wordpress == nil)
+                .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
             }
             if let styleError {
                 StatusLabel(styleError)
@@ -263,9 +264,7 @@ struct OnboardingView: View {
     }
 
     private func learn() async {
-        isLearning = true
         styleError = nil
-        defer { isLearning = false }
         do {
             let profile = StyleProfile.current(in: context)
             try await app.learnStyle(into: profile)

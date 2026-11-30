@@ -81,6 +81,13 @@ final class AppModel {
         return wordpressCredentials?.siteURL.host() ?? "dein Blog"
     }
 
+    /// Wie `blogName`, aber für „auf …“/„in …“ (Dativ): echter Name bzw. Adresse unverändert,
+    /// ohne Verbindung „deinem Blog“ statt „dein Blog“.
+    var blogNameDative: String {
+        if let name = authorProfile.blogName.nonEmpty { return name }
+        return wordpressCredentials?.siteURL.host() ?? "deinem Blog"
+    }
+
     init() {
         isOnboarded = UserDefaults.standard.bool(forKey: SettingsKey.onboarded) || DemoData.isActive
         if let key = keychain.string(for: .claudeAPIKey)?.trimmed, !key.isEmpty {

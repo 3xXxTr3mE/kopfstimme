@@ -21,6 +21,8 @@ struct MaterialSection: View {
             let featuredID = sorted.first { $0.kind == .image }?.id
             ForEach(sorted) { attachment in
                 row(attachment, isFeatured: attachment.id == featuredID, sorted: sorted)
+                    // Solange Claude arbeitet, liest der Schritt ggf. das Material – Löschen erst danach.
+                    .deleteDisabled(isPipelineBusy)
             }
             .onDelete(perform: delete)
             .onMove(perform: move)
@@ -159,9 +161,11 @@ struct MaterialSection: View {
                 Button("Nach hinten", systemImage: "arrow.down") { shift(attachment, by: 1) }
             }
             Divider()
-            Button("Entfernen", systemImage: "trash", role: .destructive) {
+            Button(isPipelineBusy ? "Entfernen (Claude arbeitet gerade)" : "Entfernen",
+                   systemImage: "trash", role: .destructive) {
                 remove([attachment])
             }
+            .disabled(isPipelineBusy)
         }
         #if os(iOS)
         .swipeActions(edge: .leading) {
@@ -380,12 +384,18 @@ struct MaterialSection: View {
         remove(offsets.filter { sorted.indices.contains($0) }.map { sorted[$0] })
     }
 
-    /// Wartet erst einen laufenden KI-Schritt ab (der ggf. in den Anhang schreibt), dann wird gelöscht.
+    /// Läuft gerade ein KI-Schritt für diesen Entwurf? Dann ist Löschen gesperrt.
+    private var isPipelineBusy: Bool {
+        app.pipeline(for: draft).isRunning
+    }
+
+    /// Wartet einen laufenden KI-Schritt ab, ohne ihn abzubrechen (er liest bzw. schreibt ggf. den Anhang),
+    /// dann wird gelöscht. Die UI sperrt das Löschen währenddessen ohnehin – das hier ist das Sicherheitsnetz.
     private func remove(_ attachments: [DraftAttachment]) {
         guard !attachments.isEmpty else { return }
-        let draftID = draft.id
+        let pipeline = app.pipeline(for: draft)
         Task {
-            await app.cancelPipelineAndWait(for: draftID)
+            await pipeline.waitForIdle()
             for attachment in attachments where attachment.modelContext != nil && !attachment.isDeleted {
                 context.delete(attachment)
             }

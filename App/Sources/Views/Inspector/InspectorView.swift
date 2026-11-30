@@ -21,6 +21,10 @@ struct InspectorView: View {
     /// Ähnliche eigene Posts für interne Links (lokal per TF-IDF berechnet).
     @State private var relatedPosts: [WPPost] = []
     @State private var copiedPostID: Int?
+    #if os(iOS)
+    /// iPhone/iPad: Einstellungen als Blatt, um WordPress direkt von hier aus zu verbinden.
+    @State private var showSettings = false
+    #endif
 
     var body: some View {
         Form {
@@ -28,12 +32,17 @@ struct InspectorView: View {
             wordpressSection
             titleSection
             Section("Auszug") {
-                TextField("Ein, zwei Sätze für die Übersicht", text: $draft.excerpt, axis: .vertical)
+                // Der Abschnittstitel ist das Label – sonst setzt macOS den Text als Zeilenlabel links daneben.
+                TextField("Auszug", text: $draft.excerpt,
+                          prompt: Text("Ein, zwei Sätze für die Übersicht"), axis: .vertical)
                     .lineLimit(2...6)
+                    .labelsHidden()
             }
             Section("Schlagwörter & Kategorie") {
-                TextField("Tags, mit Komma getrennt", text: $draft.tagsText, axis: .vertical)
+                TextField("Schlagwörter", text: $draft.tagsText,
+                          prompt: Text("Schlagwörter, mit Komma getrennt"), axis: .vertical)
                     .autocorrectionDisabled()
+                    .labelsHidden()
                 Picker("Kategorie", selection: $draft.category) {
                     Text("Keine").tag(String?.none)
                     ForEach(app.categories) { Text($0.name).tag(String?.some($0.name)) }
@@ -57,13 +66,25 @@ struct InspectorView: View {
         .onAppear { publishOptions = PublishOptionsStore.options(for: draft.id) }
         .onChange(of: draft.id) { publishOptions = PublishOptionsStore.options(for: draft.id) }
         .onChange(of: publishOptions) { PublishOptionsStore.set(publishOptions, for: draft.id) }
+        #if os(iOS)
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Fertig") { showSettings = false }
+                        }
+                    }
+            }
+        }
+        #endif
         .sheet(isPresented: $showSchedule) {
-            ScheduleSheet(blogName: app.blogName, issues: publishIssues, distribution: distributionSummary) { date in
+            ScheduleSheet(blogName: app.blogNameDative, issues: publishIssues, distribution: distributionSummary) { date in
                 pipeline.publish(at: date)
             }
             .measuresDisplayFold()
         }
-        .confirmationDialog("Wirklich jetzt auf \(app.blogName) veröffentlichen?",
+        .confirmationDialog("Wirklich jetzt auf \(app.blogNameDative) veröffentlichen?",
                             isPresented: $confirmPublishNow, titleVisibility: .visible) {
             Button("Jetzt veröffentlichen", role: .destructive) { pipeline.publish(at: nil) }
             Button("Abbrechen", role: .cancel) {}
@@ -136,64 +157,83 @@ struct InspectorView: View {
 
     private var wordpressSection: some View {
         Section {
-            LabeledContent("Status", value: statusText)
-            if pipeline.step == .uploading || pipeline.step == .publishing {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(pipeline.progressText).font(.footnote).foregroundStyle(.secondary)
+            if app.wordpress == nil {
+                // Ohne Verbindung: ein klarer Weg statt dreier ausgegrauter Knöpfe.
+                if draft.wpPostID != nil || draft.phase.isLiveOrScheduled {
+                    LabeledContent("Status", value: statusText)
                 }
-            }
-            // Auf dem iPhone liegt der Inspector als Sheet über der Ansicht – Fehler deshalb auch hier zeigen.
-            if let message = pipeline.errorMessage {
-                StatusLabel(message)
-            }
-
-            if draft.phase.isLiveOrScheduled {
-                Button("Änderungen übernehmen…", systemImage: "arrow.triangle.2.circlepath") {
-                    confirmUpdateLive = true
-                }
-                .disabled(!canTalkToWordPress)
+                connectWordPressButton
             } else {
-                Button {
-                    pipeline.pushDraft()
-                } label: {
-                    Label(draft.wpPostID == nil ? "Als Entwurf an WordPress" : "Entwurf aktualisieren",
-                          systemImage: "paperplane.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .labelStyle(.prominent)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!canTalkToWordPress)
-            }
-
-            if let id = draft.wpPostID, let wordpress = app.wordpress {
-                Button("In WordPress öffnen", systemImage: "safari") {
-                    openURL(wordpress.editorURL(postID: id))
-                }
-            }
-
-            if draft.phase != .published {
-                Button("Planen…", systemImage: "calendar.badge.clock") { showSchedule = true }
-                    .disabled(!canTalkToWordPress)
-                Button("Jetzt veröffentlichen…", systemImage: "globe", role: .destructive) {
-                    confirmPublishNow = true
-                }
-                .disabled(!canTalkToWordPress)
+                connectedWordPressRows
             }
         } header: {
             Text("WordPress")
         } footer: {
             if app.wordpress == nil {
-                Text("Verbinde WordPress in den Einstellungen.")
+                Text("Danach kannst du den Post als Entwurf senden, planen oder veröffentlichen.")
             }
+        }
+    }
+
+    private var connectWordPressButton: some View {
+        settingsButton("WordPress verbinden…", systemImage: "link",
+                       help: "Einstellungen öffnen und WordPress verbinden")
+    }
+
+    @ViewBuilder
+    private var connectedWordPressRows: some View {
+        LabeledContent("Status", value: statusText)
+        if pipeline.step == .uploading || pipeline.step == .publishing {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(pipeline.progressText).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        // Auf dem iPhone liegt der Inspector als Sheet über der Ansicht – Fehler deshalb auch hier zeigen.
+        if let message = pipeline.errorMessage {
+            StatusLabel(message)
+        }
+
+        if draft.phase.isLiveOrScheduled {
+            Button("Änderungen übernehmen…", systemImage: "arrow.triangle.2.circlepath") {
+                confirmUpdateLive = true
+            }
+            .disabled(!canTalkToWordPress)
+        } else {
+            Button {
+                pipeline.pushDraft()
+            } label: {
+                Label(draft.wpPostID == nil ? "Als Entwurf an WordPress" : "Entwurf aktualisieren",
+                      systemImage: "paperplane.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .labelStyle(.prominent)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!canTalkToWordPress)
+        }
+
+        if let id = draft.wpPostID, let wordpress = app.wordpress {
+            Button("In WordPress öffnen", systemImage: "safari") {
+                openURL(wordpress.editorURL(postID: id))
+            }
+        }
+
+        if draft.phase != .published {
+            Button("Planen…", systemImage: "calendar.badge.clock") { showSchedule = true }
+                .disabled(!canTalkToWordPress)
+            Button("Jetzt veröffentlichen…", systemImage: "globe", role: .destructive) {
+                confirmPublishNow = true
+            }
+            .disabled(!canTalkToWordPress)
         }
     }
 
     private var titleSection: some View {
         Section("Titel") {
-            TextField("Titel", text: $draft.title, axis: .vertical)
+            TextField("Titel", text: $draft.title, prompt: Text("Titel des Posts"), axis: .vertical)
                 .font(.headline)
+                .labelsHidden()
             let options = draft.titleOptions
             if !options.isEmpty {
                 Menu {
@@ -209,11 +249,16 @@ struct InspectorView: View {
 
     private var seoSection: some View {
         Section {
-            TextField("Slug", text: $draft.slug)
-                .autocorrectionDisabled()
-                .disabled(draft.wpPostID != nil)
-            counted("SEO-Titel", text: $draft.seoTitle, limit: 60)
-            counted("Meta-Beschreibung", text: $draft.metaDescription, limit: 155)
+            VStack(alignment: .leading, spacing: 4) {
+                fieldCaption("Slug")
+                TextField("Slug", text: $draft.slug, prompt: Text("Leer = automatisch aus dem Titel"))
+                    .autocorrectionDisabled()
+                    .labelsHidden()
+                    .disabled(draft.wpPostID != nil)
+            }
+            counted("SEO-Titel", prompt: "Leer = wie der Titel", text: $draft.seoTitle, limit: 60)
+            counted("Meta-Beschreibung", prompt: "Ein Satz, der in der Suche neugierig macht",
+                    text: $draft.metaDescription, limit: 155)
         } header: {
             Text("SEO")
         } footer: {
@@ -226,26 +271,43 @@ struct InspectorView: View {
         }
     }
 
-    private func counted(_ title: String, text: Binding<String>, limit: Int) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            TextField(title, text: text, axis: .vertical)
-                .lineLimit(1...4)
-            let isOver = text.wrappedValue.count > limit
-            HStack(spacing: 4) {
-                if isOver {
-                    // Farbe allein reicht nicht: Symbol + kräftiger Text in Primärfarbe.
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                }
-                Text("\(text.wrappedValue.count)/\(limit)")
-                    .fontWeight(isOver ? .semibold : .regular)
-                    .foregroundStyle(isOver ? Color.primary : Color.secondary)
+    private func counted(_ title: String, prompt: String, text: Binding<String>, limit: Int) -> some View {
+        let isOver = text.wrappedValue.count > limit
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                fieldCaption(title)
+                Spacer(minLength: 8)
+                counter(for: text.wrappedValue, limit: limit, isOver: isOver)
             }
-            .font(.caption2.monospacedDigit())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(isOver ? "\(text.wrappedValue.count) von \(limit) Zeichen – zu lang"
-                                       : "\(text.wrappedValue.count) von \(limit) Zeichen")
+            TextField(title, text: text, prompt: Text(prompt), axis: .vertical)
+                .lineLimit(1...4)
+                .labelsHidden()
         }
+    }
+
+    /// Kleine Beschriftung über einem Feld – Feld und Wert stehen darunter linksbündig.
+    private func fieldCaption(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+    }
+
+    private func counter(for value: String, limit: Int, isOver: Bool) -> some View {
+        HStack(spacing: 4) {
+            if isOver {
+                // Farbe allein reicht nicht: Symbol + kräftiger Text in Primärfarbe.
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
+            Text("\(value.count)/\(limit)")
+                .fontWeight(isOver ? .semibold : .regular)
+                .foregroundStyle(isOver ? Color.primary : Color.secondary)
+        }
+        .font(.caption2.monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isOver ? "\(value.count) von \(limit) Zeichen – zu lang"
+                                   : "\(value.count) von \(limit) Zeichen")
     }
 
     @ViewBuilder
@@ -263,21 +325,46 @@ struct InspectorView: View {
 
     private var aiSection: some View {
         Section {
-            Button("Titel, Tags & SEO neu erzeugen", systemImage: "tag") { pipeline.generateMetadata() }
-            Button("Stil-Check erneut", systemImage: "checkmark.seal") { pipeline.critique() }
-            Button("Aus meinen Korrekturen lernen", systemImage: "graduationcap") { pipeline.learnFromEdits() }
-                .disabled(!draft.hasUserEdits)
-            if !pipeline.lastLearnings.isEmpty {
-                ForEach(pipeline.lastLearnings, id: \.self) { note in
-                    Label(note, systemImage: "lightbulb").font(.footnote)
+            if app.claude == nil {
+                // Ohne Key: ein klarer Weg statt dreier ausgegrauter Knöpfe.
+                settingsButton("Claude-Key eintragen…", systemImage: "key",
+                               help: "Einstellungen öffnen und den Claude-Key eintragen")
+            } else {
+                Group {
+                    Button("Titel, Tags & SEO neu erzeugen", systemImage: "tag") { pipeline.generateMetadata() }
+                    Button("Stil-Check erneut", systemImage: "checkmark.seal") { pipeline.critique() }
+                    Button("Aus meinen Korrekturen lernen", systemImage: "graduationcap") { pipeline.learnFromEdits() }
+                        .disabled(!draft.hasUserEdits)
+                }
+                .disabled(pipeline.isRunning || draft.markdown.nonEmpty == nil)
+                if !pipeline.lastLearnings.isEmpty {
+                    ForEach(pipeline.lastLearnings, id: \.self) { note in
+                        Label(note, systemImage: "lightbulb").font(.footnote)
+                    }
                 }
             }
         } header: {
             Text("Claude")
         } footer: {
-            Text("Wenn du den Text überarbeitet hast, merke ich mir, was du anders machst.")
+            if app.claude == nil {
+                Text("Mit deinem Key erzeugt Claude Titel, Tags und SEO, prüft den Stil und lernt aus deinen Korrekturen.")
+            } else {
+                Text("Wenn du den Text überarbeitet hast, merke ich mir, was du anders machst.")
+            }
         }
-        .disabled(pipeline.isRunning || app.claude == nil || draft.markdown.nonEmpty == nil)
+    }
+
+    /// Weg in die Einstellungen – auf dem Mac das Einstellungsfenster, auf iPhone/iPad als Blatt.
+    @ViewBuilder
+    private func settingsButton(_ title: String, systemImage: String, help: String) -> some View {
+        #if os(macOS)
+        SettingsLink {
+            Label(title, systemImage: systemImage)
+        }
+        .help(help)
+        #else
+        Button(title, systemImage: systemImage) { showSettings = true }
+        #endif
     }
 
     // MARK: Hilfen
@@ -498,10 +585,14 @@ struct ScheduleSheet: View {
     @State private var date = Date.now.addingTimeInterval(24 * 60 * 60)
     @State private var confirm = false
 
+    /// WordPress bzw. die Pipeline lehnen Termine unter zwei Minuten ab – mit etwas Puffer.
+    private static var earliest: Date { Date.now.addingTimeInterval(180) }
+    private var isTooEarly: Bool { date < Date.now.addingTimeInterval(120) }
+
     var body: some View {
         NavigationStack {
             Form {
-                DatePicker("Veröffentlichen am", selection: $date, in: Date.now...,
+                DatePicker("Veröffentlichen am", selection: $date, in: Self.earliest...,
                            displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.graphical)
                 if !issues.isEmpty {
@@ -521,14 +612,22 @@ struct ScheduleSheet: View {
                     Button("Abbrechen") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Planen") { confirm = true }
+                    Button("Planen") {
+                        if isTooEarly { date = Self.earliest } else { confirm = true }
+                    }
+                    .disabled(isTooEarly)
                 }
             }
             .confirmationDialog("Am \(date.formatted(date: .long, time: .shortened)) auf \(blogName) veröffentlichen?",
                                 isPresented: $confirm, titleVisibility: .visible) {
                 Button("Ja, planen") {
-                    onConfirm(date)
-                    dismiss()
+                    // Der Dialog kann eine Weile offen gestanden haben – Termin dann nachziehen statt scheitern.
+                    if isTooEarly {
+                        date = Self.earliest
+                    } else {
+                        onConfirm(date)
+                        dismiss()
+                    }
                 }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
