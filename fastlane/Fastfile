@@ -27,6 +27,20 @@ PROJECT   = "Kopfstimme.xcodeproj"
 SCHEME    = "Kopfstimme"
 ROOT      = File.expand_path("..", __dir__)
 
+STORE_PLATFORMS = ["ios", "osx"]
+import "Storefile"
+
+# fastlane 2.242: deliver fragt die Review-Anhänge immer ab; bei der ersten Version liefert die API
+# dort keine Daten („No data“) und der Upload bricht nach den Texten ab. Ohne Anhang überspringen.
+require "deliver"
+::Deliver::UploadMetadata.class_eval do
+  alias_method :ks_original_review_attachment_file, :review_attachment_file
+  define_method(:review_attachment_file) do |version|
+    next unless options[:app_review_attachment_file]
+    ks_original_review_attachment_file(version)
+  end
+end
+
 def require_env!
   # Lokal: Team-API-Schlüssel aus ~/.appstoreconnect/api_key.json (ASC_API_KEY_PATH), Team „Patrick Rathjen“.
   unless is_ci
