@@ -47,6 +47,9 @@ fastlane mac beta    # Mac
 - Signiert wird mit dem in Xcode angemeldeten Account (automatische Signierung inkl. iCloud-Container) – der
   Team-API-Schlüssel hat keine Rechte für Cloud-Signierung. Hochgeladen wird über den API-Schlüssel.
 - Build-Nummer = letzte TestFlight-Nummer der Plattform + 1, Version aus `project.yml` (`MARKETING_VERSION`).
+- Hochgeladen wird lokal (iOS und Mac) über `xcodebuild -exportArchive` mit dem in Xcode angemeldeten Account.
+  Ist der API-Schlüssel ungültig, die Build-Nummer vorgeben: `BUILD_NUMBER=2026113002 fastlane ios beta`
+  (muss höher sein als die letzte; am 30.11.2026 wurde 2026113001 für iOS und Mac hochgeladen).
 - Store-Texte separat: `fastlane store_metadata` (siehe `fastlane/STORE.md`). Nie automatisch zur Prüfung einreichen.
 
 ## iCloud-Sync (CloudKit-Schema)

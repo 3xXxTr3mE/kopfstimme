@@ -113,6 +113,35 @@ def archive_and_export(destination:, output:, extension:, platform:)
   )
 end
 
+# Archivieren und per Export-Ziel „upload“ direkt zu App Store Connect schicken (xcodebuild).
+# Lokal nutzt Xcode dafür den angemeldeten Account; Build-Nummer per BUILD_NUMBER überschreibbar.
+def xcode_archive_and_upload(destination:, output:, number:)
+  generate_project
+  out = File.join(ROOT, "build", output)
+  FileUtils.rm_rf(out)
+  FileUtils.mkdir_p(out)
+  archive = File.join(out, "Kopfstimme.xcarchive")
+  options = File.join(out, "ExportOptions.plist")
+  File.write(options, <<~PLIST)
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+      <key>method</key><string>app-store-connect</string>
+      <key>destination</key><string>upload</string>
+      <key>signingStyle</key><string>automatic</string>
+      <key>teamID</key><string>#{ENV['TEAM_ID']}</string>
+      <key>uploadSymbols</key><true/>
+      <key>manageAppVersionAndBuildNumber</key><false/>
+    </dict></plist>
+  PLIST
+  project = File.join(ROOT, PROJECT)
+  sh("xcodebuild archive -project #{project.shellescape} -scheme #{SCHEME} -configuration Release " \
+     "-destination #{destination.shellescape} -archivePath #{archive.shellescape} #{signing_flags} " \
+     "DEVELOPMENT_TEAM=#{ENV['TEAM_ID']} CURRENT_PROJECT_VERSION=#{number} CODE_SIGN_STYLE=Automatic -quiet")
+  sh("xcodebuild -exportArchive -archivePath #{archive.shellescape} -exportOptionsPlist #{options.shellescape} " \
+     "-exportPath #{out.shellescape} #{signing_flags} -quiet")
+end
+
 desc "Bundle-ID im Developer-Portal registrieren (einmalig)"
 lane :prepare do
   require_env!
@@ -135,13 +164,18 @@ platform :ios do
   lane :beta do
     require_env!
     asc_api_key
-    archive_and_export(destination: "generic/platform=iOS", output: "ios", extension: "ipa", platform: "ios")
-    upload_to_testflight(
-      api_key: asc_api_key,
-      ipa: lane_context[SharedValues::IPA_OUTPUT_PATH],
-      skip_waiting_for_build_processing: true,
-      distribute_external: false
-    )
+    if is_ci
+      archive_and_export(destination: "generic/platform=iOS", output: "ios", extension: "ipa", platform: "ios")
+      upload_to_testflight(
+        api_key: asc_api_key,
+        ipa: lane_context[SharedValues::IPA_OUTPUT_PATH],
+        skip_waiting_for_build_processing: true,
+        distribute_external: false
+      )
+    else
+      # Lokal wie beim Mac: Xcode lädt mit dem angemeldeten Account hoch (kein API-Upload nötig).
+      xcode_archive_and_upload(destination: "generic/platform=iOS", output: "ios", number: build_number("ios"))
+    end
     UI.success("Build #{build_number("ios")} ist bei App Store Connect. Nach der Verarbeitung (~10–20 Min.) erscheint er in TestFlight.")
   end
 end
@@ -154,31 +188,8 @@ platform :mac do
     # build_app hält das Multiplattform-Target für iOS und erwartet eine .ipa – daher direkt xcodebuild:
     # archivieren und per Export-Ziel „upload“ zu App Store Connect schicken.
     setup_ci if is_ci
-    generate_project
     number = build_number("osx")
-    out = File.join(ROOT, "build", "mac")
-    FileUtils.rm_rf(out)
-    FileUtils.mkdir_p(out)
-    archive = File.join(out, "Kopfstimme.xcarchive")
-    options = File.join(out, "ExportOptions.plist")
-    File.write(options, <<~PLIST)
-      <?xml version="1.0" encoding="UTF-8"?>
-      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-      <plist version="1.0"><dict>
-        <key>method</key><string>app-store-connect</string>
-        <key>destination</key><string>upload</string>
-        <key>signingStyle</key><string>automatic</string>
-        <key>teamID</key><string>#{ENV['TEAM_ID']}</string>
-        <key>uploadSymbols</key><true/>
-        <key>manageAppVersionAndBuildNumber</key><false/>
-      </dict></plist>
-    PLIST
-    project = File.join(ROOT, PROJECT)
-    sh("xcodebuild archive -project #{project.shellescape} -scheme #{SCHEME} -configuration Release " \
-       "-destination generic/platform=macOS -archivePath #{archive.shellescape} #{signing_flags} " \
-       "DEVELOPMENT_TEAM=#{ENV['TEAM_ID']} CURRENT_PROJECT_VERSION=#{number} CODE_SIGN_STYLE=Automatic -quiet")
-    sh("xcodebuild -exportArchive -archivePath #{archive.shellescape} -exportOptionsPlist #{options.shellescape} " \
-       "-exportPath #{out.shellescape} #{signing_flags} -quiet")
+    xcode_archive_and_upload(destination: "generic/platform=macOS", output: "mac", number: number)
     UI.success("Mac-Build #{number} ist bei App Store Connect. Nach der Verarbeitung erscheint er in TestFlight.")
   end
 end
