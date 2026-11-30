@@ -143,7 +143,18 @@ public actor ClaudeClient {
                     var attempt = 0
                     var bytes: URLSession.AsyncBytes
                     while true {
-                        let (stream, response) = try await session.bytes(for: urlRequest)
+                        let stream: URLSession.AsyncBytes
+                        let response: URLResponse
+                        do {
+                            (stream, response) = try await session.bytes(for: urlRequest)
+                        } catch {
+                            // Netzfehler vor dem ersten Byte: wie in `send` wiederholen.
+                            guard attempt < maxRetries, ClaudeClient.isRetryableNetworkError(error) else { throw error }
+                            attempt += 1
+                            try await Task.sleep(for: ClaudeClient.retryDelay(attempt: attempt, retryAfter: nil,
+                                                                              base: retryBaseDelay))
+                            continue
+                        }
                         guard let http = response as? HTTPURLResponse else {
                             throw KopfstimmeError.http(status: 0, message: "Keine HTTP-Antwort")
                         }
@@ -163,17 +174,25 @@ public actor ClaudeClient {
                             attempt: attempt, retryAfter: http.value(forHTTPHeaderField: "retry-after"), base: retryBaseDelay))
                     }
                     var parser = ClaudeSSEParser()
-                    for try await line in bytes.lines {
-                        try Task.checkCancellation()
-                        for event in try parser.consume(line: line) {
-                            if case .usage(let usage) = event { await self.record(usage, model: model) }
-                            continuation.yield(event)
-                        }
+                    // Verbrauch inkrementell buchen (message_start sofort, danach nur Deltas), damit auch
+                    // abgebrochene oder abgerissene Streams im Hauptbuch landen. Das `.usage`-Event am Ende
+                    // trägt weiterhin die Gesamtsumme und wird nicht noch einmal gebucht.
+                    func bill() async {
+                        let usage = parser.takeUnbilledUsage()
+                        if usage != Usage() { await self.record(usage, model: model) }
                     }
-                    try Task.checkCancellation()
-                    for event in try parser.finish() {
-                        if case .usage(let usage) = event { await self.record(usage, model: model) }
-                        continuation.yield(event)
+                    do {
+                        for try await line in bytes.lines {
+                            try Task.checkCancellation()
+                            let events = try parser.consume(line: line)
+                            await bill()
+                            for event in events { continuation.yield(event) }
+                        }
+                        try Task.checkCancellation()
+                        for event in try parser.finish() { continuation.yield(event) }
+                    } catch {
+                        await bill()
+                        throw error
                     }
                     if parser.lastStopReason == StopReason.refusal {
                         throw KopfstimmeError.refusal(category: parser.stopDetails?.category,

@@ -11,6 +11,8 @@ public struct ClaudeSSEParser: Sendable {
     /// Nur bei `stop_reason == "refusal"` befüllt.
     public private(set) var stopDetails: StopDetails?
     private var finished = false
+    /// Bereits ans Kosten-Hauptbuch gemeldeter Stand (siehe `takeUnbilledUsage`).
+    private var billedUsage = Usage()
 
     public init() {}
 
@@ -22,6 +24,30 @@ public struct ClaudeSSEParser: Sendable {
         var payload = line.dropFirst(5)
         if payload.first == " " { payload = payload.dropFirst() }
         return try handle(json: String(payload))
+    }
+
+    /// Bisher bekannter Verbrauch (message_start, ggf. von message_delta überholt – dessen Zähler sind kumulativ).
+    public var knownUsage: Usage {
+        Usage(
+            inputTokens: max(startUsage.inputTokens, deltaUsage.inputTokens),
+            outputTokens: max(startUsage.outputTokens, deltaUsage.outputTokens),
+            cacheReadInputTokens: max(startUsage.cacheReadInputTokens, deltaUsage.cacheReadInputTokens),
+            cacheCreationInputTokens: max(startUsage.cacheCreationInputTokens, deltaUsage.cacheCreationInputTokens)
+        )
+    }
+
+    /// Noch nicht gebuchter Verbrauch seit dem letzten Aufruf (nie negativ). Der Client bucht so schon den
+    /// message_start-Stand sofort – auch abgebrochene Streams werden abgerechnet – und später nur noch das Delta.
+    public mutating func takeUnbilledUsage() -> Usage {
+        let known = knownUsage
+        let delta = Usage(
+            inputTokens: max(0, known.inputTokens - billedUsage.inputTokens),
+            outputTokens: max(0, known.outputTokens - billedUsage.outputTokens),
+            cacheReadInputTokens: max(0, known.cacheReadInputTokens - billedUsage.cacheReadInputTokens),
+            cacheCreationInputTokens: max(0, known.cacheCreationInputTokens - billedUsage.cacheCreationInputTokens)
+        )
+        billedUsage = known
+        return delta
     }
 
     /// Der zuletzt gemeldete stop_reason.
@@ -100,12 +126,6 @@ public struct ClaudeSSEParser: Sendable {
 
     private mutating func finalEvents() -> [StreamEvent] {
         finished = true
-        let usage = Usage(
-            inputTokens: max(startUsage.inputTokens, deltaUsage.inputTokens),
-            outputTokens: max(startUsage.outputTokens, deltaUsage.outputTokens),
-            cacheReadInputTokens: max(startUsage.cacheReadInputTokens, deltaUsage.cacheReadInputTokens),
-            cacheCreationInputTokens: max(startUsage.cacheCreationInputTokens, deltaUsage.cacheCreationInputTokens)
-        )
-        return [.usage(usage), .stop(reason: stopReason)]
+        return [.usage(knownUsage), .stop(reason: stopReason)]
     }
 }

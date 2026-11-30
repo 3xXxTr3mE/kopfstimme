@@ -19,6 +19,16 @@ final class Draft {
     var linksText: String = ""
     var category: String?
 
+    // Kopf ausleeren
+    /// Lose, getippte oder diktierte Gedanken – Rohstoff fürs Briefing. Wird nie von der KI umgeschrieben.
+    var thoughts: String = ""
+    /// Zuletzt an `thoughts` geändert (Tippen, Diktat, beantwortete Rückfrage).
+    var thoughtsUpdatedAt: Date?
+    /// Zuletzt per „Gedanken sortieren“ ins Briefing übernommen.
+    var thoughtsExtractedAt: Date?
+    /// Letztes `BriefingExtraction` als JSON – offene Rückfragen (beantwortete werden daraus entfernt).
+    var extractionData: Data?
+
     // KI-Ergebnisse
     var outlineData: Data?
     var markdown: String = ""
@@ -51,6 +61,12 @@ final class Draft {
     /// Titel, mit dem zuletzt angelegt wurde (Fallback der Duplikat-Prüfung).
     var wpCreateTitle: String = ""
     var wpCreateStartedAt: Date?
+    /// Host des Blogs (ohne `www.`, klein), zu dem `wpPostID`, `wpLink` und die Medien-IDs der Anhänge gehören.
+    /// `nil` = unbekannt (Altbestand) – wird beim nächsten erfolgreichen Upload/Abgleich gesetzt.
+    var wpSiteHost: String?
+    /// Gerät, das gerade schreibt (`DeviceIdentity.id`), solange `phase == .writing`. Damit repariert der Start
+    /// nur eigene hängengebliebene Schreibvorgänge – nicht die eines anderen Geräts, das per iCloud mitläuft.
+    var writingDeviceID: String?
     var scheduledAt: Date?
     /// Vorgemerkter Erscheinungstag im Redaktionsplan (nur lokal – in WordPress noch nicht geplant).
     var plannedDate: Date?
@@ -65,6 +81,11 @@ final class Draft {
         self.updatedAt = Date()
         self.phaseRaw = phase.rawValue
         self.topic = topic
+        // Getippte Ideen sind lose Gedanken – Rohstoff für „Gedanken sortieren“.
+        if phase == .idea, !topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.thoughts = topic
+            self.thoughtsUpdatedAt = Date()
+        }
     }
 }
 
@@ -75,6 +96,8 @@ extension Draft {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = Draft(phase: .idea, topic: topic(from: text))
         draft.notes = text
+        draft.thoughts = text
+        draft.thoughtsUpdatedAt = Date()
         return draft
     }
 

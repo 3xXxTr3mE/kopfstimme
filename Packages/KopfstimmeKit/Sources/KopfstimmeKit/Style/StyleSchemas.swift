@@ -50,11 +50,7 @@ enum StyleSchemas {
 
     /// Mit Kategorienliste wird `category` auf diese Werte + "" (= keine passende) beschränkt.
     static func metadata(categories: [String]) -> JSONValue {
-        let cleaned = categories
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var unique: [String] = []
-        for c in cleaned where !unique.contains(c) { unique.append(c) }
+        let unique = uniqueCategories(categories)
         return object([
             "titleOptions": array(string),
             "excerpt": string,
@@ -73,6 +69,35 @@ enum StyleSchemas {
     static let learnings: JSONValue = object([
         "learnings": array(string)
     ])
+
+    /// „Kopf ausleeren“: Briefing-Vorschlag + Rückfragen. `mood` ist eine `Mood` oder "" (keine erkennbare Stimmung),
+    /// `category` mit Kategorienliste auf diese Werte + "" beschränkt.
+    static func extraction(categories: [String]) -> JSONValue {
+        let unique = uniqueCategories(categories)
+        return object([
+            "topic": string,
+            "notes": string,
+            "personalMoment": string,
+            "mood": stringEnum(Mood.allCases.map(\.rawValue) + [""]),
+            "length": stringEnum(TargetLength.allCases.map(\.rawValue)),
+            "links": array(string),
+            "category": unique.isEmpty ? string : stringEnum(unique + [""]),
+            "questions": array(object([
+                "text": string,
+                "field": stringEnum(FollowUpQuestion.Field.allCases.map(\.rawValue))
+            ]))
+        ])
+    }
+
+    /// Getrimmt, ohne Leere, ohne Duplikate, Reihenfolge erhalten.
+    static func uniqueCategories(_ categories: [String]) -> [String] {
+        var unique: [String] = []
+        for c in categories.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        where !c.isEmpty && !unique.contains(c) {
+            unique.append(c)
+        }
+        return unique
+    }
 }
 
 // MARK: - Wire-Typen (exakt passend zu den Schemas, camelCase)
@@ -211,5 +236,75 @@ struct LearningsWire: Decodable, Sendable, Equatable {
             if result.count == 5 { break }
         }
         return result
+    }
+}
+
+struct BriefingExtractionWire: Decodable, Sendable, Equatable {
+    struct Question: Decodable, Sendable, Equatable {
+        var text: String
+        var field: String
+    }
+    var topic: String
+    var notes: String
+    var personalMoment: String
+    var mood: String
+    var length: String
+    var links: [String]
+    var category: String
+    var questions: [Question]
+
+    /// Lokale Nachbearbeitung – das Modell schlägt vor, der Code entscheidet:
+    /// - `existing` hat Vorrang: nicht-leere Felder bleiben, bei `notes` werden nur neue Zeilen angehängt.
+    /// - Links nur, wenn sie wörtlich in `thoughts` stehen; alle dort gefundenen http(s)-URLs kommen dazu.
+    /// - Kategorie nur aus `categories` (sonst bleibt die vorhandene bzw. nil).
+    /// - Stimmung "" → `moodDetected == false`, `existing.mood` bleibt.
+    /// - Länge „mittel“ gilt als „kein Hinweis“ → `existing.length` bleibt.
+    /// - Höchstens 3 Rückfragen, ohne Leere und Duplikate.
+    func extraction(thoughts: String, existing: Briefing, categories: [String]) -> BriefingExtraction {
+        func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        var briefing = existing
+
+        if trim(existing.topic).isEmpty { briefing.topic = trim(topic) }
+        if trim(existing.personalMoment).isEmpty { briefing.personalMoment = trim(personalMoment) }
+        briefing.notes = BriefingExtraction.mergeNotes(existing: existing.notes, extracted: notes)
+
+        let detectedMood = Mood(rawValue: trim(mood).lowercased())
+        if let detectedMood { briefing.mood = detectedMood }
+
+        if let detectedLength = TargetLength(rawValue: trim(length).lowercased()), detectedLength != .mittel {
+            briefing.length = detectedLength
+        }
+
+        briefing.links = BriefingExtraction.mergeLinks(existing: existing.links, proposed: links, thoughts: thoughts)
+
+        if trim(existing.category ?? "").isEmpty {
+            let wanted = trim(category).lowercased()
+            briefing.category = wanted.isEmpty
+                ? nil
+                : SchemaCategories.match(wanted, in: categories)
+        }
+
+        var result: [FollowUpQuestion] = []
+        for q in questions {
+            let text = trim(q.text)
+            guard !text.isEmpty,
+                  !result.contains(where: { TextTools.comparisonKey($0.text) == TextTools.comparisonKey(text) })
+            else { continue }
+            let field = FollowUpQuestion.Field(rawValue: trim(q.field)) ?? .notes
+            result.append(FollowUpQuestion(text: text, field: field))
+            if result.count == BriefingExtraction.maxQuestions { break }
+        }
+
+        return BriefingExtraction(briefing: briefing, moodDetected: detectedMood != nil, questions: result)
+    }
+}
+
+enum SchemaCategories {
+    /// Kanonischer Name aus der Liste (Groß-/Kleinschreibung egal), sonst nil.
+    static func match(_ wanted: String, in categories: [String]) -> String? {
+        let key = wanted.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        return StyleSchemas.uniqueCategories(categories).first { $0.lowercased() == key }
     }
 }

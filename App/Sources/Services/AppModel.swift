@@ -46,6 +46,10 @@ final class AppModel {
     private(set) var styleLearningProgress: Double?
     /// Claude liefert schon Text – ab dann zählt der Text statt der Uhr.
     @ObservationIgnored private var styleDossierIsWriting = false
+    /// Läuft gerade „Stil lernen“? Ein zweiter Start wird dann ignoriert (Views: Button sperren).
+    private(set) var isLearningStyle = false
+    /// Zählt Lern-Läufe hoch: Fortschritts-Events eines beendeten Laufs werden daran erkannt und verworfen.
+    @ObservationIgnored private var styleLearningGeneration = 0
     /// Die gerade arbeitende Pipeline (für die Statuskapsel auf dem iPhone).
     var activePipeline: DraftPipeline?
     /// Wird von „Neuer Post“ (⌘N, Kapsel) gesetzt und von der Entwurfsliste eingelöst.
@@ -163,18 +167,45 @@ final class AppModel {
     func saveClaudeKey(_ rawKey: String) async throws {
         let key = rawKey.trimmed
         let client = ClaudeClient(apiKey: key)
+        let previousState = claudeState
+        let hadWorkingKey = claude != nil
         claudeState = .checking
         do {
             try await client.validateKey()
             try keychain.set(key, for: .claudeAPIKey)
         } catch {
-            claudeState = .failed(userMessage(for: error))
-            throw error
+            if isCancellation(error) {
+                claudeState = previousState
+                throw error
+            }
+            // Vorübergehend (Netz, Überlastung): nicht „ungültig“ nennen. Ein gespeicherter Key bleibt unangetastet.
+            let failure: Error = Self.isTransientCheckFailure(error)
+                ? AppError.keyCheckUnavailable(userMessage(for: error))
+                : error
+            // Lief schon ein gültiger Key, bleibt sein Zustand sichtbar – der Fehler geht nur an den Aufrufer.
+            claudeState = hadWorkingKey ? previousState : .failed(userMessage(for: failure))
+            throw failure
         }
         claude = client
         claudeKey = key
         claudeKeyHint = String(key.suffix(4))
         claudeState = .connected("Key funktioniert")
+    }
+
+    /// Fehler, bei denen der Key trotzdem stimmen kann (Netz weg, 429, 5xx, Überlastung).
+    nonisolated static func isTransientCheckFailure(_ error: any Error) -> Bool {
+        if let urlError = error as? URLError {
+            return [.timedOut, .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet,
+                    .dnsLookupFailed, .cannotFindHost, .secureConnectionFailed, .internationalRoamingOff,
+                    .dataNotAllowed, .callIsActive].contains(urlError.code)
+        }
+        guard let kit = error as? KopfstimmeError else { return false }
+        switch kit {
+        case .http(let status, _): return ClaudeClient.isRetryable(status: status, error: nil)
+        case .claude: return ClaudeClient.isRetryable(status: 0, error: kit)
+        case .incomplete: return true
+        default: return false
+        }
     }
 
     func removeClaudeKey() {
@@ -256,9 +287,11 @@ final class AppModel {
         corpus = []
         corpusUpdatedAt = nil
         setAuthorProfile(.neutral)
-        Task {
-            if let client { try? await client.revokeCurrentApplicationPassword() }
-            await clearCorpus()
+        // Sofort von der Platte – ein späteres Löschen könnte sonst den Cache eines neu verbundenen Blogs treffen.
+        CorpusStore.clearSynchronously()
+        // Nur der Widerruf darf nachlaufen (Netz).
+        if let client {
+            Task { try? await client.revokeCurrentApplicationPassword() }
         }
     }
 
@@ -266,6 +299,11 @@ final class AppModel {
         corpus = []
         corpusUpdatedAt = nil
         await corpusStore.clear()
+    }
+
+    /// Host des verbundenen Blogs (wie `bareHost`), `nil` ohne Verbindung.
+    var currentSiteHost: String? {
+        wordpressCredentials.map { Self.bareHost($0.siteURL) }
     }
 
     /// Wurde der Blog gewechselt, seit das Dossier gelernt wurde? Dann muss es neu gelernt werden.
@@ -327,7 +365,11 @@ final class AppModel {
     /// Lädt bei Bedarf den Korpus und lässt Opus ein neues Stil-Dossier schreiben.
     /// Bestehende Lernnotizen und Lieblingsbeispiele bleiben erhalten.
     func learnStyle(into profile: StyleProfile) async throws {
+        guard !isLearningStyle else { return }
         guard let engine = styleEngine else { throw AppError.claudeMissing }
+        isLearningStyle = true
+        styleLearningGeneration += 1
+        let generation = styleLearningGeneration
         KeepAwake.begin()
         let started = Date.now
         styleDossierIsWriting = false
@@ -335,8 +377,8 @@ final class AppModel {
         let ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
-                guard let self, !self.styleDossierIsWriting, self.styleLearningProgress != nil,
-                      self.styleLearningProgress! >= 0.15 else { continue }
+                guard let self, self.isStyleRunCurrent(generation), !self.styleDossierIsWriting,
+                      let progress = self.styleLearningProgress, progress >= 0.15 else { continue }
                 let seconds = Date.now.timeIntervalSince(started)
                 self.raiseStyleProgress(0.15 + 0.30 * (1 - exp(-seconds / 70)))
             }
@@ -345,6 +387,8 @@ final class AppModel {
             ticker.cancel()
             styleLearningStatus = nil
             styleLearningProgress = nil
+            styleDossierIsWriting = false
+            isLearningStyle = false
             KeepAwake.end()
         }
         styleLearningProgress = 0.02
@@ -357,7 +401,8 @@ final class AppModel {
         let expected = Double(StyleEngine.expectedDossierCharacters)
         let fresh = try await engine.buildDossier(from: Array(corpus.prefix(40)), blogName: authorProfile.blogName) { [weak self] event in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                // Nachzügler eines beendeten Laufs dürfen die Anzeige nicht wiederbeleben.
+                guard let self, self.isStyleRunCurrent(generation) else { return }
                 switch event {
                 case .analyzing(let count):
                     self.styleLearningStatus = "Claude analysiert \(count) Posts…"
@@ -385,6 +430,10 @@ final class AppModel {
         styleNeedsRelearn = false
     }
 
+    private func isStyleRunCurrent(_ generation: Int) -> Bool {
+        isLearningStyle && styleLearningGeneration == generation
+    }
+
     /// Fortschritt läuft nie rückwärts.
     private func raiseStyleProgress(_ value: Double) {
         styleLearningProgress = max(styleLearningProgress ?? 0, min(value, 1))
@@ -406,6 +455,11 @@ final class AppModel {
         guard let pipeline = pipelines.removeValue(forKey: draftID) else { return }
         await pipeline.cancelAndWait()
         if activePipeline === pipeline { activePipeline = nil }
+    }
+
+    /// Läuft für den Entwurf gerade ein Pipeline-Schritt?
+    func isPipelineRunning(for draftID: UUID) -> Bool {
+        pipelines[draftID]?.isRunning ?? false
     }
 
     /// Wartet auf einen laufenden Schritt des Entwurfs (z. B. bevor Material gelöscht wird).

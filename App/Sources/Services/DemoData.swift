@@ -12,15 +12,21 @@ import KopfstimmeKit
 /// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.
 /// - `-demoPlan calendar|ideas|live` – Bereich im Plan-Tab (iPhone).
 /// - `-demoCalendar month|agenda` – Ansicht des Redaktionsplans.
+/// - `-demoDump YES` – „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und
+///   zwei offenen Rückfragen; dazu ein zweiter Entwurf nur mit unsortierten Gedanken
+///   (öffnen mit `-demoOpenTitle "Okay, also das mit"`).
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
     static var isActive: Bool { UserDefaults.standard.bool(forKey: "demo") }
     static var section: String? { isActive ? UserDefaults.standard.string(forKey: "demoSection") : nil }
-    static var opensDraft: Bool { isActive && UserDefaults.standard.bool(forKey: "demoOpen") }
+    static var opensDraft: Bool {
+        isActive && (UserDefaults.standard.bool(forKey: "demoOpen") || UserDefaults.standard.bool(forKey: "demoDump"))
+    }
     static var showsInspector: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoInspector") }
     static var planSegment: String? { isActive ? UserDefaults.standard.string(forKey: "demoPlan") : nil }
     static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
+    static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
     #else
     static let isActive = false
     static let section: String? = nil
@@ -28,6 +34,7 @@ enum DemoData {
     static let showsInspector = false
     static let planSegment: String? = nil
     static let calendarMode: String? = nil
+    static let showsThoughtsDump = false
     #endif
 
     /// Blog-Funktionen wie bei einem Blog mit Jetpack und „Share on Mastodon“ (nur im Demo-Modus).
@@ -40,8 +47,11 @@ enum DemoData {
 
     /// Titel (oder Thema) des Entwurfs, den `-demoOpen` öffnet.
     static var openTitle: String {
-        UserDefaults.standard.string(forKey: "demoOpenTitle") ?? editingTitle
+        UserDefaults.standard.string(forKey: "demoOpenTitle") ?? (showsThoughtsDump ? dumpTopic : editingTitle)
     }
+
+    /// Thema des sortierten „Kopf ausleeren“-Beispiels (`-demoDump`).
+    static let dumpTopic = "Drei Monate mit der Handmühle"
 
     /// Titel des Beispielentwurfs im Feinschliff.
     static let editingTitle = "Warum ich wieder mit der Kamera spazieren gehe"
@@ -50,6 +60,7 @@ enum DemoData {
     /// Der Entwurf, den `-demoOpen` öffnet – Ideen, Briefings und Gliederungen haben noch keinen Titel.
     static func isOpenTarget(_ draft: Draft) -> Bool {
         draft.title == openTitle || draft.topic == openTitle
+            || (draft.topic.isEmpty && !openTitle.isEmpty && draft.thoughts.hasPrefix(openTitle))
     }
 
     @MainActor
@@ -126,7 +137,56 @@ enum DemoData {
         published.updatedAt = .now.addingTimeInterval(-10 * day)
         context.insert(published)
 
+        if showsThoughtsDump { insertThoughtsDump(into: context) }
+
         try? context.save()
         return container
+    }
+
+    /// Zwei Entwürfe für „Kopf ausleeren“: einer sortiert mit offenen Rückfragen, einer nur mit Gedanken.
+    @MainActor
+    private static func insertThoughtsDump(into context: ModelContext) {
+        let sorted = Draft(phase: .briefing, topic: dumpTopic)
+        sorted.thoughts = """
+        Okay, also ich will was über meine Kaffeemühle schreiben. Die Comandante C40, hab ich mir im August gekauft, \
+        hat 249 Euro gekostet, was ehrlich gesagt ziemlich viel ist für eine Mühle, die man mit der Hand drehen muss. \
+        Aber äh, das ist genau der Punkt irgendwie. Morgens dieses Drehen, so vierzig Sekunden, das ist wie so ein \
+        kleines Ritual geworden. Vorher hatte ich die elektrische von Graef, die war laut und hat immer so gestaubt.
+
+        Was mich genervt hat am Anfang: der Mahlgrad. Man zählt Klicks, und für Espresso ist das echt fummelig. \
+        Hab dann die Red-Clix-Achse nachgekauft, gibt's hier: https://www.comandantegrinder.com/red-clix \
+        Und ich glaub, das Gefühl ist eigentlich: Ich bin morgens ruhiger. Klingt kitschig, ist aber so.
+        """
+        sorted.notes = """
+        - Comandante C40, gekauft im August, 249 Euro
+        - vorher elektrische Mühle von Graef: laut, staubig
+        - Mahlen dauert ca. 40 Sekunden – ist zum Morgenritual geworden
+        - Mahlgrad per Klicks, für Espresso fummelig → Red-Clix-Achse nachgekauft
+        """
+        sorted.personalMoment = "Ich bin morgens ruhiger, seit ich von Hand mahle."
+        sorted.mood = .nachdenklich
+        sorted.linksText = "https://www.comandantegrinder.com/red-clix"
+        sorted.thoughtsUpdatedAt = .now.addingTimeInterval(-900)
+        sorted.thoughtsExtractedAt = .now.addingTimeInterval(-600)
+        sorted.extraction = BriefingExtraction(
+            briefing: sorted.briefing, moodDetected: true,
+            questions: [
+                FollowUpQuestion(text: "Was hat die Red-Clix-Achse gekostet, und hat sie das Problem wirklich gelöst?",
+                                 field: .notes),
+                FollowUpQuestion(text: "Gab es einen bestimmten Morgen, an dem dir das Ritual zum ersten Mal aufgefallen ist?",
+                                 field: .personalMoment)
+            ])
+        sorted.updatedAt = .now.addingTimeInterval(-600)
+        context.insert(sorted)
+
+        let unsorted = Draft(phase: .briefing)
+        unsorted.thoughts = """
+        Okay, also das mit dem Balkonkraftwerk muss ich aufschreiben. Zwei Module, 800 Watt, seit Mai dran. \
+        Laut App 412 Kilowattstunden bis jetzt, das sind bei unserem Tarif so um die 130 Euro. Hätte ich nicht gedacht. \
+        Und der Vermieter war am Ende total entspannt, obwohl ich vorher echt Bammel hatte.
+        """
+        unsorted.thoughtsUpdatedAt = .now.addingTimeInterval(-120)
+        unsorted.updatedAt = .now.addingTimeInterval(-120)
+        context.insert(unsorted)
     }
 }

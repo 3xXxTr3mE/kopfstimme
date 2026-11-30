@@ -34,6 +34,7 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case incomplete(String)                                 // max_tokens erreicht / Stream ohne message_stop
     case insecureSite(String)                               // Blog nur per http
     case siteMismatch(expected: String, actual: String)     // WP-Freigabe von anderem Host
+    case noThoughts                                          // „Kopf ausleeren“ ohne Gedanken, kein Request
     public var errorDescription: String? { get }   // deutsch, menschenlesbar
 }
 ```
@@ -182,15 +183,22 @@ public actor ClaudeClient {
     /// send + Fortsetzung nach pause_turn (Antwort-Blöcke als .raw-Assistant-Nachricht anhängen); Text verkettet,
     /// Usage summiert; nach `maxContinuations` → `.incomplete`.
     public func sendResolvingPauses(_ request: MessagesRequest, maxContinuations: Int = 4) async throws -> MessagesResponse
-    /// Server-Sent Events von /v1/messages mit "stream": true. Wirft `.refusal` nach dem Stop-Event bei Ablehnung
-    /// und `.incomplete`, wenn der Stream ohne message_stop endet. max_tokens kommt als `.stop(reason:)`.
+    /// Server-Sent Events von /v1/messages mit "stream": true. max_tokens kommt als `.stop(reason:)`.
+    /// Ablehnung: Der Stream liefert ggf. schon Text (`.textDelta`), danach `.usage` und `.stop(reason: "refusal")`
+    /// und endet dann immer mit dem Fehler `.refusal(category:explanation:)` – nie mit einem normalen Ende.
+    /// Der Aufrufer muss bereits empfangenen Text bei `.refusal` verwerfen (er ist kein gültiges Ergebnis).
+    /// Endet der Stream ohne message_stop → `.incomplete`. Netzfehler vor dem ersten Byte (Timeout, Verbindung
+    /// verloren, kein Netz, DNS) und 408/409/429/5xx werden wie bei `send` bis `maxRetries` wiederholt;
+    /// nach dem ersten Byte wird nie wiederholt.
     public nonisolated func stream(_ request: MessagesRequest) -> AsyncThrowingStream<StreamEvent, Error>
     /// Strukturierte Antwort: send mit jsonSchema, dann JSONDecoder auf den Text. max_tokens → `.incomplete`.
     public func sendJSON<T: Decodable & Sendable>(_ request: MessagesRequest, as type: T.Type) async throws -> T
     /// Billiger Ping (haiku, 16 Token, effort low) zum Prüfen des API-Keys.
     public func validateKey() async throws
-    /// Laufendes Kosten-Hauptbuch: jede send/sendJSON-Antwort und das finale .usage-Event von stream
-    /// werden mit dem Modell der jeweiligen Anfrage verbucht (auch validateKey und StyleEngine-Aufrufe).
+    /// Laufendes Kosten-Hauptbuch: jede send/sendJSON-Antwort wird mit dem Modell der jeweiligen Anfrage verbucht
+    /// (auch validateKey und StyleEngine-Aufrufe). Streams buchen inkrementell: der Stand aus message_start sofort,
+    /// danach nur noch das Delta aus message_delta – abgebrochene oder abgerissene Streams sind also abgerechnet.
+    /// Das finale `.usage`-Event trägt die Gesamtsumme des Streams (nur zur Info, wird nicht doppelt gebucht).
     public private(set) var totalUsage: Usage            // startet bei Usage()
     public private(set) var totalCostUSD: Double         // startet bei 0, Summe von estimatedCostUSD(model:)
     public func resetLedger()
@@ -404,7 +412,8 @@ public struct AuthorProfile: Sendable, Codable, Equatable {
 /// Alle Anfragen ohne Sampling-Parameter, mit explizitem effort:
 /// Dossier Opus high/32k · Material Sonnet low/16k (+pause_turn) · Gliederung Sonnet high/16k ·
 /// Entwurf Sonnet high/64k (Stream) · Kritik Opus high/24–48k · Metadaten Haiku low/8k ·
-/// Umschreiben Sonnet high/16–48k (max_tokens → `.incomplete`) · Lernen Opus medium/16k.
+/// Umschreiben Sonnet high/16–48k (max_tokens → `.incomplete`) · Lernen Opus medium/16k ·
+/// Kopf ausleeren Sonnet low/16k (ohne Dossier, Structured Output).
 public struct StyleEngine: Sendable {
     public init(client: ClaudeClient, author: AuthorProfile = .neutral)
     public let author: AuthorProfile
@@ -443,6 +452,47 @@ public enum QuickRewrite: String, Sendable, CaseIterable, Identifiable {
     public var symbol: String { get }
 }
 ```
+
+### Kopf ausleeren (`Style/BriefingExtraction.swift`)
+
+Aus losen, getippten oder diktierten Gedanken macht Claude einen Briefing-Vorschlag plus Rückfragen.
+
+```swift
+public struct FollowUpQuestion: Sendable, Codable, Equatable, Identifiable {
+    public enum Field: String, Sendable, Codable, CaseIterable { case topic, notes, personalMoment }
+    public var id: UUID
+    public var text: String
+    public var field: Field               // wohin die Antwort gehört
+    public init(id: UUID = UUID(), text: String, field: Field)
+}
+
+public struct BriefingExtraction: Sendable, Codable, Equatable {
+    public var briefing: Briefing         // bereits mit `existing` zusammengeführt
+    public var moodDetected: Bool         // false → briefing.mood ist die vorhandene Stimmung
+    public var questions: [FollowUpQuestion] // 0–3
+    public init(briefing: Briefing, moodDetected: Bool, questions: [FollowUpQuestion])
+}
+
+extension StyleEngine {
+    /// Sonnet (effort low), Structured Output, ohne Stil-Dossier.
+    public func extractBriefing(from thoughts: String, existing: Briefing = Briefing(),
+                                attachments: [BriefingAttachment] = [],
+                                categories: [String] = []) async throws -> BriefingExtraction
+}
+```
+
+Regeln (lokal im Kit durchgesetzt, nicht nur im Prompt):
+- `existing` hat Vorrang: nicht-leeres `topic`, `personalMoment`, `category` bleiben; bei `notes` werden nur neue
+  Stichpunkte („- …“) angehängt, die noch nicht vorkommen.
+- `links` = vorhandene Links + vorgeschlagene, die NSDataDetector wörtlich in `thoughts` findet + alle dort gefundenen
+  http(s)-URLs (ohne Duplikate). Erfundene Links werden verworfen.
+- `category` nur aus `categories` (kanonische Schreibweise), sonst nil bzw. die vorhandene.
+- Stimmung "" → `moodDetected == false`, `existing.mood` bleibt; erkannte Stimmung ersetzt `mood` (die App entscheidet
+  per `moodDetected`, ob sie den Vorschlag übernimmt).
+- Länge „mittel“ gilt als „kein Hinweis“ → `existing.length` bleibt; „kurz“/„lang“ werden übernommen.
+- Höchstens 3 Rückfragen (leere und doppelte fallen weg).
+- Fehler: leere/nur-Whitespace-`thoughts` → `.noThoughts` ohne Netzwerkaufruf;
+  max_tokens → `.incomplete`; Ablehnung → `.refusal`.
 
 
 ## Blog-Funktionen (`WordPress/WordPressFeatures.swift`)

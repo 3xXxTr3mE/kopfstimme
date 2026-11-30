@@ -17,6 +17,8 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case insecureSite(String)
     /// Die WordPress-Freigabe kam von einer anderen Adresse als angefragt.
     case siteMismatch(expected: String, actual: String)
+    /// „Kopf ausleeren“ ohne Gedanken (leer oder nur Leerzeichen) – es wurde nichts an Claude geschickt.
+    case noThoughts
 
     public var errorDescription: String? {
         switch self {
@@ -74,6 +76,8 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
             return "„\(host)“ ist nur per http erreichbar. Kopfstimme verbindet sich aus Sicherheitsgründen nur über https – richte bitte ein SSL-Zertifikat ein."
         case .siteMismatch(let expected, let actual):
             return "Die Freigabe kam von „\(actual)“, angefragt war aber „\(expected)“. Aus Sicherheitsgründen hab ich nichts gespeichert."
+        case .noThoughts:
+            return "Da steht noch nichts. Tipp oder sprich erst ein paar Gedanken ein."
         }
     }
 }

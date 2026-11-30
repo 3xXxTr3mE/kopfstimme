@@ -14,8 +14,30 @@ extension AppModel {
         let overdue = ((try? context.fetch(FetchDescriptor<Draft>())) ?? []).filter { draft in
             draft.phase == .scheduled && draft.wpPostID != nil && (draft.scheduledAt ?? .distantFuture) < now
         }
+        let host = currentSiteHost
         for draft in overdue {
-            guard let id = draft.wpPostID, let post = try? await wordpress.fetchPost(id: id) else { continue }
+            guard let id = draft.wpPostID else { continue }
+            // Post eines anderen Blogs: hier nicht nachfragen (die ID meint dort einen anderen Post).
+            if let stored = draft.wpSiteHost, stored != host { continue }
+            guard !isPipelineRunning(for: draft.id) else { continue }
+            let post: WPPost
+            do {
+                post = try await wordpress.fetchPost(id: id)
+            } catch let error as KopfstimmeError where DraftPipeline.isMissingPost(error) {
+                guard isStillUntouched(draft, postID: id) else { continue }
+                // In WordPress gelöscht – zurück zum lokalen Entwurf.
+                draft.wpPostID = nil
+                draft.wpLink = nil
+                draft.scheduledAt = nil
+                draft.wpSiteHost = nil
+                draft.phase = draft.markdown.nonEmpty != nil ? .editing : (draft.outline != nil ? .outline : .briefing)
+                continue
+            } catch {
+                continue
+            }
+            // Während des Wartens gelöscht, bearbeitet oder von einer Pipeline übernommen? Dann nichts anfassen.
+            guard isStillUntouched(draft, postID: id) else { continue }
+            if draft.wpSiteHost == nil { draft.wpSiteHost = host }
             switch post.status {
             case .publish:
                 draft.phase = .published
@@ -32,5 +54,11 @@ extension AppModel {
 
         let isStale = corpusUpdatedAt.map { now.timeIntervalSince($0) > 6 * 3_600 } ?? true
         if isStale { _ = try? await refreshCorpus() }
+    }
+
+    /// Nach einem `await`: Entwurf noch da, noch derselbe Post, noch „geplant“ und keine Pipeline am Werk.
+    private func isStillUntouched(_ draft: Draft, postID: Int) -> Bool {
+        draft.modelContext != nil && !draft.isDeleted && draft.wpPostID == postID
+            && draft.phase == .scheduled && !isPipelineRunning(for: draft.id)
     }
 }

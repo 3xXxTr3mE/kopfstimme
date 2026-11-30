@@ -78,6 +78,13 @@ extension DraftAttachment {
         wpMediaJSON = JSONCoding.encode(media)
     }
 
+    /// Medien-Cache verwerfen (z. B. nach einem Blog-Wechsel – die IDs gehören zum alten Blog).
+    func clearMediaCache() {
+        wpMediaID = nil
+        wpSourceURL = nil
+        wpMediaJSON = nil
+    }
+
     /// Alt-Text aus dem Markdown des Entwurfs: `![Alt](kopfstimme-image://<id> "Bildunterschrift")`.
     /// `nil`, wenn das Bild dort nicht vorkommt oder der Alt-Text leer ist.
     func markdownAltText(in markdown: String) -> String? {

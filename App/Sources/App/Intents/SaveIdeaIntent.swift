@@ -31,6 +31,8 @@ struct SaveIdeaIntent: AppIntent {
         let context = ModelContainerFactory.shared.mainContext
         let draft = Draft.idea(fromTranscript: transcript)
         if let url {
+            // Auch in die Gedanken – „Gedanken sortieren“ sieht den Link dann im Zusammenhang.
+            draft.appendThoughts(url.absoluteString)
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
                 draft.linksText = url.absoluteString
             } else {

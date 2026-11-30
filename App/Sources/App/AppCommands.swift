@@ -12,6 +12,15 @@ struct DraftActions {
     var stop: @MainActor () -> Void = {}
     var isInspectorShown: Bool = false
     var toggleInspector: (@MainActor () -> Void)?
+    /// Kopf ausleeren: „Gedanken sortieren“ (⇧⌘K) – `pipeline.sortThoughts()`.
+    var canSortThoughts: Bool = false
+    var sortThoughts: @MainActor () -> Void = {}
+    /// „Los, schreib!“ (⌘↩) – `pipeline.writeDirectly()` (ggf. mit Rückfrage, wenn schon Text da ist).
+    var canWriteDirectly: Bool = false
+    var writeDirectly: @MainActor () -> Void = {}
+    /// „Erst Gliederung“ (⌥⌘↩) – `pipeline.makeOutline()`.
+    var canOutlineFirst: Bool = false
+    var outlineFirst: @MainActor () -> Void = {}
 }
 
 /// Umschalter Text ↔ Vorschau des Editors (nur, solange der Editor zu sehen ist und nicht vom Falz geteilt wird).
@@ -71,7 +80,8 @@ extension FocusedValues {
     }
 }
 
-/// Menübefehle: Neuer Post (⌘N), An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Details (⌥⌘I),
+/// Menübefehle: Neuer Post (⌘N), Gedanken sortieren (⇧⌘K), Los, schreib! (⌘↩), Erst Gliederung (⌥⌘↩),
+/// An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Details (⌥⌘I),
 /// Text/Vorschau (⌥⌘P), Neue Idee (⌘⇧N), Einsprechen (⌥⌘D), Monat blättern (⌘←/⌘→), Heute (⌘T).
 struct KopfstimmeCommands: Commands {
     let app: AppModel
@@ -113,6 +123,22 @@ struct KopfstimmeCommands: Commands {
             .disabled(ideaActions == nil)
         }
         CommandMenu("Post") {
+            Button("Gedanken sortieren") {
+                draftActions?.sortThoughts()
+            }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .disabled(draftActions?.canSortThoughts != true)
+            Button("Los, schreib!") {
+                draftActions?.writeDirectly()
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(draftActions?.canWriteDirectly != true)
+            Button("Erst Gliederung") {
+                draftActions?.outlineFirst()
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .option])
+            .disabled(draftActions?.canOutlineFirst != true)
+            Divider()
             Button("An WordPress senden") {
                 draftActions?.push()
             }

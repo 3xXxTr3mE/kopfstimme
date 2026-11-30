@@ -559,4 +559,62 @@ enum Prompts {
         </korrigierte_fassung>
         """
     }
+
+    // MARK: - 9. Kopf ausleeren (Gedanken → Briefing)
+
+    static func extractionTask(_ a: AuthorProfile) -> String {
+        let moods = Mood.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
+        return """
+        # Deine Aufgabe: Gedanken in ein Briefing sortieren
+        Du bekommst ungeordnete Gedanken von \(a.person.dat) – getippt oder diktiert, mit Füllwörtern, Sprüngen und \
+        Wiederholungen –, gesammelt für einen Beitrag für \(a.blogPhraseAccusative). Sortiere sie in die Felder des Briefings. \
+        Du schreibst keinen Beitrag und formulierst nichts schöner.
+        - topic: der Kern in höchstens 8 Wörtern, kein Titel, keine Schlagzeile.
+        - notes: alle inhaltlichen Punkte als knappe Stichpunkte, jede Zeile beginnt mit „- “. Fakten (Namen, Produkte, \
+        Zahlen, Preise, Daten, Orte) wörtlich übernehmen. Doppeltes zusammenfassen, aber nichts Inhaltliches weglassen. \
+        Füllwörter und Versprecher fallen weg.
+        - personalMoment: was das Thema mit \(a.person.dat) gemacht hat – Gefühl, Reaktion, Erlebnis –, möglichst in den \
+        eigenen Worten aus den Gedanken. Leer (""), wenn nichts Persönliches vorkommt.
+        - mood: die Stimmung, die die Gedanken tatsächlich tragen – eine von \(moods) –, sonst "".
+        - length: "kurz", "mittel" oder "lang"; "mittel", solange die Gedanken keinen Hinweis auf die Länge geben.
+        - links: nur URLs, die wörtlich in den Gedanken stehen. Keine Adressen ergänzen, raten oder vervollständigen.
+        - category: genau eine der angegebenen Kategorien, wenn eine klar passt; sonst "".
+        - questions: 0–3 kurze, konkrete Rückfragen in Du-Form, nur wenn etwas Wesentliches für den Beitrag fehlt \
+        (z. B. kein persönlicher Moment, unklares Thema, fehlende Einordnung). field gibt an, wohin die Antwort gehört: \
+        "topic", "notes" oder "personalMoment". Nichts fragen, was schon in den Gedanken oder im Briefing steht. \
+        Fehlt nichts Wesentliches, gib eine leere Liste zurück.
+
+        Ein vorhandenes Briefing gilt weiter: Ergänze nur, was neu ist, wiederhole nichts, was dort schon steht, \
+        und widersprich ihm nicht.
+
+        Erfinde nichts – keinen Fakt, kein Gefühl, kein Erlebnis, keine Person, keinen Ort, der nicht in den Gedanken steht. \
+        Anhänge (Bilder, PDFs) helfen nur beim Verstehen, worum es geht; Persönliches stammt ausschließlich aus den Gedanken. \
+        Antworte ausschließlich im vorgegebenen JSON-Format.
+        """
+    }
+
+    static func extractionUser(thoughts: String, existing: Briefing, attachments: [BriefingAttachment],
+                               categories: [String], author: AuthorProfile) -> String {
+        func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let cats = StyleSchemas.uniqueCategories(categories)
+        var text = "## Verfügbare Kategorien\n"
+        text += cats.isEmpty ? "(keine – category leer lassen)" : cats.map { "- \($0)" }.joined(separator: "\n")
+
+        var known: [String] = []
+        if !trim(existing.topic).isEmpty { known.append("**Thema:** \(trim(existing.topic))") }
+        if !trim(existing.personalMoment).isEmpty {
+            known.append("**Persönlicher Moment – was hat das mit \(author.person.dat) gemacht?**\n\(trim(existing.personalMoment))")
+        }
+        if !trim(existing.notes).isEmpty { known.append("**Notizen:**\n\(trim(existing.notes))") }
+        if let category = existing.category, !trim(category).isEmpty { known.append("**Kategorie:** \(trim(category))") }
+        text += "\n\n## Vorhandenes Briefing (gilt weiter, nur ergänzen)\n"
+        text += known.isEmpty ? "(noch leer)" : known.joined(separator: "\n\n")
+
+        if !attachments.isEmpty {
+            text += "\n\n" + attachmentList(attachments)
+        }
+
+        text += "\n\n## Gedanken\n<gedanken>\n\(trim(thoughts))\n</gedanken>"
+        return text
+    }
 }

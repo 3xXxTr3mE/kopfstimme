@@ -57,3 +57,11 @@ Modelländerung (neue Felder in `Draft`, `DraftAttachment`, `StyleProfile`):
 2. https://icloud.developer.apple.com → Container `iCloud.de.patrickrathjen.kopfstimme` → „Deploy Schema Changes…“.
 Schemaänderungen nur additiv, Production-Felder lassen sich nicht mehr löschen.
 
+Neu seit Ausbau 2026-11 (vor dem nächsten TestFlight-Build deployen), alle optional bzw. mit Standardwert:
+- `Draft.wpSiteHost` (String?) – zu welchem Blog `wpPostID` und Medien-IDs gehören
+- `Draft.writingDeviceID` (String?) – welches Gerät gerade schreibt (Start-Reparatur)
+- `Draft.thoughts` (String, "") – „Kopf ausleeren“: lose Gedanken
+- `Draft.thoughtsUpdatedAt` (Date?) – zuletzt an den Gedanken geändert
+- `Draft.thoughtsExtractedAt` (Date?) – zuletzt sortiert
+- `Draft.extractionData` (Data?) – letztes Sortier-Ergebnis inkl. offener Rückfragen (JSON)
+

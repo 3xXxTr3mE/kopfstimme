@@ -8,7 +8,7 @@ import KopfstimmeKit
 @Observable @MainActor
 final class DraftPipeline {
     enum Step: Equatable {
-        case idle, outlining, writing, critiquing, metadata, rewriting, uploading, publishing, learning
+        case idle, extracting, outlining, writing, critiquing, metadata, rewriting, uploading, publishing, learning
     }
 
     /// Was beim Umschreiben ersetzt wird.
@@ -19,7 +19,7 @@ final class DraftPipeline {
     }
 
     private enum Operation: Sendable {
-        case outline, writeAll, critique, metadata, push, updateLive, learn
+        case extract, quickWrite, outline, writeAll, critique, metadata, push, updateLive, learn
         case rewrite(QuickRewrite, RewriteTarget)
         case publish(Date?)
     }
@@ -42,6 +42,12 @@ final class DraftPipeline {
     }
     /// Passende KI-Fassung zu `undoMarkdown`, damit das Lernen nach „Rückgängig“ stimmt (nur im Speicher).
     @ObservationIgnored private var undoAIMarkdown: String?
+    /// `true`, nachdem `undo()` getauscht hat: Ein weiterer Tipp stellt die KI-Fassung wieder her
+    /// (Beschriftung „Wiederherstellen“ statt „Rückgängig“).
+    private(set) var isRedoAvailable = false
+    /// Text direkt nach der letzten Änderung durch die Pipeline oder `undo()` – weicht `draft.markdown` davon ab,
+    /// hat der Nutzer getippt (siehe `userDidEdit()`).
+    @ObservationIgnored private var programmaticMarkdown: String?
     /// Steht schon Text im Entwurf? Dann sollte die UI vor „Neu schreiben“ nachfragen.
     var hasExistingText: Bool { draft.markdown.nonEmpty != nil }
     /// Zählt neue Gliederungen hoch, damit der Editor seinen lokalen Stand verwirft.
@@ -73,7 +79,22 @@ final class DraftPipeline {
 
     // MARK: Öffentliche Aktionen
 
-    func makeOutline() { launch(.outline, step: .outlining, text: "Ich sortiere deine Gedanken…") }
+    /// „Gedanken sortieren“: macht aus `thoughts` ein Briefing plus Rückfragen (Idee → Briefing).
+    func sortThoughts() { launch(.extract, step: .extracting, text: Self.extractingText) }
+    /// „Los, schreib!“: ggf. erst sortieren, dann Gliederung (ohne Wechsel in die Gliederungsansicht), dann Text.
+    func writeDirectly() {
+        let sortsFirst = needsSortingBeforeWriting
+        launch(.quickWrite, step: sortsFirst ? .extracting : .outlining,
+               text: sortsFirst ? Self.extractingText : Self.outliningText)
+    }
+    func makeOutline() { launch(.outline, step: .outlining, text: Self.outliningText) }
+
+    /// „Los, schreib!“ sortiert vorher, wenn neue Gedanken da sind oder noch kein Thema feststeht.
+    var needsSortingBeforeWriting: Bool { draft.hasUnsortedThoughts || draft.topic.nonEmpty == nil }
+
+    static let extractingText = "Ich sortiere deine Gedanken…"
+    static let outliningText = "Ich baue die Gliederung…"
+
     func writeDraft() { launch(.writeAll, step: .writing, text: "Schreibt gerade…") }
     func critique() { launch(.critique, step: .critiquing, text: "Stil-Check läuft…") }
     func generateMetadata() { launch(.metadata, step: .metadata, text: "Titel, Tags & SEO…") }
@@ -99,21 +120,46 @@ final class DraftPipeline {
         await running.value
     }
 
+    /// Wartet, bis kein Schritt mehr läuft – ohne abzubrechen (z. B. bevor Material gelöscht wird).
+    func waitForIdle() async {
+        while let running = task {
+            await running.value
+        }
+    }
+
+    /// Tauscht den aktuellen Text mit der gemerkten Fassung: erster Tipp = Rückgängig, zweiter = Wiederherstellen.
     func undo() {
-        guard let previous = undoMarkdown else { return }
+        guard !isRunning, let previous = undoMarkdown else { return }
+        let current = draft.markdown
+        let currentAI = draft.aiMarkdown
         draft.markdown = previous
         // Ohne gemerkte KI-Fassung (z. B. nach Neustart) gilt der wiederhergestellte Text als Basis –
         // sonst hielte „Aus Korrekturen lernen“ Claudes alten Text für deine Änderungen.
         draft.aiMarkdown = undoAIMarkdown ?? previous
         if draft.phase == .outline || draft.phase == .briefing { draft.phase = .editing }
+        draft.previousMarkdown = current
+        undoAIMarkdown = currentAI
+        isRedoAvailable.toggle()
+        programmaticMarkdown = previous
+    }
+
+    /// Vom Editor aufrufen, sobald du selbst am Text getippt hast: Danach passt „Rückgängig“ nicht mehr
+    /// (es würde deine Änderung verwerfen) und wird nicht mehr angeboten. Änderungen der Pipeline selbst
+    /// und von `undo()` werden erkannt und ignoriert.
+    func userDidEdit() {
+        guard !isRunning, !draft.previousMarkdown.isEmpty else { return }
+        if let programmaticMarkdown, programmaticMarkdown == draft.markdown { return }
         draft.previousMarkdown = ""
         undoAIMarkdown = nil
+        isRedoAvailable = false
+        programmaticMarkdown = nil
     }
 
     /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
     private func rememberForUndo() {
         draft.previousMarkdown = draft.markdown
         undoAIMarkdown = draft.aiMarkdown
+        isRedoAvailable = false
     }
 
     // MARK: Ablauf
@@ -151,12 +197,17 @@ final class DraftPipeline {
         progressText = ""
         task = nil
         client = nil
-        if isDraftAlive { draft.updatedAt = .now }
+        if isDraftAlive {
+            draft.updatedAt = .now
+            programmaticMarkdown = draft.markdown
+        }
         if app.activePipeline === self { app.activePipeline = nil }
     }
 
     private func perform(_ operation: Operation) async throws {
         switch operation {
+        case .extract: try await runExtract()
+        case .quickWrite: try await runQuickWrite()
         case .outline: try await runOutline()
         case .writeAll: try await runWriteAll()
         case .critique: try await runCritique(engine: engine())
@@ -196,7 +247,8 @@ final class DraftPipeline {
         return chosen
     }
 
-    private func runOutline() async throws {
+    /// `showsOutline == false`: Gliederung nur speichern, Phase bleibt (für „Los, schreib!“).
+    private func runOutline(showsOutline: Bool = true) async throws {
         let engine = try engine()
         cachedExamples = nil   // neues Briefing → frische Beispiele
         let chosen = await examples(engine: engine)
@@ -206,7 +258,46 @@ final class DraftPipeline {
         draft.outline = outline
         if draft.title.nonEmpty == nil { draft.title = outline.title }
         outlineGeneration += 1
-        draft.phase = .outline
+        if showsOutline { draft.phase = .outline }
+    }
+
+    /// Gedanken → Briefing. Felder, die du währenddessen änderst, bleiben deine (siehe `Draft.apply(_:base:)`).
+    private func runExtract() async throws {
+        let engine = try engine()
+        // Alte Ideen ohne Gedanken: Vorbelegung jetzt übernehmen – du hast ja „sortieren“ getippt.
+        if draft.thoughts.nonEmpty == nil, let seed = draft.thoughtsSeed.nonEmpty { draft.setThoughts(seed) }
+        let thoughts = draft.thoughts
+        guard thoughts.nonEmpty != nil else { throw AppError.noThoughts }
+        let snapshot = draft.briefing
+        let existing = ThoughtsLogic.extractionBase(briefing: snapshot, thoughts: thoughts)
+        let startedAt = Date.now
+        let result = try await engine.extractBriefing(from: thoughts, existing: existing,
+                                                      attachments: draft.briefingAttachments,
+                                                      categories: app.categories.map(\.name))
+        try checkpoint()
+        draft.apply(result, base: snapshot, at: startedAt)
+        // Während des Sortierens Dazugekommenes bleibt „unsortiert“ (thoughtsUpdatedAt > startedAt).
+        if draft.phase == .idea { draft.phase = .briefing }
+    }
+
+    /// „Los, schreib!“: Sortieren (falls nötig) → Gliederung im Hintergrund → Text. Bei Fehler/Abbruch bleiben
+    /// Briefing und Gliederung erhalten; der alte Text ebenso (siehe `runWriteAll`).
+    private func runQuickWrite() async throws {
+        if needsSortingBeforeWriting {
+            step = .extracting
+            progressText = Self.extractingText
+            try await runExtract()
+        } else if draft.phase == .idea {
+            draft.phase = .briefing
+        }
+        try checkpoint()
+        step = .outlining
+        progressText = Self.outliningText
+        try await runOutline(showsOutline: false)
+        try checkpoint()
+        step = .writing
+        progressText = "Schreibt gerade…"
+        try await runWriteAll()
     }
 
     private func runWriteAll() async throws {
@@ -220,14 +311,30 @@ final class DraftPipeline {
         // ist nichts verloren.
         let previousText = draft.markdown
         let previousPhase = draft.phase == .writing ? (previousText.nonEmpty != nil ? Phase.editing : .outline) : draft.phase
+        // Für eine Ablehnung: alles so zurück, wie es vor dem Schreiben war – auch „Rückgängig“.
+        let priorUndo = (markdown: draft.previousMarkdown, ai: undoAIMarkdown, isRedo: isRedoAvailable)
         draft.previousPhaseRaw = previousPhase.rawValue
+        draft.writingDeviceID = DeviceIdentity.id
+        draft.updatedAt = .now
         draft.phase = .writing
+
+        func restoreBeforeWriting() {
+            guard isDraftAlive else { return }
+            draft.markdown = previousText
+            draft.phase = previousPhase
+            draft.previousMarkdown = priorUndo.markdown
+            undoAIMarkdown = priorUndo.ai
+            isRedoAvailable = priorUndo.isRedo
+            draft.previousPhaseRaw = ""
+            draft.writingDeviceID = nil
+        }
 
         var text = ""
         var replaced = false
         var stopReason: String?
         let clock = ContinuousClock()
         var lastFlush = clock.now
+        var lastHeartbeat = clock.now
         do {
             for try await event in stream {
                 switch event {
@@ -245,6 +352,11 @@ final class DraftPipeline {
                         try checkpoint()
                         draft.markdown = text
                         lastFlush = now
+                        // Lebenszeichen für andere Geräte: Wer schreibt, ist nicht hängengeblieben (siehe Start-Reparatur).
+                        if lastHeartbeat.duration(to: now) > .seconds(10) {
+                            draft.updatedAt = .now
+                            lastHeartbeat = now
+                        }
                     }
                 case .stop(let reason):
                     stopReason = reason
@@ -255,43 +367,46 @@ final class DraftPipeline {
             // Ein Abbruch beendet den Stream still (ohne Fehler) – hier ausdrücklich prüfen.
             try checkpoint()
         } catch {
-            if isDraftAlive {
-                settleAfterInterruptedWriting(text: text, previousText: previousText, previousPhase: previousPhase)
+            // Ablehnung: Ein Fragment davon taugt nicht als Text – alles wie vorher.
+            if error.isRefusal || text.nonEmpty == nil {
+                restoreBeforeWriting()
+                throw error
             }
-            throw error
+            // Sonst bleibt der angefangene Text stehen (der alte liegt in „Rückgängig“), gilt aber nicht als
+            // KI-Fassung und wird klar als unvollständig gemeldet.
+            if isDraftAlive { settleWriting(text: text, previousPhase: previousPhase, isComplete: false) }
+            if isCancellation(error) { throw error }
+            throw AppError.draftInterrupted(userMessage(for: error))
         }
         guard text.nonEmpty != nil else {
-            settleAfterInterruptedWriting(text: text, previousText: previousText, previousPhase: previousPhase)
+            restoreBeforeWriting()
             throw KopfstimmeError.incomplete("Claude hat keinen Text geliefert.")
         }
-        settleWriting(text: text)
+        settleWriting(text: text, previousPhase: previousPhase)
         // Abgeschnitten: Text behalten, aber nicht als fertig behandeln (kein Stil-Check auf einem Torso).
         if stopReason == StopReason.maxTokens { throw AppError.draftTruncated }
 
+        // Der Stil-Check ist eine Kür: Scheitert er, ist der Text trotzdem fertig – Metadaten kommen trotzdem.
+        var styleCheckWarning: String?
         if SettingsKey.styleCheckEnabled {
             step = .critiquing
             progressText = "Stil-Check läuft…"
-            try await runCritique(engine: engine, keepUndo: previousText.nonEmpty != nil)
+            do {
+                try await runCritique(engine: engine, keepUndo: previousText.nonEmpty != nil)
+            } catch let error where !isCancellation(error) {
+                try checkpoint()
+                styleCheckWarning = "Der Stil-Check hat nicht geklappt (\(userMessage(for: error))). Dein Text steht trotzdem – Titel, Tags & SEO hab ich ganz normal erstellt."
+            }
         }
         step = .metadata
         progressText = "Titel, Tags & SEO…"
         try await runMetadata(engine: engine)
+        if let styleCheckWarning { errorMessage = styleCheckWarning }
     }
 
-    /// Fehler oder Abbruch beim Schreiben: Gab es schon neuen Text, bleibt er stehen (der alte liegt in
-    /// „Rückgängig“); sonst bleiben alter Text und alte Phase unverändert.
-    private func settleAfterInterruptedWriting(text: String, previousText: String, previousPhase: Phase) {
-        guard isDraftAlive else { return }
-        if text.nonEmpty != nil {
-            settleWriting(text: text)
-        } else {
-            draft.markdown = previousText
-            draft.phase = previousPhase
-        }
-        draft.previousPhaseRaw = ""
-    }
-
-    private func settleWriting(text rawText: String) {
+    /// `isComplete == false`: abgebrochener Text – er wird nicht zur Lern-Basis (`aiMarkdown` bleibt leer),
+    /// sonst hielte „Aus Korrekturen lernen“ das Fehlende für deine Kürzungen.
+    private func settleWriting(text rawText: String, previousPhase: Phase, isComplete: Bool = true) {
         // Führende "# Titel"-Zeile gehört in den Titel, nicht in den Text.
         var text = rawText
         let trimmedText = rawText.trimmed
@@ -303,9 +418,18 @@ final class DraftPipeline {
             text = MarkdownTools.strippingLeadingTitle(rawText)
         }
         draft.markdown = text
-        draft.aiMarkdown = text
-        draft.phase = text.trimmed.isEmpty ? .outline : .editing
+        draft.aiMarkdown = isComplete ? text : ""
+        draft.phase = text.trimmed.isEmpty ? .outline : Self.phaseWithText(wpPostID: draft.wpPostID, previous: previousPhase)
         draft.previousPhaseRaw = ""
+        draft.writingDeviceID = nil
+    }
+
+    /// Phase nach Neu-Schreiben oder Reparatur: Liegt der Post schon in WordPress, bleibt er dort (geplant/live
+    /// bleibt geplant/live); sonst Feinschliff.
+    nonisolated static func phaseWithText(wpPostID: Int?, previous: Phase?) -> Phase {
+        guard wpPostID != nil else { return .editing }
+        if let previous, previous.isLiveOrScheduled { return previous }
+        return .inWordPress
     }
 
     /// `keepUndo`: Beim Neu-Schreiben liegt in „Rückgängig“ schon deine eigene Fassung – die darf die
@@ -377,12 +501,15 @@ final class DraftPipeline {
     /// „Als Entwurf an WordPress“ – darf nie einen inzwischen veröffentlichten/geplanten Post zurückholen.
     private func runPush() async throws {
         var targetStatus: PostStatus = .draft
+        // Anderer Blog als beim letzten Upload → alte IDs verwerfen, hier frisch als Entwurf anlegen.
+        reconcileSiteHost()
         if let id = draft.wpPostID {
             guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
             progressText = "Prüfe den Stand in WordPress…"
             do {
                 let remote = try await wordpress.fetchPost(id: id)
                 try checkpoint()
+                adoptSiteHostIfUnknown()
                 switch remote.status {
                 case .publish, .future:
                     applyRemoteStatus(remote)
@@ -404,6 +531,7 @@ final class DraftPipeline {
 
     /// Änderungen in einen geplanten/veröffentlichten Post übernehmen, ohne Status oder Datum zu verbiegen.
     private func runUpdateLive() async throws {
+        if reconcileSiteHost() { throw AppError.blogChanged }
         guard let id = draft.wpPostID else { throw AppError.postGone }
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
         progressText = "Prüfe den Stand in WordPress…"
@@ -411,10 +539,12 @@ final class DraftPipeline {
         do {
             remote = try await wordpress.fetchPost(id: id)
         } catch let error as KopfstimmeError where Self.isMissingPost(error) {
+            try checkpoint()
             resetAfterRemoteDeletion()
             throw AppError.postGone
         }
         try checkpoint()
+        adoptSiteHostIfUnknown()
         switch remote.status {
         case .future:
             // Noch nicht erschienen → Newsletter/Mastodon-Wahl darf sich noch ändern.
@@ -430,6 +560,42 @@ final class DraftPipeline {
     private func runPublish(at date: Date?) async throws {
         if let date {
             guard date > Date.now.addingTimeInterval(120) else { throw AppError.scheduleTooSoon }
+        }
+        // Nie still in einem anderen Blog veröffentlichen – erst neu bestätigen lassen.
+        if reconcileSiteHost() { throw AppError.blogChanged }
+        // Wie beim Entwurf-Upload erst den Stand in WordPress prüfen.
+        if let id = draft.wpPostID {
+            guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
+            progressText = "Prüfe den Stand in WordPress…"
+            let remote: WPPost
+            do {
+                remote = try await wordpress.fetchPost(id: id)
+            } catch let error as KopfstimmeError where Self.isMissingPost(error) {
+                // Gelöscht: nie direkt live neu anlegen – zurück zum Entwurf, du entscheidest neu.
+                try checkpoint()
+                resetAfterRemoteDeletion()
+                throw AppError.postGone
+            }
+            try checkpoint()
+            adoptSiteHostIfUnknown()
+            switch remote.status {
+            case .publish:
+                applyRemoteStatus(remote)
+                throw AppError.alreadyLive
+            case .future:
+                // Umplanen/Jetzt veröffentlichen ist ok, wenn du ihn hier auch als geplant gesehen hast.
+                guard draft.phase == .scheduled else {
+                    applyRemoteStatus(remote)
+                    throw AppError.alreadyLive
+                }
+            case .private:
+                throw AppError.remotePrivate
+            case .draft, .pending:
+                break
+            }
+        }
+        progressText = "Veröffentliche…"
+        if let date {
             try await upload(status: .future, date: date)
         } else {
             // Datum explizit auf jetzt (minus Puffer für Uhrabweichungen) – sonst bliebe ein geplanter Post geplant.
@@ -454,13 +620,39 @@ final class DraftPipeline {
         }
     }
 
+    /// Gehören `wpPostID`/Medien-IDs zu einem anderen als dem verbundenen Blog, werden sie verworfen.
+    /// - Returns: `true`, wenn etwas verworfen wurde.
+    @discardableResult
+    private func reconcileSiteHost() -> Bool {
+        guard isDraftAlive, let current = app.currentSiteHost,
+              let stored = draft.wpSiteHost, stored != current else { return false }
+        draft.wpPostID = nil
+        draft.wpLink = nil
+        draft.wpCreatePending = false
+        draft.wpCreateSlug = ""
+        draft.wpCreateTitle = ""
+        draft.wpCreateStartedAt = nil
+        draft.scheduledAt = nil
+        if draft.phase == .inWordPress || draft.phase.isLiveOrScheduled { draft.phase = .editing }
+        for attachment in draft.attachments ?? [] { attachment.clearMediaCache() }
+        draft.wpSiteHost = nil
+        try? draft.modelContext?.save()
+        return true
+    }
+
+    /// Altbestand ohne Blog-Vermerk: nach erfolgreichem Abgleich/Upload dem verbundenen Blog zuordnen.
+    private func adoptSiteHostIfUnknown() {
+        guard isDraftAlive, draft.wpSiteHost == nil, let host = app.currentSiteHost else { return }
+        draft.wpSiteHost = host
+    }
+
     /// Der Post wurde in WordPress gelöscht – zurück zum lokalen Entwurf.
     private func resetAfterRemoteDeletion() {
         guard isDraftAlive else { return }
         draft.wpPostID = nil
         draft.wpLink = nil
         draft.scheduledAt = nil
-        draft.phase = .editing
+        draft.phase = draft.markdown.nonEmpty != nil ? .editing : (draft.outline != nil ? .outline : .briefing)
     }
 
     /// 404/410 oder `rest_post_invalid_id`: Den Post gibt es in WordPress nicht mehr.
@@ -505,9 +697,17 @@ extension DraftPipeline {
     private func upload(status: PostStatus, date: Date?, distribute: Bool = true) async throws -> WPPost {
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
         guard draft.markdown.nonEmpty != nil else { throw AppError.emptyDraft }
+        reconcileSiteHost()
 
         var media: [String: WPMedia] = [:]
         let images = draft.sortedAttachments.filter { $0.kind == .image }
+        // Vorab: Fehlt einem Foto sowohl der Inhalt (noch in iCloud) als auch eine hochgeladene Fassung,
+        // schicken wir lieber gar nichts – sonst fehlte es still im Post.
+        for (index, attachment) in images.enumerated() where attachment.cachedMedia == nil && attachment.data == nil {
+            throw AppError.imageNotSynced(index + 1)
+        }
+        // Ab hier entsteht (Medien, Post) etwas im verbundenen Blog.
+        if draft.wpSiteHost == nil { draft.wpSiteHost = app.currentSiteHost }
         let base = draft.slug.nonEmpty ?? "kopfstimme"
         let markdown = draft.markdown
         for (index, attachment) in images.enumerated() {
@@ -524,7 +724,7 @@ extension DraftPipeline {
                 }
                 continue
             }
-            guard let data = attachment.data else { continue }
+            guard let data = attachment.data else { throw AppError.imageNotSynced(index + 1) }
             progressText = "Lade Foto \(index + 1) von \(images.count) hoch…"
             let filename = attachment.uploadFilename(base: base, index: index)
             let mimeType = attachment.mediaType
@@ -631,6 +831,7 @@ extension DraftPipeline {
         guard isDraftAlive else { return post }
         draft.wpPostID = post.id
         draft.wpLink = post.link?.absoluteString
+        adoptSiteHostIfUnknown()
         applyRemoteStatus(post, requestedDate: date)
         return post
     }
@@ -644,6 +845,7 @@ extension DraftPipeline {
         draft.wpCreateSlug = payload.slug ?? ""
         draft.wpCreateTitle = payload.title
         draft.wpCreateStartedAt = .now
+        if draft.wpSiteHost == nil { draft.wpSiteHost = app.currentSiteHost }
         try? draft.modelContext?.save()
 
         let request = Task { () async throws -> WPPost in
@@ -702,5 +904,13 @@ extension DraftPipeline {
         case .wordpress, .missingCredentials, .invalidURL: return true
         default: return false
         }
+    }
+}
+
+private extension Error {
+    /// Claude hat die Anfrage abgelehnt (`stop_reason` "refusal").
+    var isRefusal: Bool {
+        if case .refusal? = self as? KopfstimmeError { return true }
+        return false
     }
 }

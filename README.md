@@ -98,6 +98,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
 | `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |
 | `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
+| `-demoDump YES` | „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und zwei offenen Rückfragen; dazu ein Entwurf nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
 ```bash

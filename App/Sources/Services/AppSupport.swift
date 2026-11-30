@@ -110,6 +110,16 @@ enum AppError: LocalizedError {
     case postGone
     case scheduleTooSoon
     case draftTruncated
+    /// Schreiben mittendrin abgebrochen – der angefangene Text steht im Editor, ist aber unvollständig.
+    case draftInterrupted(String)
+    /// Ein Foto hat weder Daten (noch nicht aus iCloud geladen) noch eine bereits hochgeladene Fassung.
+    case imageNotSynced(Int)
+    /// Der Post gehört zu einem anderen Blog als dem gerade verbundenen.
+    case blogChanged
+    /// Die Key-Prüfung ging gerade nicht (Netz, Überlastung) – der Key kann trotzdem stimmen.
+    case keyCheckUnavailable(String)
+    /// „Gedanken sortieren“ ohne Gedanken.
+    case noThoughts
 
     var errorDescription: String? {
         switch self {
@@ -126,8 +136,25 @@ enum AppError: LocalizedError {
         case .noLongerLive: "Der Post ist in WordPress nicht mehr öffentlich. Ich hab nichts geändert und den Status hier angepasst."
         case .postGone: "Den Post gibt's in WordPress nicht mehr. Ich hab ihn hier wieder zum Entwurf gemacht – schick ihn einfach neu rüber."
         case .draftTruncated: "Der Text ist länger geworden, als Claude in einem Rutsch schreiben konnte, und wurde abgeschnitten. Er steht trotzdem im Editor – kürz das Briefing oder lass ihn neu schreiben. Stil-Check und Metadaten hab ich übersprungen."
+        case .draftInterrupted(let reason): "Claude ist mittendrin ausgestiegen (\(reason)). Der angefangene Text steht im Editor, ist aber unvollständig – „Rückgängig“ holt deine vorherige Fassung zurück, oder lass ihn neu schreiben."
+        case .imageNotSynced(let number): "Foto \(number) ist noch nicht von iCloud geladen. Warte kurz, bis es auf diesem Gerät angekommen ist, und schick den Post dann noch mal – ohne das Foto schicke ich lieber nichts."
+        case .blogChanged: "Der Post gehört zu einem anderen Blog als dem, der gerade verbunden ist. Ich hab ihn hier wieder zum Entwurf gemacht – schau ihn dir an und schick ihn dann neu rüber."
+        case .keyCheckUnavailable(let reason): "Konnte deinen Key gerade nicht prüfen (\(reason)). Am Key liegt's vermutlich nicht – versuch's gleich noch mal."
+        case .noThoughts: "Da stehen noch keine Gedanken drin – tipp oder sprich einfach los, was dir durch den Kopf geht."
         case .scheduleTooSoon: "Plan den Post bitte mindestens zwei Minuten in der Zukunft – sonst nimm „Jetzt veröffentlichen“."
         }
+    }
+}
+
+/// Stabile, zufällige Kennung dieser Installation (kein Geheimnis, nicht synchronisiert).
+enum DeviceIdentity {
+    private static let key = "deviceIdentity"
+
+    static var id: String {
+        if let stored = UserDefaults.standard.string(forKey: key), !stored.isEmpty { return stored }
+        let fresh = UUID().uuidString
+        UserDefaults.standard.set(fresh, forKey: key)
+        return fresh
     }
 }
 

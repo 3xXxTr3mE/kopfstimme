@@ -26,13 +26,44 @@ final class QuickCaptureRouter {
     /// würden sich gegenseitig blockieren.
     private var isCaptureAllowed = false
     private var isCapturePending = false
+    /// Offene Fenster, zuletzt aktives zuletzt.
+    private var sceneOrder: [UUID] = []
 
     func requestCapture() {
+        claimPresentingScene()
         if isCaptureAllowed {
             isCapturePresented = true
         } else {
             isCapturePending = true
         }
+    }
+
+    /// Fenster erscheint – übernimmt das Sheet, wenn noch keins zuständig ist.
+    func sceneAppeared(_ id: UUID) {
+        if !sceneOrder.contains(id) { sceneOrder.append(id) }
+        if presentingSceneID == nil { presentingSceneID = id }
+    }
+
+    /// Fenster wird aktiv – ein offenes Sheet bleibt aber in seinem Fenster.
+    func sceneBecameActive(_ id: UUID) {
+        sceneOrder.removeAll { $0 == id }
+        sceneOrder.append(id)
+        if !isCapturePresented || presentingSceneID == nil { presentingSceneID = id }
+    }
+
+    /// Fenster verschwindet (geschlossen): Zuständigkeit freigeben, damit das Sheet nicht ins Leere geht.
+    func sceneDisappeared(_ id: UUID) {
+        sceneOrder.removeAll { $0 == id }
+        guard presentingSceneID == id else { return }
+        presentingSceneID = sceneOrder.last
+        // Ein Sheet, das in diesem Fenster offen war, ist mit ihm verschwunden.
+        isCapturePresented = false
+    }
+
+    /// Stellt sicher, dass ein existierendes Fenster zuständig ist (sonst zeigte niemand das Sheet).
+    private func claimPresentingScene() {
+        if let current = presentingSceneID, sceneOrder.contains(current) { return }
+        presentingSceneID = sceneOrder.last
     }
 
     /// Onboarding steht an – Aufnahme-Sheet zurückhalten.
@@ -87,10 +118,11 @@ struct QuickCaptureSheetModifier: ViewModifier {
                 }
                 .measuresDisplayFold()
             }
-            .onAppear { claimIfNeeded() }
+            .onAppear { router.sceneAppeared(sceneID) }
+            .onDisappear { router.sceneDisappeared(sceneID) }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 // Ein offenes Sheet bleibt in seinem Fenster, auch wenn ein anderes aktiv wird.
-                if phase == .active, !router.isCapturePresented { router.presentingSceneID = sceneID }
+                if phase == .active { router.sceneBecameActive(sceneID) }
             }
             .alert("Gedanke nicht gespeichert", isPresented: Binding(
                 get: { router.saveError != nil && router.presentingSceneID == sceneID },
@@ -100,10 +132,6 @@ struct QuickCaptureSheetModifier: ViewModifier {
             } message: {
                 Text(router.saveError ?? "")
             }
-    }
-
-    private func claimIfNeeded() {
-        if router.presentingSceneID == nil { router.presentingSceneID = sceneID }
     }
 
     private func createDraft(from transcript: String) {

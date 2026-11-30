@@ -38,11 +38,12 @@ struct KopfstimmeApp: App {
 
         #if os(macOS)
         Settings {
+            // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
                 .environment(appModel)
                 .modelContainer(container)
-                .frame(minWidth: 520, idealWidth: 560, minHeight: 560, idealHeight: 680)
         }
+        .windowResizability(.contentSize)
         #endif
     }
 }
@@ -77,6 +78,8 @@ enum ModelContainerFactory {
     private(set) static var storageError: String?
 
     static let storeName = "Kopfstimme"
+    /// Ohne Lebenszeichen (`updatedAt`) so lange gilt ein fremder Schreibvorgang als hängengeblieben.
+    static let staleWritingInterval: TimeInterval = 10 * 60
 
     /// Der einzige Container im Prozess (App, App Intents, Export, Erinnerungen). Zwei CloudKit-Container
     /// auf demselben Store würden sich beim Sync in die Quere kommen – darum nur über diese Eigenschaft.
@@ -137,18 +140,28 @@ enum ModelContainerFactory {
 
     /// Einmalige Reparatur beim Start (statt im View-Body): Entwürfe, die beim Beenden mitten im Schreiben
     /// steckten, aus „Schreibt…“ holen; Dateigrößen alter Anhänge nachtragen.
+    /// Repariert werden nur eigene Schreibvorgänge (dieses Gerät) oder solche ohne Lebenszeichen seit
+    /// `staleWritingInterval` – sonst schreibt womöglich gerade ein anderes Gerät per iCloud mit.
     private static func repair(_ container: ModelContainer) {
         let context = container.mainContext
         let writing = Phase.writing.rawValue
         let stuck = (try? context.fetch(FetchDescriptor<Draft>(predicate: #Predicate { $0.phaseRaw == writing }))) ?? []
+        let thisDevice = DeviceIdentity.id
+        let now = Date.now
         for draft in stuck {
+            let isOwn = draft.writingDeviceID == thisDevice
+            let isStale = now.timeIntervalSince(draft.updatedAt) > staleWritingInterval
+            guard isOwn || isStale else { continue }
+            let previous = Phase(rawValue: draft.previousPhaseRaw).flatMap { $0 == .writing ? nil : $0 }
             if draft.markdown.nonEmpty != nil {
-                draft.phase = .editing
-            } else if let previous = Phase(rawValue: draft.previousPhaseRaw), previous != .writing {
+                draft.phase = DraftPipeline.phaseWithText(wpPostID: draft.wpPostID, previous: previous)
+            } else if let previous {
                 draft.phase = previous
             } else {
                 draft.phase = draft.outline != nil ? .outline : .briefing
             }
+            draft.previousPhaseRaw = ""
+            draft.writingDeviceID = nil
         }
         let attachments = (try? context.fetch(FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.byteCount == 0 }))) ?? []
         for attachment in attachments { attachment.backfillByteCount() }
