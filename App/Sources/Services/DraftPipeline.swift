@@ -19,7 +19,7 @@ final class DraftPipeline {
     }
 
     private enum Operation: Sendable {
-        case extract, quickWrite, outline, writeAll, critique, metadata, push, updateLive, learn
+        case extract, quickWrite, outline, writeAll, critique, metadata, push, detachAndPush, updateLive, learn
         case rewrite(QuickRewrite, RewriteTarget)
         case publish(Date?)
     }
@@ -45,6 +45,8 @@ final class DraftPipeline {
     /// `true`, nachdem `undo()` getauscht hat: Ein weiterer Tipp stellt die KI-Fassung wieder her
     /// (Beschriftung „Wiederherstellen“ statt „Rückgängig“).
     private(set) var isRedoAvailable = false
+    /// Der verknüpfte Post (Altbestand ohne Blog-Vermerk) passt nicht zu diesem Entwurf – erst entscheiden.
+    private(set) var remoteIdentityUnclear = false
     /// Text direkt nach der letzten Änderung durch die Pipeline oder `undo()` – weicht `draft.markdown` davon ab,
     /// hat der Nutzer getippt (siehe `userDidEdit()`).
     @ObservationIgnored private var programmaticMarkdown: String?
@@ -81,6 +83,9 @@ final class DraftPipeline {
 
     /// „Gedanken sortieren“: macht aus `thoughts` ein Briefing plus Rückfragen (Idee → Briefing).
     func sortThoughts() { launch(.extract, step: .extracting, text: Self.extractingText) }
+    /// Sortieren, „Los, schreib!“ und „Erst Gliederung“ gibt es nur, solange der Entwurf noch Idee/Briefing ist.
+    var isInBriefingStage: Bool { draft.phase == .idea || draft.phase == .briefing }
+
     /// „Los, schreib!“: ggf. erst sortieren, dann Gliederung (ohne Wechsel in die Gliederungsansicht), dann Text.
     func writeDirectly() {
         let sortsFirst = needsSortingBeforeWriting
@@ -103,6 +108,21 @@ final class DraftPipeline {
     }
     /// Legt den Post als **Entwurf** an bzw. aktualisiert ihn. Nie für Live-Posts.
     func pushDraft() { launch(.push, step: .uploading, text: "Ab nach WordPress…") }
+    /// „Als neuen Post anlegen“: löst den Entwurf vom Post im anderen (bzw. nicht sicher zugeordneten) Blog und
+    /// legt ihn im verbundenen Blog frisch als **Entwurf** an. Nur nach Bestätigung in der UI aufrufen.
+    /// Der alte Post bleibt, wo er ist – gelöscht wird nichts.
+    func detachFromOtherBlogAndPush() { launch(.detachAndPush, step: .uploading, text: "Lege den Post neu an…") }
+
+    /// Host des Blogs, zu dem der verknüpfte Post gehört, wenn das nicht der verbundene ist (sonst `nil`).
+    var otherBlogHost: String? {
+        guard let stored = draft.wpSiteHost, let current = app.currentSiteHost, stored != current else { return nil }
+        return stored
+    }
+
+    /// Zeigt der Inspector „Als neuen Post anlegen…“? Bei fremdem Blog oder nach unklarer Zuordnung.
+    var offersDetach: Bool {
+        draft.wpPostID != nil && (otherBlogHost != nil || remoteIdentityUnclear)
+    }
     /// Übernimmt Änderungen in einen geplanten/veröffentlichten Post – nur nach Bestätigung in der UI.
     func updateLive() { launch(.updateLive, step: .publishing, text: "Aktualisiere den Post…") }
     /// Veröffentlicht sofort (`nil`) oder plant – nur nach Bestätigung in der UI aufrufen.
@@ -214,6 +234,9 @@ final class DraftPipeline {
         case .metadata: try await runMetadata(engine: engine())
         case .rewrite(let kind, let target): try await runRewrite(kind, target: target)
         case .push: try await runPush()
+        case .detachAndPush:
+            detachFromRemote()
+            try await runPush()
         case .updateLive: try await runUpdateLive()
         case .publish(let date): try await runPublish(at: date)
         case .learn: try await runLearn()
@@ -249,6 +272,8 @@ final class DraftPipeline {
 
     /// `showsOutline == false`: Gliederung nur speichern, Phase bleibt (für „Los, schreib!“).
     private func runOutline(showsOutline: Bool = true) async throws {
+        // Schutz: Eine neue Gliederung gehört vor den Text – nie für geschriebene, geplante oder live Posts.
+        guard [.idea, .briefing, .outline].contains(draft.phase) else { throw AppError.notInBriefing }
         let engine = try engine()
         cachedExamples = nil   // neues Briefing → frische Beispiele
         let chosen = await examples(engine: engine)
@@ -263,13 +288,16 @@ final class DraftPipeline {
 
     /// Gedanken → Briefing. Felder, die du währenddessen änderst, bleiben deine (siehe `Draft.apply(_:base:)`).
     private func runExtract() async throws {
+        // Schutz: Sortieren überschreibt Briefing-Felder – nur vor der Gliederung.
+        guard isInBriefingStage else { throw AppError.notInBriefing }
         let engine = try engine()
-        // Alte Ideen ohne Gedanken: Vorbelegung jetzt übernehmen – du hast ja „sortieren“ getippt.
-        if draft.thoughts.nonEmpty == nil, let seed = draft.thoughtsSeed.nonEmpty { draft.setThoughts(seed) }
+        // Alte Ideen ohne Gedanken: Vorbelegung übernehmen (Herkunftsfeld gilt als deins, wird nicht geleert).
+        draft.adoptThoughtsSeedIfNeeded()
         let thoughts = draft.thoughts
         guard thoughts.nonEmpty != nil else { throw AppError.noThoughts }
         let snapshot = draft.briefing
-        let existing = ThoughtsLogic.extractionBase(briefing: snapshot, thoughts: thoughts)
+        let existing = ThoughtsLogic.extractionBase(briefing: snapshot, thoughts: thoughts,
+                                                    userSet: draft.userSetBriefingFields)
         let startedAt = Date.now
         let result = try await engine.extractBriefing(from: thoughts, existing: existing,
                                                       attachments: draft.briefingAttachments,
@@ -283,6 +311,7 @@ final class DraftPipeline {
     /// „Los, schreib!“: Sortieren (falls nötig) → Gliederung im Hintergrund → Text. Bei Fehler/Abbruch bleiben
     /// Briefing und Gliederung erhalten; der alte Text ebenso (siehe `runWriteAll`).
     private func runQuickWrite() async throws {
+        guard isInBriefingStage else { throw AppError.notInBriefing }
         if needsSortingBeforeWriting {
             step = .extracting
             progressText = Self.extractingText
@@ -368,7 +397,7 @@ final class DraftPipeline {
             try checkpoint()
         } catch {
             // Ablehnung: Ein Fragment davon taugt nicht als Text – alles wie vorher.
-            if error.isRefusal || text.nonEmpty == nil {
+            if error.isRefusal || Self.isTitleOnly(text) {
                 restoreBeforeWriting()
                 throw error
             }
@@ -378,7 +407,8 @@ final class DraftPipeline {
             if isCancellation(error) { throw error }
             throw AppError.draftInterrupted(userMessage(for: error))
         }
-        guard text.nonEmpty != nil else {
+        // Nur „# Titel“ (oder nichts) ist kein Text – der alte bleibt, auch wenn Claude regulär aufgehört hat.
+        guard !Self.isTitleOnly(text) else {
             restoreBeforeWriting()
             throw KopfstimmeError.incomplete("Claude hat keinen Text geliefert.")
         }
@@ -422,6 +452,11 @@ final class DraftPipeline {
         draft.phase = text.trimmed.isEmpty ? .outline : Self.phaseWithText(wpPostID: draft.wpPostID, previous: previousPhase)
         draft.previousPhaseRaw = ""
         draft.writingDeviceID = nil
+    }
+
+    /// Leer oder nur eine `# Titel`-Zeile?
+    nonisolated static func isTitleOnly(_ text: String) -> Bool {
+        MarkdownTools.strippingLeadingTitle(text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Phase nach Neu-Schreiben oder Reparatur: Liegt der Post schon in WordPress, bleibt er dort (geplant/live
@@ -501,15 +536,15 @@ final class DraftPipeline {
     /// „Als Entwurf an WordPress“ – darf nie einen inzwischen veröffentlichten/geplanten Post zurückholen.
     private func runPush() async throws {
         var targetStatus: PostStatus = .draft
-        // Anderer Blog als beim letzten Upload → alte IDs verwerfen, hier frisch als Entwurf anlegen.
-        reconcileSiteHost()
+        // Anderer Blog als beim letzten Upload → abbrechen; neu anlegen nur per „Als neuen Post anlegen…“.
+        try requireSameBlog()
         if let id = draft.wpPostID {
             guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
             progressText = "Prüfe den Stand in WordPress…"
             do {
                 let remote = try await wordpress.fetchPost(id: id)
                 try checkpoint()
-                adoptSiteHostIfUnknown()
+                try confirmIdentity(of: remote)
                 switch remote.status {
                 case .publish, .future:
                     applyRemoteStatus(remote)
@@ -531,7 +566,7 @@ final class DraftPipeline {
 
     /// Änderungen in einen geplanten/veröffentlichten Post übernehmen, ohne Status oder Datum zu verbiegen.
     private func runUpdateLive() async throws {
-        if reconcileSiteHost() { throw AppError.blogChanged }
+        try requireSameBlog()
         guard let id = draft.wpPostID else { throw AppError.postGone }
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
         progressText = "Prüfe den Stand in WordPress…"
@@ -544,7 +579,7 @@ final class DraftPipeline {
             throw AppError.postGone
         }
         try checkpoint()
-        adoptSiteHostIfUnknown()
+        try confirmIdentity(of: remote)
         switch remote.status {
         case .future:
             // Noch nicht erschienen → Newsletter/Mastodon-Wahl darf sich noch ändern.
@@ -561,8 +596,8 @@ final class DraftPipeline {
         if let date {
             guard date > Date.now.addingTimeInterval(120) else { throw AppError.scheduleTooSoon }
         }
-        // Nie still in einem anderen Blog veröffentlichen – erst neu bestätigen lassen.
-        if reconcileSiteHost() { throw AppError.blogChanged }
+        // Nie in einem anderen Blog veröffentlichen.
+        try requireSameBlog()
         // Wie beim Entwurf-Upload erst den Stand in WordPress prüfen.
         if let id = draft.wpPostID {
             guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
@@ -577,7 +612,7 @@ final class DraftPipeline {
                 throw AppError.postGone
             }
             try checkpoint()
-            adoptSiteHostIfUnknown()
+            try confirmIdentity(of: remote)
             switch remote.status {
             case .publish:
                 applyRemoteStatus(remote)
@@ -620,12 +655,32 @@ final class DraftPipeline {
         }
     }
 
-    /// Gehören `wpPostID`/Medien-IDs zu einem anderen als dem verbundenen Blog, werden sie verworfen.
-    /// - Returns: `true`, wenn etwas verworfen wurde.
-    @discardableResult
-    private func reconcileSiteHost() -> Bool {
-        guard isDraftAlive, let current = app.currentSiteHost,
-              let stored = draft.wpSiteHost, stored != current else { return false }
+    /// Gehört der verknüpfte Post zu einem anderen als dem verbundenen Blog? Dann nichts anfassen, nichts löschen –
+    /// abbrechen. Weiter geht's nur, wenn du den alten Blog wieder verbindest oder „Als neuen Post anlegen…“ wählst.
+    private func requireSameBlog() throws {
+        guard let host = otherBlogHost else { return }
+        throw AppError.blogChanged(host)
+    }
+
+    /// Altbestand ohne Blog-Vermerk: Passt der Post in WordPress (Link, Slug oder Titel) zum Entwurf, wird er dem
+    /// verbundenen Blog zugeordnet. Sonst abbrechen – die ID könnte einen fremden Post im neuen Blog meinen.
+    private func confirmIdentity(of remote: WPPost) throws {
+        guard isDraftAlive, draft.wpSiteHost == nil else { return }
+        let matches = PostIdentity.matches(
+            remoteTitle: remote.title, remoteLink: remote.link,
+            localTitles: [draft.title, draft.wpCreateTitle, draft.displayTitle],
+            localLink: draft.wpLink, localSlug: draft.slug)
+        guard matches else {
+            remoteIdentityUnclear = true
+            throw AppError.blogChanged(nil)
+        }
+        remoteIdentityUnclear = false
+        adoptSiteHostIfUnknown()
+    }
+
+    /// Für „Als neuen Post anlegen“: Verknüpfung zum alten Post und Medien-Caches lösen (lokal, nichts in WordPress).
+    private func detachFromRemote() {
+        guard isDraftAlive else { return }
         draft.wpPostID = nil
         draft.wpLink = nil
         draft.wpCreatePending = false
@@ -636,8 +691,8 @@ final class DraftPipeline {
         if draft.phase == .inWordPress || draft.phase.isLiveOrScheduled { draft.phase = .editing }
         for attachment in draft.attachments ?? [] { attachment.clearMediaCache() }
         draft.wpSiteHost = nil
+        remoteIdentityUnclear = false
         try? draft.modelContext?.save()
-        return true
     }
 
     /// Altbestand ohne Blog-Vermerk: nach erfolgreichem Abgleich/Upload dem verbundenen Blog zuordnen.
@@ -697,7 +752,7 @@ extension DraftPipeline {
     private func upload(status: PostStatus, date: Date?, distribute: Bool = true) async throws -> WPPost {
         guard let wordpress = app.wordpress else { throw AppError.wordpressMissing }
         guard draft.markdown.nonEmpty != nil else { throw AppError.emptyDraft }
-        reconcileSiteHost()
+        try requireSameBlog()
 
         var media: [String: WPMedia] = [:]
         let images = draft.sortedAttachments.filter { $0.kind == .image }

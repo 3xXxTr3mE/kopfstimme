@@ -30,6 +30,9 @@ struct EditorView: View {
     @State private var syncedVisible: String?
     /// Entprelltes Neu-Stylen: erst nach einer Tipp-Pause, nie mitten in einer IME-/Diktat-Eingabe.
     @State private var restyleTask: Task<Void, Never>?
+    /// Klartext, für den zuletzt gestylt wurde – reine Attribut-Änderungen (das Stylen selbst) lösen so kein
+    /// neues Stylen aus (kein Ping-Pong).
+    @State private var styledPlain: String?
     private static let restyleDelay: Duration = .milliseconds(350)
 
     /// Höhe der freien Leiste unter dem Text, in der die KI-Kapsel sitzt.
@@ -74,8 +77,6 @@ struct EditorView: View {
             if !draft.markdown.hasPrefix(hiddenTitlePrefix) {
                 hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
             }
-            // Eigene Eingaben beenden das Angebot „Rückgängig“ (Pipeline-Änderungen erkennt die Pipeline selbst).
-            pipeline.userDidEdit()
             // Beim Live-Schreiben ist der Editor nicht zu sehen – nicht bei jedem Token neu stylen.
             if pipeline.isWriting {
                 syncedVisible = nil
@@ -86,6 +87,7 @@ struct EditorView: View {
         .onChange(of: pipeline.isWriting) { _, writing in
             if !writing { loadEditorText() }
         }
+        .onDisappear { restyleTask?.cancel() }
         .focusedSceneValue(\.editorModeActions, isFoldSplit ? nil : EditorModeActions(
             isPreview: mode == .preview,
             toggle: { mode = mode == .text ? .preview : .text }
@@ -105,6 +107,14 @@ struct EditorView: View {
         }
     }
 
+    /// Ein anderes Gerät schreibt gerade an diesem Entwurf (per iCloud) – hier nur lesen.
+    private var isWrittenElsewhere: Bool {
+        !pipeline.isRunning && draft.isBeingWrittenElsewhere()
+    }
+
+    /// Editor gesperrt: Claude überarbeitet hier oder ein anderes Gerät schreibt.
+    private var isEditorLocked: Bool { pipeline.locksText || isWrittenElsewhere }
+
     /// Text (live oder bearbeitbar) mit schwebender KI-Kapsel.
     private var textPane: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -114,7 +124,7 @@ struct EditorView: View {
                 editor
             }
 
-            if !pipeline.isWriting, draft.markdown.nonEmpty != nil {
+            if !pipeline.isWriting, !isWrittenElsewhere, draft.markdown.nonEmpty != nil {
                 GlassAIButton(paragraphs: MarkdownTools.paragraphs(in: draft.markdown),
                               isBusy: pipeline.locksText,
                               isDisabled: pipeline.isRunning) { kind, target in
@@ -156,11 +166,14 @@ struct EditorView: View {
             // Eigene Zone für die KI-Kapsel: Der Text endet darüber, statt dauerhaft von ihr verdeckt zu werden.
             // (Ein Safe-Area-Einschub erreicht den Text-View auf iOS nicht zuverlässig.)
             .padding(.bottom, draft.markdown.nonEmpty != nil ? Self.aiBarHeight : 0)
-            .disabled(pipeline.locksText)
-            .opacity(pipeline.locksText ? 0.6 : 1)
+            .disabled(isEditorLocked)
+            .opacity(isEditorLocked ? 0.6 : 1)
             .overlay {
-                if pipeline.locksText {
-                    Label("Claude überarbeitet gerade den Text – kurz warten", systemImage: "lock")
+                if isEditorLocked {
+                    Label(isWrittenElsewhere
+                          ? "Wird gerade auf einem anderen Gerät geschrieben – hier erst mal nur lesen"
+                          : "Claude überarbeitet gerade den Text – kurz warten",
+                          systemImage: isWrittenElsewhere ? "lock.icloud" : "lock")
                         .font(.footnote.weight(.medium))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
@@ -169,7 +182,7 @@ struct EditorView: View {
                         .padding()
                 }
             }
-            .animation(reduceMotion ? nil : .snappy, value: pipeline.locksText)
+            .animation(reduceMotion ? nil : .snappy, value: isEditorLocked)
     }
 
     /// Markdown ohne ausgeblendete Titelzeile – ungetrimmt, damit Leerzeichen und Umbrüche bleiben, wie getippt.
@@ -186,6 +199,7 @@ struct EditorView: View {
         syncedVisible = visible
         var text = AttributedString(visible)
         MarkdownHighlighter.apply(to: &text)
+        styledPlain = visible
         styledText = text
         selection = AttributedTextSelection()
     }
@@ -200,12 +214,15 @@ struct EditorView: View {
             let prefix = hiddenTitlePrefix
             let keepsPrefix = !prefix.isEmpty && draft.markdown.hasPrefix(prefix)
             draft.markdown = (keepsPrefix ? prefix : "") + cleaned
+            // Echte Eingabe: „Rückgängig“ passt nicht mehr (Pipeline-/Sync-Änderungen kommen hier nie an).
+            pipeline.userDidEdit()
             if cleaned != plain {
                 loadEditorText()
                 return
             }
         }
-        scheduleRestyle()
+        // Nur neu stylen, wenn sich der Klartext geändert hat – das Stylen ändert nur Attribute.
+        if String(styledText.characters) != styledPlain { scheduleRestyle() }
     }
 
     /// Stylt nach ~350 ms Ruhe neu – nur wenn sich der Klartext seitdem nicht geändert hat und keine
@@ -221,9 +238,13 @@ struct EditorView: View {
             }
             // Nur Attribute ändern sich – `transform(updating:)` hält Cursor und Auswahl gültig. Ist das Ergebnis
             // gleich, meldet `onChange` nichts mehr, es gibt also keine Schleife.
+            styledPlain = expected
             styledText.transform(updating: &selection) { text in
                 MarkdownHighlighter.apply(to: &text)
             }
+            #if DEBUG
+            EditorDiagnostics.restyleCount += 1
+            #endif
         }
     }
 
@@ -326,3 +347,15 @@ private struct LivePreview: View {
         }
     }
 }
+
+#if DEBUG
+/// Zähler für Debug-Läufe: Wie oft wurde neu gestylt? Bleibt er ohne Tippen stehen, gibt es kein Ping-Pong.
+@MainActor
+enum EditorDiagnostics {
+    static var restyleCount = 0 {
+        didSet {
+            if UserDefaults.standard.bool(forKey: "logRestyle") { print("EditorView: Restyle #\(restyleCount)") }
+        }
+    }
+}
+#endif

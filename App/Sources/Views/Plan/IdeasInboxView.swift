@@ -204,12 +204,23 @@ struct IdeasInboxView: View {
     }
 
     /// Gedanken, Notizen, Links und Fotos der Idee wandern in den Entwurf; die Idee verschwindet danach.
+    /// Zwei getrennte Speichervorgänge: erst das Übernehmen (Anhänge sind dann Kopien am Ziel), dann das Löschen –
+    /// so kann ein anderes Gerät beim iCloud-Abgleich nie per Cascade Anhänge mitlöschen.
     private func attach(_ idea: Draft, to target: Draft) {
-        target.absorb(idea)
         if selection?.wrappedValue == idea.id { selection?.wrappedValue = nil }
         Task {
+            // Erst eine laufende Pipeline der Idee beenden, dann übernehmen – sonst schriebe sie hinterher hinein.
             await app.discardPipeline(for: idea.id)
-            guard idea.modelContext != nil, !idea.isDeleted else { return }
+            guard idea.modelContext != nil, !idea.isDeleted,
+                  target.modelContext != nil, !target.isDeleted else { return }
+            target.absorb(idea)
+            do {
+                try context.save()
+            } catch {
+                // Übernahme nicht gespeichert → Idee auf keinen Fall löschen.
+                Announcer.announce("Anhängen hat nicht geklappt – die Idee bleibt erhalten.")
+                return
+            }
             context.delete(idea)
             try? context.save()
             Announcer.announce("Angehängt an „\(target.listTitle)“")

@@ -24,7 +24,9 @@ extension AppModel {
             do {
                 post = try await wordpress.fetchPost(id: id)
             } catch let error as KopfstimmeError where DraftPipeline.isMissingPost(error) {
-                guard isStillUntouched(draft, postID: id) else { continue }
+                // Ohne Blog-Vermerk (Altbestand) wissen wir nicht, ob der Post im *verbundenen* Blog fehlt
+                // oder nur in einem anderen liegt – dann nichts zurücksetzen.
+                guard draft.wpSiteHost != nil, isStillUntouched(draft, postID: id) else { continue }
                 // In WordPress gelöscht – zurück zum lokalen Entwurf.
                 draft.wpPostID = nil
                 draft.wpLink = nil
@@ -37,7 +39,13 @@ extension AppModel {
             }
             // Während des Wartens gelöscht, bearbeitet oder von einer Pipeline übernommen? Dann nichts anfassen.
             guard isStillUntouched(draft, postID: id) else { continue }
-            if draft.wpSiteHost == nil { draft.wpSiteHost = host }
+            if draft.wpSiteHost == nil {
+                // Altbestand: nur übernehmen, wenn der Post erkennbar dieser ist (Link, Slug oder Titel).
+                guard PostIdentity.matches(remoteTitle: post.title, remoteLink: post.link,
+                                           localTitles: [draft.title, draft.wpCreateTitle, draft.displayTitle],
+                                           localLink: draft.wpLink, localSlug: draft.slug) else { continue }
+                draft.wpSiteHost = host
+            }
             switch post.status {
             case .publish:
                 draft.phase = .published

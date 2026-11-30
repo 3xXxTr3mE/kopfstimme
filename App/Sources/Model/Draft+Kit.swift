@@ -8,14 +8,33 @@ extension Draft {
         set { phaseRaw = newValue.rawValue }
     }
 
+    /// Setzen = deine Wahl (wird beim Sortieren nicht überschrieben). Programmatisch: `moodRaw`.
     var mood: Mood {
         get { Mood(rawValue: moodRaw) ?? .begeistert }
-        set { moodRaw = newValue.rawValue }
+        set {
+            moodRaw = newValue.rawValue
+            markUserSet(.mood)
+        }
     }
 
+    /// Setzen = deine Wahl (wird beim Sortieren nicht überschrieben). Programmatisch: `lengthRaw`.
     var length: TargetLength {
         get { TargetLength(rawValue: lengthRaw) ?? .mittel }
-        set { lengthRaw = newValue.rawValue }
+        set {
+            lengthRaw = newValue.rawValue
+            markUserSet(.length)
+        }
+    }
+
+    /// Von dir gesetzte Briefing-Felder.
+    var userSetBriefingFields: Set<BriefingField> {
+        get { BriefingField.decode(briefingUserFieldsRaw) }
+        set { briefingUserFieldsRaw = BriefingField.encode(newValue) }
+    }
+
+    func markUserSet(_ field: BriefingField) {
+        guard !userSetBriefingFields.contains(field) else { return }
+        userSetBriefingFields.insert(field)
     }
 
     /// Gültige http(s)-Links aus `linksText`.
@@ -118,6 +137,19 @@ extension Draft {
     /// Was der Gedanken-Editor zeigt: die Gedanken, sonst die Vorbelegung.
     var effectiveThoughts: String { thoughts.nonEmpty != nil ? thoughts : thoughtsSeed }
 
+    /// Altbestand: Vorbelegung (Notizen bzw. Thema) einmalig als Gedanken übernehmen – gilt als schon sortiert
+    /// (steht ja im Briefing), und das Herkunftsfeld als deins, damit Sortieren es nie leert. Beim Öffnen des
+    /// Gedanken-Felds aufrufen; danach nur noch `thoughts` binden.
+    func adoptThoughtsSeedIfNeeded(now: Date = Date()) {
+        guard thoughts.nonEmpty == nil else { return }
+        let seed = thoughtsSeed
+        guard seed.nonEmpty != nil else { return }
+        thoughts = seed
+        thoughtsUpdatedAt = now
+        thoughtsExtractedAt = now
+        markUserSet(notes.nonEmpty != nil ? .notes : .topic)
+    }
+
     /// Gedanken setzen (z. B. aus dem Editor) und als geändert markieren. Ohne Änderung passiert nichts.
     func setThoughts(_ text: String) {
         guard text != thoughts else { return }
@@ -137,13 +169,16 @@ extension Draft {
     /// Übernimmt ein Sortier-Ergebnis. `base` = das Briefing, das ans Kit ging: Felder, die du seitdem selbst
     /// geändert hast, bleiben unangetastet. Stimmung nur, wenn Claude eine erkannt hat.
     func apply(_ extraction: BriefingExtraction, base: Briefing? = nil, at date: Date = Date()) {
-        let merged = ThoughtsLogic.merged(current: briefing, base: base ?? briefing, extraction: extraction)
+        let merged = ThoughtsLogic.merged(current: briefing, base: base ?? briefing, extraction: extraction,
+                                          userSet: userSetBriefingFields)
         topic = merged.topic
         notes = merged.notes
         personalMoment = merged.personalMoment
-        mood = merged.mood
-        length = merged.length
-        if merged.links != links { linksText = merged.links.map(\.absoluteString).joined(separator: "\n") }
+        // Roh setzen – sonst gälten Claudes Vorschläge als deine Wahl.
+        moodRaw = merged.mood.rawValue
+        lengthRaw = merged.length.rawValue
+        // Nur fehlende Links anhängen: eigene Zeilen (Kommentare, Adressen ohne Schema) bleiben stehen.
+        linksText = ThoughtsLogic.addingLinks(merged.links, to: linksText)
         category = merged.category
         self.extraction = extraction
         thoughtsExtractedAt = date
@@ -173,7 +208,10 @@ extension Draft {
     }
 
     /// Übernimmt Gedanken, Notizen, Links und Anhänge eines anderen Entwurfs (z. B. Idee in Entwurf ziehen).
-    /// Das Löschen von `other` macht der Aufrufer – erst danach, die Anhänge hängen dann schon hier.
+    /// Anhänge werden **kopiert** (neue Objekte), sobald ihre Daten da sind – so kann das spätere Löschen von
+    /// `other` (Cascade) sie auf keinem Gerät mitreißen, egal in welcher Reihenfolge iCloud die Änderungen
+    /// einspielt. Nur Anhänge ohne geladene Daten werden umgehängt.
+    /// Aufrufer: danach speichern, erst dann `other` löschen und erneut speichern.
     func absorb(_ other: Draft) {
         guard other !== self else { return }
         let otherThoughts = other.effectiveThoughts
@@ -189,15 +227,41 @@ extension Draft {
         linksText = ThoughtsLogic.mergingLines(other.linksText, into: linksText)
         var nextOrder = ((attachments ?? []).map(\.order).max() ?? -1) + 1
         for attachment in other.sortedAttachments {
-            other.attachments?.removeAll { $0 === attachment }
-            attachment.order = nextOrder
+            let moved: DraftAttachment
+            if let data = attachment.data {
+                moved = DraftAttachment(kind: attachment.kind, mediaType: attachment.mediaType, data: data,
+                                        filename: attachment.filename)
+                moved.caption = attachment.caption
+                moved.altText = attachment.altText
+                moved.wpMediaID = attachment.wpMediaID
+                moved.wpSourceURL = attachment.wpSourceURL
+                moved.wpMediaJSON = attachment.wpMediaJSON
+                modelContext?.insert(moved)
+            } else {
+                other.attachments?.removeAll { $0 === attachment }
+                moved = attachment
+            }
+            moved.order = nextOrder
             nextOrder += 1
-            attachment.draft = self
-            if attachments?.contains(where: { $0 === attachment }) != true {
-                attachments = (attachments ?? []) + [attachment]
+            moved.draft = self
+            if attachments?.contains(where: { $0 === moved }) != true {
+                attachments = (attachments ?? []) + [moved]
             }
         }
         updatedAt = Date()
+    }
+}
+
+/// Briefing-Felder, die du selbst setzen kannst (siehe `Draft.userSetBriefingFields`).
+enum BriefingField: String, Sendable, CaseIterable {
+    case topic, notes, mood, length
+
+    nonisolated static func decode(_ raw: String) -> Set<BriefingField> {
+        Set(raw.split(separator: ",").compactMap { BriefingField(rawValue: String($0)) })
+    }
+
+    nonisolated static func encode(_ fields: Set<BriefingField>) -> String {
+        fields.map(\.rawValue).sorted().joined(separator: ",")
     }
 }
 
@@ -245,15 +309,19 @@ enum ThoughtsLogic {
 
     /// Was ans Kit als „vorhandenes Briefing“ geht: Bei frischen Ideen sind Thema und Notizen nur automatische
     /// Kopien der Gedanken – die sollen nicht als „deine Eingabe“ Vorrang bekommen.
-    nonisolated static func extractionBase(briefing: Briefing, thoughts: String) -> Briefing {
+    /// Von dir gesetzte Felder (`userSet`) werden nie geleert.
+    nonisolated static func extractionBase(briefing: Briefing, thoughts: String,
+                                           userSet: Set<BriefingField> = []) -> Briefing {
         var base = briefing
-        if base.notes.trimmed == thoughts.trimmed { base.notes = "" }
-        if base.topic.trimmed == Draft.topic(from: thoughts).trimmed { base.topic = "" }
+        if !userSet.contains(.notes), base.notes.trimmed == thoughts.trimmed { base.notes = "" }
+        if !userSet.contains(.topic), base.topic.trimmed == Draft.topic(from: thoughts).trimmed { base.topic = "" }
         return base
     }
 
     /// Sortier-Ergebnis übernehmen, aber Felder, die seit `base` geändert wurden, behalten.
-    nonisolated static func merged(current: Briefing, base: Briefing, extraction: BriefingExtraction) -> Briefing {
+    /// Stimmung/Länge, die du selbst gewählt hast (`userSet`), bleiben immer.
+    nonisolated static func merged(current: Briefing, base: Briefing, extraction: BriefingExtraction,
+                                   userSet: Set<BriefingField> = []) -> Briefing {
         let proposed = extraction.briefing
         var result = current
         if current.topic == base.topic { result.topic = proposed.topic.nonEmpty ?? current.topic }
@@ -261,11 +329,24 @@ enum ThoughtsLogic {
         if current.personalMoment == base.personalMoment {
             result.personalMoment = proposed.personalMoment.nonEmpty ?? current.personalMoment
         }
-        if extraction.moodDetected, current.mood == base.mood { result.mood = proposed.mood }
-        if current.length == base.length { result.length = proposed.length }
+        if extraction.moodDetected, current.mood == base.mood, !userSet.contains(.mood) { result.mood = proposed.mood }
+        if current.length == base.length, !userSet.contains(.length) { result.length = proposed.length }
         if current.links == base.links { result.links = proposed.links }
         if current.category == base.category { result.category = proposed.category ?? current.category }
         return result
+    }
+
+    /// Hängt nur die Links an, die in `linksText` noch nicht als gültige URL stehen; alles andere bleibt Zeile für Zeile.
+    nonisolated static func addingLinks(_ links: [URL], to linksText: String) -> String {
+        func key(_ string: String) -> String {
+            var s = string.trimmingCharacters(in: .whitespaces).lowercased()
+            while s.hasSuffix("/") { s.removeLast() }
+            return s
+        }
+        let present = Set(linksText.split(whereSeparator: \.isNewline).map { key(String($0)) })
+        let missing = links.map(\.absoluteString).filter { !present.contains(key($0)) }
+        guard !missing.isEmpty else { return linksText }
+        return mergingLines(missing.joined(separator: "\n"), into: linksText)
     }
 
     /// Zeilen aus `addition` anhängen, die in `text` noch nicht vorkommen (Vergleich getrimmt, ohne Groß/klein).
@@ -281,5 +362,49 @@ enum ThoughtsLogic {
         }
         guard !lines.isEmpty else { return text }
         return appending(lines.joined(separator: "\n"), to: text, separator: "\n")
+    }
+}
+
+/// Gehört ein Post in WordPress wirklich zu diesem Entwurf? Für Altbestand ohne Blog-Vermerk.
+enum PostIdentity {
+    /// Treffer, wenn Link (ohne Schema/Schrägstrich) gleich ist, der Slug im Link steckt oder ein Titel passt.
+    nonisolated static func matches(remoteTitle: String, remoteLink: URL?, localTitles: [String],
+                                    localLink: String?, localSlug: String) -> Bool {
+        func linkKey(_ string: String) -> String {
+            var s = string.lowercased()
+            for prefix in ["https://", "http://"] where s.hasPrefix(prefix) { s.removeFirst(prefix.count) }
+            if s.hasPrefix("www.") { s.removeFirst(4) }
+            while s.hasSuffix("/") { s.removeLast() }
+            return s
+        }
+        if let remoteLink, let localLink, !localLink.isEmpty,
+           linkKey(remoteLink.absoluteString) == linkKey(localLink) { return true }
+        let slug = localSlug.trimmingCharacters(in: .whitespaces).lowercased()
+        if !slug.isEmpty, let path = remoteLink?.path().lowercased(),
+           path.split(separator: "/").contains(where: { $0 == slug || $0.hasPrefix(slug + "-") }) { return true }
+        let remote = remoteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !remote.isEmpty else { return false }
+        return localTitles.contains { title in
+            let local = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !local.isEmpty && local.compare(remote, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }
+    }
+}
+
+// MARK: - Schreiben auf einem anderen Gerät
+
+extension Draft {
+    /// Ohne Lebenszeichen (`updatedAt`) so lange gilt ein fremder Schreibvorgang als hängengeblieben.
+    nonisolated static let staleWritingInterval: TimeInterval = 10 * 60
+
+    /// „Schreibt…“ ohne Lebenszeichen seit `staleWritingInterval`.
+    func isWritingStale(now: Date = .now) -> Bool {
+        phase == .writing && now.timeIntervalSince(updatedAt) > Self.staleWritingInterval
+    }
+
+    /// Ein anderes Gerät schreibt gerade (frisches Lebenszeichen) – hier nur lesen.
+    /// Ohne Gerätevermerk (Altbestand) zählt jedes frische „Schreibt…“ als fremd; die eigene Pipeline prüft der Aufrufer.
+    func isBeingWrittenElsewhere(now: Date = .now) -> Bool {
+        phase == .writing && writingDeviceID != DeviceIdentity.id && !isWritingStale(now: now)
     }
 }

@@ -115,7 +115,10 @@ enum AppError: LocalizedError {
     /// Ein Foto hat weder Daten (noch nicht aus iCloud geladen) noch eine bereits hochgeladene Fassung.
     case imageNotSynced(Int)
     /// Der Post gehört zu einem anderen Blog als dem gerade verbundenen.
-    case blogChanged
+    /// Host des Blogs, zu dem der Post gehört (`nil` = Zuordnung unklar, Altbestand).
+    case blogChanged(String?)
+    /// Schritt passt nicht zur Phase (z. B. Sortieren, wenn schon Text da ist).
+    case notInBriefing
     /// Die Key-Prüfung ging gerade nicht (Netz, Überlastung) – der Key kann trotzdem stimmen.
     case keyCheckUnavailable(String)
     /// „Gedanken sortieren“ ohne Gedanken.
@@ -138,7 +141,9 @@ enum AppError: LocalizedError {
         case .draftTruncated: "Der Text ist länger geworden, als Claude in einem Rutsch schreiben konnte, und wurde abgeschnitten. Er steht trotzdem im Editor – kürz das Briefing oder lass ihn neu schreiben. Stil-Check und Metadaten hab ich übersprungen."
         case .draftInterrupted(let reason): "Claude ist mittendrin ausgestiegen (\(reason)). Der angefangene Text steht im Editor, ist aber unvollständig – „Rückgängig“ holt deine vorherige Fassung zurück, oder lass ihn neu schreiben."
         case .imageNotSynced(let number): "Foto \(number) ist noch nicht von iCloud geladen. Warte kurz, bis es auf diesem Gerät angekommen ist, und schick den Post dann noch mal – ohne das Foto schicke ich lieber nichts."
-        case .blogChanged: "Der Post gehört zu einem anderen Blog als dem, der gerade verbunden ist. Ich hab ihn hier wieder zum Entwurf gemacht – schau ihn dir an und schick ihn dann neu rüber."
+        case .blogChanged(let host?): "Der Post gehört zu \(host), nicht zum gerade verbundenen Blog. Ich hab nichts geändert – verbinde \(host) wieder oder leg ihn in den Details als neuen Post an."
+        case .blogChanged(nil): "Ich bin nicht sicher, ob der Post in WordPress noch zu diesem Entwurf gehört (Titel und Link passen nicht). Ich hab nichts geändert – prüf ihn in WordPress oder leg ihn in den Details als neuen Post an."
+        case .notInBriefing: "Das geht an dieser Stelle nicht mehr – sonst würde ich deine Gliederung, deinen Text oder den Stand in WordPress überschreiben."
         case .keyCheckUnavailable(let reason): "Konnte deinen Key gerade nicht prüfen (\(reason)). Am Key liegt's vermutlich nicht – versuch's gleich noch mal."
         case .noThoughts: "Da stehen noch keine Gedanken drin – tipp oder sprich einfach los, was dir durch den Kopf geht."
         case .scheduleTooSoon: "Plan den Post bitte mindestens zwei Minuten in der Zukunft – sonst nimm „Jetzt veröffentlichen“."

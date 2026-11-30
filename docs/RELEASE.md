@@ -64,4 +64,5 @@ Neu seit Ausbau 2026-11 (vor dem nächsten TestFlight-Build deployen), alle opti
 - `Draft.thoughtsUpdatedAt` (Date?) – zuletzt an den Gedanken geändert
 - `Draft.thoughtsExtractedAt` (Date?) – zuletzt sortiert
 - `Draft.extractionData` (Data?) – letztes Sortier-Ergebnis inkl. offener Rückfragen (JSON)
+- `Draft.briefingUserFieldsRaw` (String, "") – von dir gesetzte Briefing-Felder (Stimmung, Länge, Herkunft der Notizen), die Sortieren nie überschreibt
 

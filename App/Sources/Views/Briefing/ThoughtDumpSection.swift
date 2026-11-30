@@ -12,8 +12,10 @@ struct ThoughtDumpSection: View {
 
     static let placeholder = "Was geht dir durch den Kopf? Tipp, sprich, füg Links ein – unsortiert ist okay."
 
+    /// Nur `thoughts` – die Vorbelegung alter Entwürfe übernimmt `adoptThoughtsSeedIfNeeded()` einmalig beim
+    /// Erscheinen. Sonst spränge sie nach dem Leeren des Felds wieder hinein.
     private var thoughts: Binding<String> {
-        Binding(get: { draft.effectiveThoughts },
+        Binding(get: { draft.thoughts },
                 set: { draft.setThoughts($0) })
     }
 
@@ -35,7 +37,7 @@ struct ThoughtDumpSection: View {
                     .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
                     .accessibilityLabel("Kopf ausleeren")
                     .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
-                if draft.effectiveThoughts.isEmpty {
+                if draft.thoughts.isEmpty {
                     Text(Self.placeholder)
                         .font(.body)
                         .foregroundStyle(.tertiary)
@@ -64,6 +66,8 @@ struct ThoughtDumpSection: View {
         } header: {
             Text("Kopf ausleeren")
         }
+        .onAppear { draft.adoptThoughtsSeedIfNeeded() }
+        .onChange(of: draft.id) { draft.adoptThoughtsSeedIfNeeded() }
     }
 
     /// Lange Diktate scrollen im Feld, statt Zusammenfassung und Rückfragen weit nach unten zu schieben.
@@ -84,7 +88,7 @@ struct ThoughtDumpSection: View {
     }
 
     private var wordCount: String? {
-        let count = draft.effectiveThoughts.split(whereSeparator: \.isWhitespace).count
+        let count = draft.thoughts.split(whereSeparator: \.isWhitespace).count
         guard count > 0 else { return nil }
         return count == 1 ? "1 Wort" : "\(count) Wörter"
     }

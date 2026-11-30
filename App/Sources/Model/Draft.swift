@@ -28,6 +28,9 @@ final class Draft {
     var thoughtsExtractedAt: Date?
     /// Letztes `BriefingExtraction` als JSON – offene Rückfragen (beantwortete werden daraus entfernt).
     var extractionData: Data?
+    /// Briefing-Felder, die du selbst gesetzt hast (kommagetrennte `BriefingField`-Rohwerte). „Gedanken sortieren“
+    /// überschreibt sie nicht – z. B. eine bewusst gewählte Stimmung oder eigene Notizen aus der Zeit vor den Gedanken.
+    var briefingUserFieldsRaw: String = ""
 
     // KI-Ergebnisse
     var outlineData: Data?

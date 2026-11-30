@@ -15,6 +15,8 @@ struct DraftDetailView: View {
     @State private var touchTask: Task<Void, Never>?
     /// „Los, schreib!“, obwohl schon Text da ist – erst nachfragen.
     @State private var confirmsRewrite = false
+    /// Was „Neu schreiben“ im Bestätigungsdialog startet: aus dem Briefing (Los, schreib!) oder aus der Gliederung.
+    @State private var rewritesFromOutline = false
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -68,7 +70,11 @@ struct DraftDetailView: View {
                 InspectorView(draft: draft, pipeline: pipeline)
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
             }
-            .onAppear { rootSelection.inspectorDraftID = draft.id }
+            .onAppear {
+                rootSelection.inspectorDraftID = draft.id
+                // Hängt der Entwurf ohne Lebenszeichen in „Schreibt…“ (anderes Gerät weg)? Dann freigeben.
+                ModelContainerFactory.repairIfStuck(draft, isRunningHere: app.isPipelineRunning(for: draft.id))
+            }
             .onDisappear {
                 if rootSelection.inspectorDraftID == draft.id { rootSelection.inspectorDraftID = nil }
             }
@@ -88,16 +94,24 @@ struct DraftDetailView: View {
                 stop: { Announcer.stop(pipeline) },
                 isInspectorShown: showInspector,
                 toggleInspector: { showInspector.toggle() },
-                canSortThoughts: !pipeline.isRunning && app.claude != nil && draft.effectiveThoughts.nonEmpty != nil,
+                // Sortieren und „Erst Gliederung“ nur vor der Gliederung – danach würden sie Bearbeitetes überschreiben.
+                canSortThoughts: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
+                    && draft.effectiveThoughts.nonEmpty != nil,
                 sortThoughts: { pipeline.sortThoughts() },
+                // ⌘↩: im Briefing „Los, schreib!“, in der Gliederung „Text schreiben“ aus der vorhandenen Gliederung.
                 canWriteDirectly: !pipeline.isRunning && app.claude != nil
-                    && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
+                    && (pipeline.isInBriefingStage
+                        ? (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil)
+                        : draft.phase == .outline && draft.outline != nil),
                 writeDirectly: { requestWrite(pipeline) },
-                canOutlineFirst: !pipeline.isRunning && app.claude != nil && draft.topic.nonEmpty != nil,
+                canOutlineFirst: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
+                    && draft.topic.nonEmpty != nil,
                 outlineFirst: { pipeline.makeOutline() }
             ))
             .confirmationDialog("Text neu schreiben?", isPresented: $confirmsRewrite, titleVisibility: .visible) {
-                Button("Neu schreiben", role: .destructive) { pipeline.writeDirectly() }
+                Button("Neu schreiben", role: .destructive) {
+                    if rewritesFromOutline { pipeline.writeDraft() } else { pipeline.writeDirectly() }
+                }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
                 Text("Es gibt schon einen Text zu diesem Entwurf. Ich ersetze ihn durch eine neue Fassung.")
@@ -124,9 +138,15 @@ struct DraftDetailView: View {
     }
 
     /// „Los, schreib!“ – mit Rückfrage, wenn dabei ein vorhandener Text ersetzt würde.
+    /// In der Gliederung schreibt ⌘↩ aus der vorhandenen Gliederung (keine neue), sonst „Los, schreib!“.
     private func requestWrite(_ pipeline: DraftPipeline) {
+        let fromOutline = draft.phase == .outline
+        guard fromOutline || pipeline.isInBriefingStage else { return }
         if pipeline.hasExistingText {
+            rewritesFromOutline = fromOutline
             confirmsRewrite = true
+        } else if fromOutline {
+            pipeline.writeDraft()
         } else {
             pipeline.writeDirectly()
         }

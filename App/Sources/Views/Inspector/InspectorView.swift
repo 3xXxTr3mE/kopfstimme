@@ -18,6 +18,8 @@ struct InspectorView: View {
     @State private var showSchedule = false
     @State private var confirmPublishNow = false
     @State private var confirmUpdateLive = false
+    /// „Als neuen Post anlegen…“ (Post gehört zu einem anderen Blog bzw. Zuordnung unklar).
+    @State private var confirmDetach = false
     /// Ähnliche eigene Posts für interne Links (lokal per TF-IDF berechnet).
     @State private var relatedPosts: [WPPost] = []
     @State private var copiedPostID: Int?
@@ -90,6 +92,13 @@ struct InspectorView: View {
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text(publishNowMessage)
+        }
+        .confirmationDialog("Als neuen Post in \(app.blogName) anlegen?",
+                            isPresented: $confirmDetach, titleVisibility: .visible) {
+            Button("Als neuen Entwurf anlegen") { pipeline.detachFromOtherBlogAndPush() }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text(detachMessage)
         }
         .confirmationDialog("Änderungen in den Live-Post übernehmen?",
                             isPresented: $confirmUpdateLive, titleVisibility: .visible) {
@@ -213,7 +222,13 @@ struct InspectorView: View {
             .disabled(!canTalkToWordPress)
         }
 
-        if let id = draft.wpPostID, let wordpress = app.wordpress {
+        if pipeline.offersDetach {
+            Button("Als neuen Post anlegen…", systemImage: "doc.badge.plus") { confirmDetach = true }
+                .disabled(!canTalkToWordPress)
+        }
+
+        // Die ID gehört zu einem anderen Blog – im verbundenen würde sie einen fremden Post öffnen.
+        if let id = draft.wpPostID, let wordpress = app.wordpress, pipeline.otherBlogHost == nil {
             Button("In WordPress öffnen", systemImage: "safari") {
                 openURL(wordpress.editorURL(postID: id))
             }
@@ -227,6 +242,12 @@ struct InspectorView: View {
             }
             .disabled(!canTalkToWordPress)
         }
+    }
+
+    private var detachMessage: String {
+        let origin = pipeline.otherBlogHost.map { "Der bisherige Post auf \($0)" } ?? "Der bisher verknüpfte Post"
+        return "\(origin) bleibt, wie er ist – ich lösche dort nichts. Hier entsteht ein neuer Entwurf, "
+            + "Fotos werden neu hochgeladen."
     }
 
     private var titleSection: some View {
