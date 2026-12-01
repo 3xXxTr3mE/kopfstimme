@@ -130,6 +130,33 @@ public actor WordPressClient {
         return try WPPost.fromAPI(data)
     }
 
+    /// Felder für den Status-Abgleich – ohne Inhalt, damit viele Posts in eine schlanke Antwort passen.
+    static let statusFields = "id,title,date_gmt,status,link"
+
+    /// Status, Datum, Link und Titel mehrerer Posts in einer Abfrage (je 100 IDs ein Request), für den Abgleich
+    /// „Entwurf → geplant → veröffentlicht“. Posts, die gelöscht oder im Papierkorb sind, fehlen im Ergebnis;
+    /// `contentRaw` ist leer. GET /wp/v2/posts?include=…&status=draft,pending,future,publish,private
+    public func fetchPostStatuses(ids: [Int]) async throws -> [WPPost] {
+        var unique: [Int] = []
+        for id in ids where id > 0 && !unique.contains(id) { unique.append(id) }
+        var result: [WPPost] = []
+        var start = 0
+        while start < unique.count {
+            let chunk = unique[start..<min(start + 100, unique.count)]
+            let url = try endpoint("posts", query: [
+                URLQueryItem(name: "context", value: "edit"),
+                URLQueryItem(name: "include", value: chunk.map(String.init).joined(separator: ",")),
+                URLQueryItem(name: "status", value: "draft,pending,future,publish,private"),
+                URLQueryItem(name: "per_page", value: String(chunk.count)),
+                URLQueryItem(name: "_fields", value: Self.statusFields),
+            ])
+            let (data, _) = try await perform(try makeRequest(url))
+            result.append(contentsOf: try WPPost.listFromAPI(data))
+            start += 100
+        }
+        return result
+    }
+
     public func createPost(_ payload: PostPayload) async throws -> WPPost {
         let url = try endpoint("posts")
         let (data, _) = try await perform(try makeRequest(url, method: "POST", json: try payload.requestBody()))

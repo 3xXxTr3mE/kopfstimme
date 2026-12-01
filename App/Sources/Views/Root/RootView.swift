@@ -59,6 +59,7 @@ extension EnvironmentValues {
 /// Wurzel: iPhone → Tabs, iPad/Mac → dreispaltige Split-Ansicht. Zeigt beim ersten Start das Onboarding.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var modelContext
     @Environment(QuickCaptureRouter.self) private var quickCapture
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -109,6 +110,12 @@ struct RootView: View {
                 showOnboarding = true
             }
             await app.bootstrap()
+            // Status aus WordPress abgleichen – gleich und dann regelmäßig, solange das Fenster offen ist
+            // (Posts können jederzeit direkt in WordPress veröffentlicht werden).
+            while !Task.isCancelled {
+                await app.syncRemoteStatus(in: modelContext)
+                try? await Task.sleep(for: RemoteStatusSync.pollInterval)
+            }
         }
         .sheet(isPresented: $showOnboarding, onDismiss: {
             // onDismiss kommt erst nach der Animation – dann kann das nächste Sheet sicher hoch.

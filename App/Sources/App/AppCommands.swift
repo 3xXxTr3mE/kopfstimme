@@ -81,7 +81,7 @@ extension FocusedValues {
 }
 
 /// Menübefehle: Neuer Post (⌘N), Gedanken sortieren (⇧⌘K), Los, schreib! (⌘↩), Erst Gliederung (⌥⌘↩),
-/// An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Details (⌥⌘I),
+/// An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Status abgleichen (⌘R), Details (⌥⌘I),
 /// Text/Vorschau (⌥⌘P), Neue Idee (⌘⇧N), Einsprechen (⌥⌘D), Monat blättern (⌘←/⌘→), Heute (⌘T).
 struct KopfstimmeCommands: Commands {
     let app: AppModel
@@ -149,6 +149,12 @@ struct KopfstimmeCommands: Commands {
             }
             .keyboardShortcut(".", modifiers: .command)
             .disabled(draftActions?.canStop != true)
+            Button("Status aus WordPress abgleichen") {
+                // Direkt in WordPress veröffentlicht oder geplant? Phasen aller hochgeladenen Posts nachziehen.
+                Task { await app.syncRemoteStatus(in: ModelContainerFactory.shared.mainContext, force: true) }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(app.wordpress == nil)
             Divider()
             Button(draftActions?.isInspectorShown == true ? "Details ausblenden" : "Details einblenden") {
                 draftActions?.toggleInspector?()

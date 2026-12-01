@@ -285,6 +285,8 @@ public actor WordPressClient {
         async throws -> (posts: [WPPost], totalPages: Int)               // context=edit
     public func fetchRecentPosts(limit: Int) async throws -> [WPPost]     // paginiert bis limit
     public func fetchPost(id: Int) async throws -> WPPost
+    /// Status-Abgleich: include=<ids> (je 100), alle Status außer trash, nur id,title,date_gmt,status,link
+    public func fetchPostStatuses(ids: [Int]) async throws -> [WPPost]
     public func categories() async throws -> [WPTerm]
     public func tags(search: String? = nil) async throws -> [WPTerm]
     public func ensureCategoryIDs(names: [String]) async throws -> [Int]  // legt fehlende an

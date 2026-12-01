@@ -75,6 +75,8 @@ struct DraftListView: View {
             if drafts.isEmpty { emptyState.centeredClearOfFold() }
         }
         .navigationTitle(filter.title)
+        // Herunterziehen: Status aus WordPress abgleichen (direkt dort veröffentlicht/geplant?).
+        .refreshable { await app.syncRemoteStatus(in: context, force: true) }
         .toolbar {
             // Nur bei den Entwürfen – in „Geplant“/„Veröffentlicht“ landete ein neuer Post ohnehin nicht.
             if filter == .inProgress {

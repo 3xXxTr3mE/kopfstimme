@@ -171,6 +171,44 @@ struct CoreWordPressTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == expectedAuth)
     }
 
+    @Test func fetchPostStatusesChunksAndDeduplicates() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        let log = CoreRequestLog()
+        CoreMockURLProtocol.register(host: host) { request, data in
+            log.append(request, data)
+            let ids = (CoreTestSupport.query(request.url)["include"] ?? "").split(separator: ",")
+            let items = ids.prefix(2).map { #"{"id":\#($0),"title":{"raw":"P"},"status":"publish","date_gmt":"2026-11-30T09:00:00"}"# }
+            return CoreMockURLProtocol.Reply(body: Data(("[" + items.joined(separator: ",") + "]").utf8))
+        }
+        let ids = Array(1...150) + [3, 0, -4]
+        let posts = try await Self.makeClient(host: host).fetchPostStatuses(ids: ids)
+        #expect(posts.map(\.id) == [1, 2, 101, 102])
+        #expect(posts.allSatisfy { $0.status == .publish && $0.contentRaw.isEmpty })
+
+        #expect(log.entries.count == 2)
+        let first = CoreTestSupport.query(try #require(log.entries.first?.request.url))
+        #expect(first["include"]?.split(separator: ",").count == 100)
+        #expect(first["per_page"] == "100")
+        #expect(first["status"] == "draft,pending,future,publish,private")
+        #expect(first["context"] == "edit")
+        #expect(first["_fields"] == "id,title,date_gmt,status,link")
+        let second = CoreTestSupport.query(try #require(log.entries.last?.request.url))
+        #expect(second["include"]?.split(separator: ",").count == 50)
+        #expect(second["per_page"] == "50")
+    }
+
+    @Test func fetchPostStatusesSkipsRequestWithoutIDs() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        let log = CoreRequestLog()
+        CoreMockURLProtocol.register(host: host) { request, data in
+            log.append(request, data)
+            return CoreMockURLProtocol.Reply(body: Data("[]".utf8))
+        }
+        let posts = try await Self.makeClient(host: host).fetchPostStatuses(ids: [])
+        #expect(posts.isEmpty)
+        #expect(log.entries.isEmpty)
+    }
+
     @Test func fetchRecentPostsPaginates() async throws {
         let host = CoreTestSupport.uniqueHost("wp")
         CoreMockURLProtocol.register(host: host) { request, _ in

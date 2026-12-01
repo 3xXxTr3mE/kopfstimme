@@ -78,6 +78,11 @@ struct DraftDetailView: View {
             .onDisappear {
                 if rootSelection.inspectorDraftID == draft.id { rootSelection.inspectorDraftID = nil }
             }
+            // Liegt der Post schon in WordPress, kurz nachsehen, ob er dort inzwischen veröffentlicht wurde (gedrosselt).
+            .task(id: draft.id) {
+                guard draft.wpPostID != nil, let context = draft.modelContext else { return }
+                await app.syncRemoteStatus(in: context)
+            }
             .alert("Hoppla", isPresented: Binding(
                 get: { pipeline.errorMessage != nil },
                 set: { if !$0 { pipeline.errorMessage = nil } }

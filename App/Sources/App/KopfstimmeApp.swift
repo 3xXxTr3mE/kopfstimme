@@ -34,6 +34,8 @@ struct KopfstimmeApp: App {
                 PlanReminders.shared.refresh()
                 // Fremde „Schreibt…“-Entwürfe ohne Lebenszeichen (Gerät abgestürzt/offline) wieder freigeben.
                 ModelContainerFactory.repairStuckWriting(in: container.mainContext) { appModel.isPipelineRunning(for: $0) }
+                // Inzwischen in WordPress veröffentlicht/geplant/zurückgezogen? Phase nachziehen.
+                Task { await appModel.syncRemoteStatus(in: container.mainContext) }
             }
         }
         .commands {
