@@ -8,6 +8,7 @@
 #   fastlane store_metadata [version:x.y] [platform:ios|osx]   Texte hochladen
 #   fastlane store_promo                          nur den Werbetext hochladen (auch Live-Version)
 #   fastlane store_screenshots [version:x.y] [platform:ios|osx] Screenshots aus fastlane/screenshots*/ ersetzen
+#   fastlane store_header [version:x.y] [platform:ios|osx]      Kopfzeile + Suchergebnisse aus fastlane/header*/ ersetzen
 #
 # Quelle der Texte: fastlane/metadata/ (iOS) und fastlane/metadata-macos/ (macOS),
 # je <locale>/name.txt, subtitle.txt, promotional_text.txt, description.txt,
@@ -165,6 +166,150 @@ def store_repair_screenshots(platform, version, dir)
       pending = set.app_screenshots.reject { |s| s.asset_delivery_state["state"] == "COMPLETE" }.map(&:file_name)
       line = "#{platform} #{loc.locale} #{set.screenshot_display_type}: #{set.app_screenshots.count} Bilder"
       pending.empty? ? UI.success(line) : UI.important("#{line}, noch in Verarbeitung: #{pending.join(', ')}")
+    end
+  end
+end
+
+# ---------------------------------------------------------------------------
+# Kopfzeile (Product Page Header) und Suchergebnisse – Bild oder Video über
+# die Asset-Bibliothek der App-Store-Connect-API (deliver kann das nicht).
+#
+#   fastlane/header/<locale>/kopfzeile.(mp4|mov|m4v|png|jpg)      Kopfzeile, 21:9 3840×1646 (Video 10–30 s)
+#   fastlane/header/<locale>/suchergebnisse.(mp4|mov|m4v|png|jpg) Suchergebnisse, 3:2 (Video 5–30 s)
+#   fastlane/header/default/…                                     für alle Sprachen ohne eigenen Ordner
+#   fastlane/header/<ordner>/poster.txt                           Posterbild-Zeitpunkt in Sekunden (optional)
+# macOS: fastlane/header-macos/. Gleiche Datei wird nur einmal hochgeladen
+# (Wiedererkennung über den Referenznamen mit Prüfsumme). Nichts wird eingereicht.
+# ---------------------------------------------------------------------------
+STORE_HEADER_KINDS = { "kopfzeile" => "PRODUCT_PAGE_HEADER_ASSET",
+                       "suchergebnisse" => "APP_STORE_SEARCH_RESULTS_ASSET" }.freeze
+STORE_VIDEO_EXT = %w[.mp4 .mov .m4v].freeze
+
+def store_header_path(platform)
+  File.join(STORE_ROOT, "fastlane", platform == "osx" ? "header-macos" : "header")
+end
+
+def store_asc(method, path, body = nil)
+  require "net/http"
+  require "json"
+  @store_token = nil if @store_token&.expired?
+  @store_token ||= Spaceship::ConnectAPI::Token.from_json_file(store_api_key_path)
+  uri = URI(path.start_with?("http") ? path : "https://api.appstoreconnect.apple.com/#{path}")
+  req = { get: Net::HTTP::Get, post: Net::HTTP::Post, patch: Net::HTTP::Patch, delete: Net::HTTP::Delete }[method].new(uri)
+  req["Authorization"] = "Bearer #{@store_token.text}"
+  req["Content-Type"] = "application/json"
+  req.body = body.to_json if body
+  res = Net::HTTP.start(uri.host, 443, use_ssl: true, read_timeout: 120) { |h| h.request(req) }
+  json = res.body.to_s.empty? ? {} : JSON.parse(res.body)
+  unless res.code.start_with?("2")
+    details = (json["errors"] || []).map { |e| "#{e['code']}: #{e['detail']}" }.join(" | ")
+    UI.user_error!("App Store Connect #{method.upcase} #{path} → HTTP #{res.code} #{details}")
+  end
+  json
+end
+
+def store_asc_all(path)
+  out = []
+  url = path
+  while url
+    page = store_asc(:get, url)
+    out.concat(page["data"] || [])
+    url = page.dig("links", "next")
+  end
+  out
+end
+
+# Posterbild-Zeitpunkt als Zeitcode HH:MM:SS:FF (30 fps)
+def store_timecode(seconds)
+  frames = (seconds.to_f * 30).round
+  format("00:%02d:%02d:%02d", frames / 1800, (frames / 30) % 60, frames % 30)
+end
+
+# Lädt eine Datei in die Asset-Bibliothek (oder findet sie dort wieder) und wartet,
+# bis Apple sie verarbeitet hat. Liefert [typ, id].
+def store_library_asset(library_id, file, poster)
+  require "digest"
+  video = STORE_VIDEO_EXT.include?(File.extname(file).downcase)
+  type = video ? "appAssetLibraryVideos" : "appAssetLibraryImages"
+  ref = "#{File.basename(file, '.*')}-#{Digest::SHA256.file(file).hexdigest[0, 12]}"
+  existing = store_asc_all("v1/appAssetLibraries/#{library_id}/#{video ? 'videos' : 'images'}?limit=200")
+               .find { |a| a.dig("attributes", "referenceName") == ref && !%w[FAILED ARCHIVED REJECTED].include?(a.dig("attributes", "state")) }
+  if existing
+    UI.message("#{File.basename(file)}: schon in der Asset-Bibliothek (#{ref})")
+    id = existing["id"]
+  else
+    attrs = { category: "CREATIVE_ASSETS", fileName: File.basename(file), fileSize: File.size(file), referenceName: ref }
+    attrs[:previewFrameTimeCode] = store_timecode(poster) if video && poster
+    created = store_asc(:post, "v1/#{type}", { data: { type: type, attributes: attrs,
+      relationships: { assetLibrary: { data: { type: "appAssetLibraries", id: library_id } } } } })
+    id = created.dig("data", "id")
+    File.open(file, "rb") do |io|
+      created.dig("data", "attributes", "uploadOperations").each do |op|
+        io.seek(op["offset"])
+        chunk = io.read(op["length"])
+        uri = URI(op["url"])
+        req = Net::HTTP.const_get(op["method"].capitalize).new(uri)
+        (op["requestHeaders"] || []).each { |h| req[h["name"]] = h["value"] }
+        req.body = chunk
+        res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 300) { |h| h.request(req) }
+        UI.user_error!("Upload-Teil bei #{op['offset']} fehlgeschlagen: HTTP #{res.code}") unless res.code.start_with?("2")
+      end
+    end
+    store_asc(:patch, "v1/#{type}/#{id}", { data: { type: type, id: id, attributes: { uploaded: true } } })
+    UI.message("#{File.basename(file)}: hochgeladen (#{(File.size(file) / 1048576.0).round(1)} MB), Apple verarbeitet …")
+  end
+  state = nil
+  80.times do
+    a = store_asc(:get, "v1/#{type}/#{id}")["data"]["attributes"]
+    state = a["state"]
+    if state == "FAILED"
+      UI.user_error!("#{File.basename(file)}: von Apple abgelehnt: #{(a['stateDetails'] || []).map { |d| d['code'] || d.to_s }.join(', ')}")
+    end
+    break unless %w[AWAITING_UPLOAD UPLOAD_COMPLETE].include?(state)
+    sleep(15)
+  end
+  UI.important("#{File.basename(file)}: Verarbeitung dauert noch (#{state})") if %w[AWAITING_UPLOAD UPLOAD_COMPLETE].include?(state)
+  [type, id]
+end
+
+lane :store_header do |options|
+  require "spaceship"
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from_json_file(store_api_key_path)
+  app = Spaceship::ConnectAPI::App.find(CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier))
+  library_id = store_asc(:get, "v1/apps/#{app.id}/assetLibrary").dig("data", "id")
+  store_platforms(options).each do |platform|
+    root = store_header_path(platform)
+    next UI.message("#{platform}: kein Ordner #{root}") unless File.directory?(root)
+    asc_platform = platform == "osx" ? Spaceship::ConnectAPI::Platform::MAC_OS : Spaceship::ConnectAPI::Platform::IOS
+    v = options[:version] ? app.get_app_store_versions(filter: { versionString: options[:version], platform: asc_platform }).first
+                          : app.get_edit_app_store_version(platform: asc_platform)
+    UI.user_error!("#{platform}: keine bearbeitbare Version gefunden") unless v
+    UI.header("#{platform} #{v.version_string}: Kopfzeile und Suchergebnisse")
+    uploaded = {}
+    v.get_app_store_version_localizations.sort_by(&:locale).each do |loc|
+      dir = [File.join(root, loc.locale), File.join(root, "default")].find { |d| File.directory?(d) }
+      next UI.message("#{loc.locale}: keine Dateien") unless dir
+      poster_file = File.join(dir, "poster.txt")
+      poster = File.exist?(poster_file) ? File.read(poster_file).strip : nil
+      current = store_asc_all("v1/appStoreVersionLocalizations/#{loc.id}/placements?include=image,video&limit=200")
+      STORE_HEADER_KINDS.each do |kind, placement_type|
+        file = Dir.glob(File.join(dir, "#{kind}.*")).find { |f| (STORE_VIDEO_EXT + %w[.png .jpg .jpeg]).include?(File.extname(f).downcase) }
+        next unless file
+        uploaded[file] ||= store_library_asset(library_id, file, poster)
+        type, id = uploaded[file]
+        rel = type == "appAssetLibraryVideos" ? "video" : "image"
+        old = current.select { |p| p.dig("attributes", "placementType") == placement_type }
+        if old.any? { |p| p.dig("relationships", rel, "data", "id") == id }
+          UI.success("#{loc.locale}: #{kind} ist schon gesetzt")
+          next
+        end
+        old.each { |p| store_asc(:delete, "v1/appAssetLibraryPlacements/#{p['id']}") }
+        store_asc(:post, "v1/appAssetLibraryPlacements", { data: { type: "appAssetLibraryPlacements",
+          attributes: { placementType: placement_type, placementGroup: "DEFAULT_PROFILE" },
+          relationships: { rel.to_sym => { data: { type: type, id: id } },
+                           appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: loc.id } } } } })
+        UI.success("#{loc.locale}: #{kind} ← #{File.basename(file)}#{old.empty? ? '' : ' (ersetzt)'}")
+      end
     end
   end
 end
