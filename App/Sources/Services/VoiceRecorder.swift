@@ -228,9 +228,11 @@ final class VoiceRecorder {
                     Task { await self.stop() }
                     return
                 }
-                if self.backend?.hasEnded == true {
-                    // Klassische Erkennung ist von sich aus fertig (z. B. ~1-Minuten-Limit der Server-Erkennung).
-                    self.notice = "Die Spracherkennung hat eine Pause gemacht. Tipp aufs Mikro, um weiterzureden."
+                if let backend = self.backend, backend.hasEnded {
+                    // Erkennung ist von sich aus fertig: Fehler oder z. B. ~1-Minuten-Limit der Server-Erkennung.
+                    self.notice = backend.endedWithError
+                        ? "Die Spracherkennung ist ausgestiegen. Dein Text bis hierhin ist da – tipp aufs Mikro, um weiterzureden."
+                        : "Die Spracherkennung hat eine Pause gemacht. Tipp aufs Mikro, um weiterzureden."
                     Task { await self.stop() }
                     return
                 }

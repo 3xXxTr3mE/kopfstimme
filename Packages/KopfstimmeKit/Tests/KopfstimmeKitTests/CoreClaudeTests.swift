@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KopfstimmeKit
+import Synchronization
 
 @Suite("Core Claude")
 struct CoreClaudeTests {
@@ -22,14 +23,17 @@ struct CoreClaudeTests {
                 .assistant("Okay"),
             ],
             tools: [.webFetch()],
-            temperature: 0.7,
-            jsonSchema: schema
+            jsonSchema: schema,
+            effort: .high
         )
         let json = try CoreTestSupport.json(try JSONEncoder().encode(request))
 
         #expect(json["model"] as? String == "claude-sonnet-5-5")
         #expect(json["max_tokens"] as? Int == 4_000)
-        #expect(json["temperature"] as? Double == 0.7)
+        #expect(!json.keys.contains("temperature"))
+        #expect(!json.keys.contains("top_p"))
+        #expect(!json.keys.contains("top_k"))
+        #expect(json["fallbacks"] as? String == "default")
         #expect(!json.keys.contains("stream"))
 
         let system = try #require(json["system"] as? [[String: Any]])
@@ -73,13 +77,41 @@ struct CoreClaudeTests {
         let encodedSchema = try #require(format["schema"] as? [String: Any])
         #expect(encodedSchema["type"] as? String == "object")
         #expect(encodedSchema["additionalProperties"] as? Bool == false)
+        #expect(outputConfig["effort"] as? String == "high")
+    }
+
+    @Test func haikuHasNoFallbackAndEffortOnlyConfig() throws {
+        let request = MessagesRequest(model: .haiku, messages: [.user("Hi")], effort: .low)
+        let json = try CoreTestSupport.json(try JSONEncoder().encode(request))
+        #expect(!json.keys.contains("fallbacks"))
+        #expect(!json.keys.contains("temperature"))
+        let outputConfig = try #require(json["output_config"] as? [String: Any])
+        #expect(outputConfig["effort"] as? String == "low")
+        #expect(!outputConfig.keys.contains("format"))
+        let client = ClaudeClient(apiKey: "sk")
+        let urlRequest = try client.makeURLRequest(for: request, stream: false)
+        #expect(urlRequest.value(forHTTPHeaderField: "anthropic-beta") == nil)
+        let opus = try client.makeURLRequest(for: MessagesRequest(model: .opus, messages: [.user("Hi")]), stream: true)
+        #expect(opus.value(forHTTPHeaderField: "anthropic-beta") == ClaudeClient.refusalFallbackBeta)
+    }
+
+    @Test func rawBlocksEncodeVerbatim() throws {
+        let raw: JSONValue = ["type": "server_tool_use", "id": "srvtoolu_1", "name": "web_fetch",
+                              "input": ["url": "https://x.de"]]
+        let message = ChatMessage(role: .assistant, content: [.raw(raw)])
+        let json = try CoreTestSupport.json(try JSONEncoder().encode(
+            MessagesRequest(model: .sonnet, messages: [.user("Hi"), message])))
+        let messages = try #require(json["messages"] as? [[String: Any]])
+        let content = try #require(messages[1]["content"] as? [[String: Any]])
+        #expect(content[0]["type"] as? String == "server_tool_use")
+        #expect(content[0]["id"] as? String == "srvtoolu_1")
     }
 
     @Test func omitsEmptyOptionalFields() throws {
         let request = MessagesRequest(model: .haiku, messages: [.user("Hi")])
         let json = try CoreTestSupport.json(try JSONEncoder().encode(request))
         #expect(Set(json.keys) == ["model", "max_tokens", "messages"])
-        #expect(json["max_tokens"] as? Int == 8_000)
+        #expect(json["max_tokens"] as? Int == MessagesRequest.defaultMaxTokens)
     }
 
     @Test func cacheControlEncoding() throws {
@@ -192,19 +224,134 @@ struct CoreClaudeTests {
         var events: [StreamEvent] = []
         let lines = Self.cannedStream.components(separatedBy: "\n").filter { !$0.isEmpty }.map { $0 + "\r" }
         for line in lines { events += try parser.consume(line: line) }
-        events += parser.finish()
+        events += try parser.finish()
         #expect(events.count == 4)
         #expect(events.first == .textDelta("Hallo"))
     }
 
-    @Test func parserEmitsUsageOnTruncatedStream() throws {
+    @Test func parserReportsMaxTokensStopReason() throws {
         let text = """
         data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}
         data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A"}}
         data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":9}}
+        data: {"type":"message_stop"}
         """
         let events = try ClaudeSSEParser.parse(text)
         #expect(events == [.textDelta("A"), .usage(Usage(inputTokens: 3, outputTokens: 9)), .stop(reason: "max_tokens")])
+    }
+
+    @Test func parserThrowsWhenMessageStopMissing() {
+        let text = """
+        data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A"}}
+        data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}
+        """
+        #expect(throws: KopfstimmeError.self) { _ = try ClaudeSSEParser.parse(text) }
+    }
+
+    @Test func parserCapturesRefusalDetails() throws {
+        var parser = ClaudeSSEParser()
+        let lines = [
+            #"data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"Nein."}},"usage":{"output_tokens":2}}"#,
+            #"data: {"type":"message_stop"}"#,
+        ]
+        var events: [StreamEvent] = []
+        for line in lines { events += try parser.consume(line: line) }
+        events += try parser.finish()
+        #expect(events.last == .stop(reason: "refusal"))
+        #expect(parser.lastStopReason == "refusal")
+        #expect(parser.stopDetails == StopDetails(type: "refusal", category: "cyber", explanation: "Nein."))
+    }
+
+    @Test func streamThrowsRefusal() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let canned = """
+        data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}
+        data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"x","explanation":"Geht nicht."}},"usage":{"output_tokens":2}}
+        data: {"type":"message_stop"}
+
+        """
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        await #expect(throws: KopfstimmeError.refusal(category: "x", explanation: "Geht nicht.")) {
+            for try await _ in client.stream(MessagesRequest(model: .sonnet, messages: [.user("Hi")])) {}
+        }
+    }
+
+    @Test func sendThrowsRefusalAndKeepsDetails() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(body: Data(#"{"content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"c","explanation":"E"},"usage":{"input_tokens":1,"output_tokens":1}}"#.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        await #expect(throws: KopfstimmeError.refusal(category: "c", explanation: "E")) {
+            _ = try await client.send(MessagesRequest(model: .opus, messages: [.user("Hi")]))
+        }
+    }
+
+    @Test func sendJSONRejectsTruncatedAnswer() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(body: Data(#"{"content":[{"type":"text","text":"{\"title\":\"A\"}"}],"stop_reason":"max_tokens","usage":{}}"#.utf8))
+        }
+        struct T: Decodable, Sendable { let title: String }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        await #expect(throws: KopfstimmeError.self) {
+            _ = try await client.sendJSON(MessagesRequest(model: .haiku, messages: [.user("Hi")]), as: T.self)
+        }
+    }
+
+    @Test func sendRetriesOverloadedThenSucceeds() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let counter = Mutex(0)
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            let n = counter.withLock { value -> Int in value += 1; return value }
+            if n == 1 {
+                return CoreMockURLProtocol.Reply(status: 529, headers: ["Content-Type": "application/json", "retry-after": "0"],
+                                                 body: Data(#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#.utf8))
+            }
+            return CoreMockURLProtocol.Reply(body: Data(#"{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{}}"#.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!,
+                                  retryBaseDelay: .milliseconds(1))
+        let response = try await client.send(MessagesRequest(model: .haiku, messages: [.user("Hi")]))
+        #expect(response.text == "ok")
+        #expect(counter.withLock { $0 } == 2)
+    }
+
+    @Test func sendResolvesPauseTurn() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let counter = Mutex(0)
+        CoreMockURLProtocol.register(host: host) { _, body in
+            let n = counter.withLock { value -> Int in value += 1; return value }
+            if n == 1 {
+                return CoreMockURLProtocol.Reply(body: Data(#"{"content":[{"type":"server_tool_use","id":"srvtoolu_1","name":"web_fetch","input":{"url":"https://x.de"}}],"stop_reason":"pause_turn","usage":{"input_tokens":1}}"#.utf8))
+            }
+            // Fortsetzung muss die Assistant-Blöcke unverändert mitschicken.
+            let json = try CoreTestSupport.json(body)
+            let messages = json["messages"] as? [[String: Any]] ?? []
+            let last = (messages.last?["content"] as? [[String: Any]])?.first
+            guard messages.last?["role"] as? String == "assistant", last?["type"] as? String == "server_tool_use" else {
+                return CoreMockURLProtocol.Reply(status: 400, body: Data())
+            }
+            return CoreMockURLProtocol.Reply(body: Data(#"{"content":[{"type":"text","text":"- Fakt"}],"stop_reason":"end_turn","usage":{"input_tokens":2}}"#.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        let response = try await client.sendResolvingPauses(MessagesRequest(model: .sonnet, messages: [.user("Lies https://x.de")],
+                                                                              tools: [.webFetch()]))
+        #expect(response.text == "- Fakt")
+        #expect(response.stopReason == "end_turn")
+        #expect(response.usage.inputTokens == 3)
+    }
+
+    @Test func retryDelayHonorsRetryAfter() {
+        #expect(ClaudeClient.retryDelay(attempt: 1, retryAfter: "3", base: .seconds(1)) == .seconds(3))
+        #expect(ClaudeClient.retryDelay(attempt: 2, retryAfter: nil, base: .seconds(1)) == .seconds(2))
+        #expect(ClaudeClient.isRetryable(status: 529, error: nil))
+        #expect(ClaudeClient.isRetryable(status: 400, error: .claude(type: "overloaded_error", message: "")))
+        #expect(!ClaudeClient.isRetryable(status: 400, error: .claude(type: "invalid_request_error", message: "")))
     }
 
     @Test func parserThrowsOnErrorEvent() {
@@ -294,7 +441,8 @@ struct CoreClaudeTests {
         CoreMockURLProtocol.register(host: host) { _, _ in
             CoreMockURLProtocol.Reply(status: 529, body: Data(#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#.utf8))
         }
-        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!,
+                                  maxRetries: 1, retryBaseDelay: .milliseconds(1))
         await #expect(throws: KopfstimmeError.claude(type: "overloaded_error", message: "Overloaded")) {
             try await client.validateKey()
         }
@@ -382,6 +530,61 @@ struct CoreClaudeTests {
         let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
         await #expect(throws: KopfstimmeError.claude(type: "authentication_error", message: "invalid")) {
             for try await _ in client.stream(MessagesRequest(model: .sonnet, messages: [.user("x")])) {}
+        }
+    }
+}
+
+@Suite("Stil-Dossier – Streaming & Fortschritt")
+struct DossierStreamingTests {
+    final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [StyleEngine.DossierProgress] = []
+        func add(_ event: StyleEngine.DossierProgress) { lock.lock(); events.append(event); lock.unlock() }
+        var all: [StyleEngine.DossierProgress] { lock.lock(); defer { lock.unlock() }; return events }
+    }
+
+    static func posts() -> [WPPost] {
+        let paragraph = String(repeating: "Heute war ein langer Tag am Fluss, und ich habe viel fotografiert. ", count: 40)
+        return (1...5).map { WPPost(id: $0, title: "Post \($0)", contentRaw: "<h2>Abschnitt</h2><p>\(paragraph)</p><p>\(paragraph)</p>") }
+    }
+
+    @Test func buildDossierStreamsAndReportsProgress() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let canned = """
+        data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Ton\\n"}}
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Locker und nah."}}
+        data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}
+        data: {"type":"message_stop"}
+
+        """
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        let recorder = Recorder()
+        let dossier = try await StyleEngine(client: client).buildDossier(from: Self.posts(), blogName: "Testblog") {
+            recorder.add($0)
+        }
+        #expect(dossier.markdown.contains("Locker und nah."))
+        #expect(recorder.all.first.map { if case .analyzing = $0 { true } else { false } } == true)
+        #expect(recorder.all.last == .writing(characters: "## Ton\nLocker und nah.".count))
+    }
+
+    @Test func buildDossierRejectsTruncatedStream() async throws {
+        let host = CoreTestSupport.uniqueHost("claude")
+        let canned = """
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"## Ton"}}
+        data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":5}}
+        data: {"type":"message_stop"}
+
+        """
+        CoreMockURLProtocol.register(host: host) { _, _ in
+            CoreMockURLProtocol.Reply(headers: ["Content-Type": "text/event-stream"], body: Data(canned.utf8))
+        }
+        let client = ClaudeClient(apiKey: "sk", session: CoreTestSupport.session(), baseURL: URL(string: "https://\(host)")!)
+        await #expect(throws: KopfstimmeError.self) {
+            _ = try await StyleEngine(client: client).buildDossier(from: Self.posts(), blogName: "Testblog")
         }
     }
 }

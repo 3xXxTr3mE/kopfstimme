@@ -171,6 +171,44 @@ struct CoreWordPressTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == expectedAuth)
     }
 
+    @Test func fetchPostStatusesChunksAndDeduplicates() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        let log = CoreRequestLog()
+        CoreMockURLProtocol.register(host: host) { request, data in
+            log.append(request, data)
+            let ids = (CoreTestSupport.query(request.url)["include"] ?? "").split(separator: ",")
+            let items = ids.prefix(2).map { #"{"id":\#($0),"title":{"raw":"P"},"status":"publish","date_gmt":"2026-11-30T09:00:00"}"# }
+            return CoreMockURLProtocol.Reply(body: Data(("[" + items.joined(separator: ",") + "]").utf8))
+        }
+        let ids = Array(1...150) + [3, 0, -4]
+        let posts = try await Self.makeClient(host: host).fetchPostStatuses(ids: ids)
+        #expect(posts.map(\.id) == [1, 2, 101, 102])
+        #expect(posts.allSatisfy { $0.status == .publish && $0.contentRaw.isEmpty })
+
+        #expect(log.entries.count == 2)
+        let first = CoreTestSupport.query(try #require(log.entries.first?.request.url))
+        #expect(first["include"]?.split(separator: ",").count == 100)
+        #expect(first["per_page"] == "100")
+        #expect(first["status"] == "draft,pending,future,publish,private")
+        #expect(first["context"] == "edit")
+        #expect(first["_fields"] == "id,title,date_gmt,status,link")
+        let second = CoreTestSupport.query(try #require(log.entries.last?.request.url))
+        #expect(second["include"]?.split(separator: ",").count == 50)
+        #expect(second["per_page"] == "50")
+    }
+
+    @Test func fetchPostStatusesSkipsRequestWithoutIDs() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        let log = CoreRequestLog()
+        CoreMockURLProtocol.register(host: host) { request, data in
+            log.append(request, data)
+            return CoreMockURLProtocol.Reply(body: Data("[]".utf8))
+        }
+        let posts = try await Self.makeClient(host: host).fetchPostStatuses(ids: [])
+        #expect(posts.isEmpty)
+        #expect(log.entries.isEmpty)
+    }
+
     @Test func fetchRecentPostsPaginates() async throws {
         let host = CoreTestSupport.uniqueHost("wp")
         CoreMockURLProtocol.register(host: host) { request, _ in
@@ -315,5 +353,63 @@ struct CoreWordPressTests {
         await #expect(throws: KopfstimmeError.missingCredentials) {
             _ = try await client.categories()
         }
+    }
+
+    @Test func callbackValidation() throws {
+        let requested = URL(string: "https://kopfnotiz.de")!
+        // falscher Host
+        let wrongHost = try #require(URL(string: "kopfstimme://evil?site_url=https%3A%2F%2Fkopfnotiz.de&user_login=p&password=x"))
+        #expect(WordPressAuth.credentials(fromCallback: wrongHost) == nil)
+        #expect(throws: KopfstimmeError.self) { _ = try WordPressAuth.credentials(fromCallback: wrongHost, requestedSite: requested) }
+        // www.-Unterschied ist ok
+        let www = try #require(URL(string: "kopfstimme://wp-auth?site_url=https%3A%2F%2Fwww.kopfnotiz.de&user_login=p&password=x"))
+        let creds = try #require(try WordPressAuth.credentials(fromCallback: www, requestedSite: requested))
+        #expect(creds.siteURL.host() == "www.kopfnotiz.de")
+        // anderer Blog
+        let other = try #require(URL(string: "kopfstimme://wp-auth?site_url=https%3A%2F%2Fevil.example&user_login=p&password=x"))
+        #expect(throws: KopfstimmeError.siteMismatch(expected: "kopfnotiz.de", actual: "evil.example")) {
+            _ = try WordPressAuth.credentials(fromCallback: other, requestedSite: requested)
+        }
+        // http abgelehnt
+        let http = try #require(URL(string: "kopfstimme://wp-auth?site_url=http%3A%2F%2Fkopfnotiz.de&user_login=p&password=x"))
+        #expect(WordPressAuth.credentials(fromCallback: http) == nil)
+        #expect(throws: KopfstimmeError.insecureSite("kopfnotiz.de")) {
+            _ = try WordPressAuth.credentials(fromCallback: http, requestedSite: requested)
+        }
+        // abgelehnt im Browser
+        let rejected = try #require(URL(string: "kopfstimme://wp-auth?success=false"))
+        #expect(try WordPressAuth.credentials(fromCallback: rejected, requestedSite: requested) == nil)
+        #expect(throws: KopfstimmeError.insecureSite("kopfnotiz.de")) { _ = try WordPressAuth.validatedSiteURL("http://kopfnotiz.de") }
+        #expect(try WordPressAuth.validatedSiteURL("kopfnotiz.de").absoluteString == "https://kopfnotiz.de")
+    }
+
+    @Test func uploadMediaSurvivesFailingDetailsUpdate() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        CoreMockURLProtocol.register(host: host) { request, _ in
+            if request.url?.path.hasSuffix("/media") == true {
+                return CoreMockURLProtocol.Reply(status: 201, body: Data(#"{"id":7,"source_url":"https://\#(host)/a.jpg"}"#.utf8))
+            }
+            return CoreMockURLProtocol.Reply(status: 500, body: Data("kaputt".utf8))
+        }
+        let media = try await Self.makeClient(host: host).uploadMedia(data: Data([1]), filename: "a.jpg", mimeType: "image/jpeg",
+                                                                      altText: "Alt", caption: nil)
+        #expect(media.id == 7)
+    }
+
+    @Test func siteInfoAndFindPosts() async throws {
+        let host = CoreTestSupport.uniqueHost("wp")
+        CoreMockURLProtocol.register(host: host) { request, _ in
+            let path = request.url?.path ?? ""
+            if path == "/wp-json" || path == "/wp-json/" {
+                return CoreMockURLProtocol.Reply(body: Data(#"{"name":"Kopf &amp; Notiz","description":"Untertitel"}"#.utf8))
+            }
+            let query = request.url?.query ?? ""
+            #expect(query.contains("slug=mein-post"))
+            #expect(query.contains("status=draft"))
+            return CoreMockURLProtocol.Reply(body: Data(#"[{"id":5,"title":{"raw":"T"},"status":"draft"}]"#.utf8))
+        }
+        let client = Self.makeClient(host: host)
+        #expect(try await client.siteInfo() == WPSiteInfo(name: "Kopf & Notiz", description: "Untertitel"))
+        #expect(try await client.findPosts(slug: "mein-post").map(\.id) == [5])
     }
 }

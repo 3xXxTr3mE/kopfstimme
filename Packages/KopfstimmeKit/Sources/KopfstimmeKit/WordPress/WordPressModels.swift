@@ -19,7 +19,9 @@ public enum PostStatus: String, Sendable, Codable, CaseIterable {
 public struct WPPost: Sendable, Codable, Identifiable, Equatable {
     public var id: Int
     public var title: String         // rendered bzw. raw Titel, HTML-Entities dekodiert
-    public var contentRaw: String    // Block-Markup (context=edit → content.raw)
+    public var contentRaw: String {  // Block-Markup (context=edit → content.raw)
+        didSet { cachedPlainText = nil }
+    }
     public var excerpt: String
     public var date: Date?
     public var status: PostStatus
@@ -27,6 +29,8 @@ public struct WPPost: Sendable, Codable, Identifiable, Equatable {
     public var categories: [Int]
     public var tags: [Int]
     public var featuredMedia: Int?
+    /// Einmal berechneter Klartext (wird mit dem Korpus-Cache gespeichert).
+    var cachedPlainText: String?
 
     public init(id: Int, title: String, contentRaw: String, excerpt: String = "", date: Date? = nil,
                 status: PostStatus = .publish, link: URL? = nil, categories: [Int] = [], tags: [Int] = [],
@@ -41,10 +45,11 @@ public struct WPPost: Sendable, Codable, Identifiable, Equatable {
         self.categories = categories
         self.tags = tags
         self.featuredMedia = featuredMedia
+        self.cachedPlainText = Gutenberg.plainText(fromHTML: contentRaw)
     }
 
     /// Klartext ohne HTML/Block-Kommentare (für Stil-Analyse & Suche)
-    public var plainText: String { Gutenberg.plainText(fromHTML: contentRaw) }
+    public var plainText: String { cachedPlainText ?? Gutenberg.plainText(fromHTML: contentRaw) }
 
     /// Dekodiert einen Post aus der WordPress-REST-Antwort (context=edit oder view).
     public static func fromAPI(_ data: Data) throws -> WPPost {
@@ -77,6 +82,16 @@ public struct WPTerm: Sendable, Codable, Identifiable, Hashable {
     }
 }
 
+/// Name und Untertitel des Blogs aus /wp-json.
+public struct WPSiteInfo: Sendable, Codable, Equatable {
+    public var name: String
+    public var description: String
+    public init(name: String, description: String) {
+        self.name = name
+        self.description = description
+    }
+}
+
 public struct WPMedia: Sendable, Codable, Identifiable, Equatable {
     public var id: Int
     public var sourceURL: URL
@@ -102,11 +117,13 @@ public struct PostPayload: Sendable, Equatable {
     public var categories: [Int]
     public var tags: [Int]
     public var featuredMedia: Int?
-    public var meta: [String: String]   // z. B. Yoast/RankMath, nur wenn per REST freigegeben
+    /// Post-Meta – nur Schlüssel, die der Blog per REST registriert hat (siehe `WPSiteFeatures`),
+    /// sonst verwirft WordPress sie kommentarlos.
+    public var meta: [String: JSONValue]
 
     public init(title: String, content: String, excerpt: String? = nil, status: PostStatus = .draft,
                 date: Date? = nil, slug: String? = nil, categories: [Int] = [], tags: [Int] = [],
-                featuredMedia: Int? = nil, meta: [String: String] = [:]) {
+                featuredMedia: Int? = nil, meta: [String: JSONValue] = [:]) {
         self.title = title
         self.content = content
         self.excerpt = excerpt
@@ -151,7 +168,7 @@ struct WPPostBody: Encodable {
     let categories: [Int]?
     let tags: [Int]?
     let featuredMedia: Int?
-    let meta: [String: String]?
+    let meta: [String: JSONValue]?
 
     enum CodingKeys: String, CodingKey {
         case title, content, excerpt, status

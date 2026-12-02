@@ -46,12 +46,16 @@ struct StylePromptTests {
     ]
 
     @Test func systemBlocksContainDossierExamplesAndCacheBreakpoints() {
-        let blocks = Prompts.systemBlocks(dossier: dossier, examples: examples, task: "AUFGABE")
+        let author = AuthorProfile(authorName: "Patrick Rathjen", blogName: "kopfnotiz.de",
+                                   blogDescription: "Für Technik, die im Kopf bleibt")
+        let blocks = Prompts.systemBlocks(dossier: dossier, examples: examples, task: "AUFGABE", author: author)
         let t = texts(blocks)
         #expect(blocks.count == 3)
         #expect(t[0].contains("Patrick schreibt wie ein guter Kumpel."))
-        #expect(t[0].contains("## Gelernt aus Patricks Korrekturen"))
+        #expect(t[0].contains("## Gelernt aus eigenen Korrekturen"))
         #expect(t[0].contains("kopfnotiz.de"))
+        #expect(t[0].contains("Patrick Rathjen"))
+        #expect(t[0].contains("Für Technik, die im Kopf bleibt"))
         #expect(t[1].contains("Mein Jahr mit dem iPad"))
         #expect(t[1].contains("Ich wollte es gar nicht kaufen."))
         #expect(t[2] == "AUFGABE")
@@ -70,8 +74,8 @@ struct StylePromptTests {
         let req = StyleEngine.draftRequest(for: briefing, outline: outline, attachments: attachments,
                                            dossier: dossier, examples: examples)
         #expect(req.model == .sonnet)
-        #expect(req.temperature == 0.8)
-        #expect(req.maxTokens == 8_000)
+        #expect(req.maxTokens == MessagesRequest.defaultStreamingMaxTokens)
+        #expect(req.effort == .high)
         #expect(req.jsonSchema == nil)
         #expect(req.tools.isEmpty)
 
@@ -98,6 +102,43 @@ struct StylePromptTests {
         #expect(user.contains("Bild img1: AirPods im Case"))
         #expect(imageCount(blocks) == 1)
         #expect(pdfCount(blocks) == 0)   // PDFs nur in Gliederung/Kritik
+    }
+
+    @Test func neutralProfileHasNoHardcodedPersona() {
+        let neutral = AuthorProfile.neutral
+        var all = Prompts.systemBlocks(dossier: StyleDossier(), examples: examples, task: Prompts.draftTask(neutral),
+                                       author: neutral).compactMap { block -> String? in
+            if case .text(let s, _) = block { return s }
+            return nil
+        }
+        all += [Prompts.outlineTask(neutral), Prompts.critiqueTask(neutral), Prompts.metadataTask(neutral),
+                Prompts.rewriteTask(neutral), Prompts.learningsTask(neutral), Prompts.about(neutral),
+                Prompts.dossierSystem, Prompts.materialSystem, Prompts.briefingText(briefing)]
+        all += QuickRewrite.allCases.map(\.instruction) + Mood.allCases.map(\.promptHint)
+        for text in all {
+            #expect(!text.contains("Patrick"))
+            #expect(!text.contains("kopfnotiz"))
+        }
+        #expect(Prompts.about(neutral).contains("die Autorin bzw. den Autor"))
+    }
+
+    @Test func noRequestSendsSamplingParameters() throws {
+        let requests = [
+            StyleEngine.draftRequest(for: briefing, outline: outline, attachments: [], dossier: dossier, examples: []),
+            StyleEngine.outlineRequest(for: briefing, materialNotes: "", attachments: [], dossier: dossier, examples: []),
+            StyleEngine.critiqueRequest(markdown: "Text", briefing: briefing, attachments: [], dossier: dossier),
+            StyleEngine.metadataRequest(for: "Text", attachments: [], categories: []),
+            StyleEngine.rewriteRequest(passage: "Text", instruction: "kürzer", context: "", dossier: dossier),
+            StyleEngine.learningsRequest(original: "a", edited: "b", dossier: dossier),
+        ]
+        for request in requests {
+            let data = try JSONEncoder().encode(request)
+            let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(!json.keys.contains("temperature"))
+            let config = try #require(json["output_config"] as? [String: Any])
+            #expect(config["effort"] != nil)
+            #expect(request.maxTokens >= 8_000)
+        }
     }
 
     @Test func forbiddenPhraseListIsSubstantial() {

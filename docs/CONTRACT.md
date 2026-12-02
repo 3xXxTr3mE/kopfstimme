@@ -30,7 +30,50 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case claude(type: String, message: String)
     case wordpress(code: String, message: String)
     case cancelled
+    case refusal(category: String?, explanation: String?)   // stop_reason "refusal"
+    case incomplete(String)                                 // max_tokens erreicht / Stream ohne message_stop
+    case insecureSite(String)                               // Blog nur per http
+    case siteMismatch(expected: String, actual: String)     // WP-Freigabe von anderem Host
+    case noThoughts                                          // „Kopf ausleeren“ ohne Gedanken, kein Request
     public var errorDescription: String? { get }   // deutsch, menschenlesbar
+}
+```
+
+### Prüfung vor dem Senden (Support)
+
+```swift
+public struct PublishIssue: Sendable, Hashable, Identifiable {
+    public enum Severity: String, Sendable, Hashable, Comparable { case warning, hint }   // warning < hint
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        case titleEmpty, titleTooLong, metaDescriptionEmpty, metaDescriptionTooLong, excerptEmpty, noCategory
+        case slugInvalid, slugTooLong, imageWithoutAltText, missingImageReference, insecureLink, wordCountOffTarget
+    }
+    public var kind: Kind
+    public var severity: Severity
+    public var message: String          // deutsch, Du-Form
+    public var id: Kind { get }
+    public init(kind: Kind, severity: Severity, message: String)
+}
+
+/// Rein, ohne Seiteneffekte; zeigt nur, blockiert nichts.
+public enum PublishCheck {
+    public static let titleLimit: Int              // 60
+    public static let metaDescriptionLimit: Int    // 155
+    public static let slugLimit: Int               // 75
+    public static let wordTolerance: Double        // 0.3
+    public static let wordsPerMinute: Int          // 200
+    /// Titel leer/> 60 · Meta leer/> 155 · Auszug leer · keine Kategorie · Slug (nur ungesperrt) mit Zeichen
+    /// außer a–z/0–9/- oder > 75 · Bild ohne Alt-Text (Anhang oder `![Alt]` im Markdown) · `kopfstimme-image://<id>`
+    /// ohne Anhang · `http://`-Links · Wortzahl > 30 % neben `targetWords`. Ergebnis: Warnungen zuerst.
+    public static func issues(title: String, metaDescription: String, excerpt: String, slug: String,
+                              slugIsLocked: Bool, categoryCount: Int, markdown: String,
+                              imageAttachmentIDs: [String], attachmentIDsWithAltText: Set<String>,
+                              targetWords: Int?) -> [PublishIssue]
+    public static func wordCount(_ text: String) -> Int               // Leerraum-getrennt wie MarkdownTools
+    public static func readingMinutes(words: Int) -> Int              // Wörter/200 aufgerundet, 0 bei 0
+    public static func isCleanSlug(_ slug: String) -> Bool
+    public static func imageReferences(in markdown: String) -> [(alt: String, id: String)]
+    public static func insecureLinkCount(in markdown: String) -> Int
 }
 ```
 
@@ -53,6 +96,7 @@ public enum ContentBlock: Sendable, Encodable, Equatable {
     case text(String, cache: CacheControl? = nil)
     case image(data: Data, mediaType: String)            // base64-kodiert beim Encoding
     case pdf(data: Data, title: String? = nil)            // type "document", source base64 application/pdf
+    case raw(JSONValue)                                   // Antwort-Block unverändert zurückschicken (pause_turn)
 }
 
 public struct ChatMessage: Sendable, Encodable, Equatable {
@@ -68,19 +112,33 @@ public struct ServerTool: Sendable, Encodable, Equatable {
     public static func webFetch(maxUses: Int = 5, maxContentTokens: Int = 20_000) -> ServerTool
 }
 
+/// output_config.effort. Standard: Opus/Haiku 5.5 `medium`, Sonnet 5.5 `high`.
+public enum Effort: String, Sendable, Codable, CaseIterable { case low, medium, high, xhigh, max }
+
+/// Keine Sampling-Parameter: temperature/top_p/top_k führen bei den 5.5-Modellen zu HTTP 400.
+/// Adaptives Denken ist an; Denk-Tokens zählen gegen max_tokens.
 public struct MessagesRequest: Sendable, Encodable {
+    public static let defaultMaxTokens: Int            // 16_000 (nicht gestreamt)
+    public static let defaultStreamingMaxTokens: Int   // 64_000 (gestreamt)
     public var model: ClaudeModel
     public var maxTokens: Int
     public var system: [ContentBlock]          // nur .text
     public var messages: [ChatMessage]
     public var tools: [ServerTool]
-    public var temperature: Double?
     /// Optionales JSON-Schema für Structured Outputs: output_config.format = {type:"json_schema", schema:…}
     public var jsonSchema: JSONValue?
-    public init(model: ClaudeModel, maxTokens: Int = 8_000, system: [ContentBlock] = [],
-                messages: [ChatMessage], tools: [ServerTool] = [], temperature: Double? = nil,
-                jsonSchema: JSONValue? = nil)
+    /// output_config.effort (zusammen mit format im selben output_config)
+    public var effort: Effort?
+    /// Opus/Sonnet: "fallbacks":"default" im Body + Header anthropic-beta: server-side-fallback-2026-07-01
+    public var usesRefusalFallback: Bool { get }
+    public init(model: ClaudeModel, maxTokens: Int = MessagesRequest.defaultMaxTokens, system: [ContentBlock] = [],
+                messages: [ChatMessage], tools: [ServerTool] = [],
+                jsonSchema: JSONValue? = nil, effort: Effort? = nil)
 }
+
+/// Bekannte stop_reason-Werte: endTurn, maxTokens, toolUse, pauseTurn, refusal, stopSequence (Strings).
+public enum StopReason { public static let endTurn, maxTokens, toolUse, pauseTurn, refusal, stopSequence: String }
+public struct StopDetails: Sendable, Equatable, Decodable { public var type, category, explanation: String? }
 
 /// Minimaler, Sendable JSON-Baum (für Schemas und freie JSON-Daten).
 public indirect enum JSONValue: Sendable, Codable, Equatable, ExpressibleByStringLiteral,
@@ -102,6 +160,9 @@ public struct MessagesResponse: Sendable {
     public var text: String        // alle Text-Blöcke verkettet
     public var stopReason: String?
     public var usage: Usage
+    public var content: [JSONValue]        // alle Blöcke roh (für pause_turn-Fortsetzung)
+    public var stopDetails: StopDetails?   // nur bei refusal
+    public var isTruncated: Bool { get }   // stopReason == "max_tokens"
 }
 
 public enum StreamEvent: Sendable, Equatable {
@@ -111,23 +172,42 @@ public enum StreamEvent: Sendable, Equatable {
 }
 
 public actor ClaudeClient {
+    public static let refusalFallbackBeta: String   // "server-side-fallback-2026-07-01"
+    /// Wiederholt 408/409/429/5xx/overloaded_error und Netzabbrüche bis `maxRetries`× mit Backoff
+    /// (base, 2·base, …; `retry-after` hat Vorrang, max. 60 s). Streams nur vor dem ersten Byte.
     public init(apiKey: String, session: URLSession = .shared,
-                baseURL: URL = URL(string: "https://api.anthropic.com")!)
+                baseURL: URL = URL(string: "https://api.anthropic.com")!,
+                maxRetries: Int = 2, retryBaseDelay: Duration = .seconds(1))
+    /// Wirft `.refusal` bei stop_reason "refusal". max_tokens/pause_turn prüft der Aufrufer.
     public func send(_ request: MessagesRequest) async throws -> MessagesResponse
-    /// Server-Sent Events von /v1/messages mit "stream": true
+    /// send + Fortsetzung nach pause_turn (Antwort-Blöcke als .raw-Assistant-Nachricht anhängen); Text verkettet,
+    /// Usage summiert; nach `maxContinuations` → `.incomplete`.
+    public func sendResolvingPauses(_ request: MessagesRequest, maxContinuations: Int = 4) async throws -> MessagesResponse
+    /// Server-Sent Events von /v1/messages mit "stream": true. max_tokens kommt als `.stop(reason:)`.
+    /// Ablehnung: Der Stream liefert ggf. schon Text (`.textDelta`), danach `.usage` und `.stop(reason: "refusal")`
+    /// und endet dann immer mit dem Fehler `.refusal(category:explanation:)` – nie mit einem normalen Ende.
+    /// Der Aufrufer muss bereits empfangenen Text bei `.refusal` verwerfen (er ist kein gültiges Ergebnis).
+    /// Endet der Stream ohne message_stop → `.incomplete`. Netzfehler vor dem ersten Byte (Timeout, Verbindung
+    /// verloren, kein Netz, DNS) und 408/409/429/5xx werden wie bei `send` bis `maxRetries` wiederholt;
+    /// nach dem ersten Byte wird nie wiederholt.
     public nonisolated func stream(_ request: MessagesRequest) -> AsyncThrowingStream<StreamEvent, Error>
-    /// Strukturierte Antwort: send mit jsonSchema, dann JSONDecoder auf den Text.
+    /// Strukturierte Antwort: send mit jsonSchema, dann JSONDecoder auf den Text. max_tokens → `.incomplete`.
     public func sendJSON<T: Decodable & Sendable>(_ request: MessagesRequest, as type: T.Type) async throws -> T
-    /// Billiger Ping (haiku, 1 Token) zum Prüfen des API-Keys.
+    /// Billiger Ping (haiku, 16 Token, effort low) zum Prüfen des API-Keys.
     public func validateKey() async throws
-    /// Laufendes Kosten-Hauptbuch: jede send/sendJSON-Antwort und das finale .usage-Event von stream
-    /// werden mit dem Modell der jeweiligen Anfrage verbucht (auch validateKey und StyleEngine-Aufrufe).
+    /// Laufendes Kosten-Hauptbuch: jede send/sendJSON-Antwort wird mit dem Modell der jeweiligen Anfrage verbucht
+    /// (auch validateKey und StyleEngine-Aufrufe). Streams buchen inkrementell: der Stand aus message_start sofort,
+    /// danach nur noch das Delta aus message_delta – abgebrochene oder abgerissene Streams sind also abgerechnet.
+    /// Das finale `.usage`-Event trägt die Gesamtsumme des Streams (nur zur Info, wird nicht doppelt gebucht).
     public private(set) var totalUsage: Usage            // startet bei Usage()
     public private(set) var totalCostUSD: Double         // startet bei 0, Summe von estimatedCostUSD(model:)
     public func resetLedger()
 }
 ```
-Header: `x-api-key`, `anthropic-version: 2023-06-01`, `content-type: application/json`.
+Header: `x-api-key`, `anthropic-version: 2023-06-01`, `content-type: application/json`; bei Opus/Sonnet zusätzlich
+`anthropic-beta: server-side-fallback-2026-07-01`.
+
+Web-Fetch: `web_fetch_20260318` (aktuelle Version laut Doku, Stand 2026-11; dynamisches Filtern ab `web_fetch_20260209`).
 
 ## WordPress (Kit-Core)
 
@@ -158,6 +238,7 @@ public struct WPPost: Sendable, Codable, Identifiable, Equatable {
 
 public struct WPTerm: Sendable, Codable, Identifiable, Hashable { public var id: Int; public var name: String; public var slug: String }
 public struct WPMedia: Sendable, Codable, Identifiable, Equatable { public var id: Int; public var sourceURL: URL }
+public struct WPSiteInfo: Sendable, Codable, Equatable { public var name: String; public var description: String }
 
 public struct PostPayload: Sendable, Equatable {
     public var title: String
@@ -169,18 +250,25 @@ public struct PostPayload: Sendable, Equatable {
     public var categories: [Int]
     public var tags: [Int]
     public var featuredMedia: Int?
-    public var meta: [String: String]   // z. B. Yoast/RankMath, nur wenn per REST freigegeben
+    public var meta: [String: JSONValue] // nur per REST registrierte Schlüssel (WPSiteFeatures)
     public init(title: String, content: String, excerpt: String? = nil, status: PostStatus = .draft,
                 date: Date? = nil, slug: String? = nil, categories: [Int] = [], tags: [Int] = [],
-                featuredMedia: Int? = nil, meta: [String: String] = [:])
+                featuredMedia: Int? = nil, meta: [String: JSONValue] = [:])
 }
 
 public enum WordPressAuth {
     /// /wp-admin/authorize-application.php?app_name=Kopfstimme&app_id=<uuid>&success_url=kopfstimme://wp-auth
     public static func authorizationURL(site: URL, appName: String = "Kopfstimme", appID: UUID,
                                         callbackScheme: String = "kopfstimme") -> URL
-    /// kopfstimme://wp-auth?site_url=…&user_login=…&password=…  → Credentials; nil bei rejected/fehlerhaft
+    /// kopfstimme://wp-auth?site_url=…&user_login=…&password=…  → Credentials; nil bei rejected/fehlerhaft,
+    /// anderem Callback-Host als `wp-auth` oder http-Site
     public static func credentials(fromCallback url: URL) -> WordPressCredentials?
+    /// Zusätzlich: site_url-Host muss zum angefragten Blog passen (`www.` egal) → sonst `.siteMismatch`;
+    /// http → `.insecureSite`. nil = im Browser abgelehnt.
+    public static func credentials(fromCallback url: URL, requestedSite: URL) throws -> WordPressCredentials?
+    public static func validatedSiteURL(_ input: String) throws -> URL   // wie normalizeSiteURL, http → .insecureSite
+    public static func requireHTTPS(_ url: URL) throws
+    public static func sameSite(_ lhs: URL, _ rhs: URL) -> Bool
     /// Normalisiert Eingaben wie "kopfnotiz.de" → https://kopfnotiz.de
     public static func normalizeSiteURL(_ input: String) -> URL?
 }
@@ -188,16 +276,28 @@ public enum WordPressAuth {
 public actor WordPressClient {
     public init(credentials: WordPressCredentials, session: URLSession = .shared)
     public func currentUserName() async throws -> String                 // GET /wp-json/wp/v2/users/me
+    public func siteInfo() async throws -> WPSiteInfo                    // GET /wp-json (name, description)
+    /// GET users/me/application-passwords/introspect → DELETE users/me/application-passwords/<uuid>
+    public func revokeCurrentApplicationPassword() async throws
+    public func findPosts(slug: String) async throws -> [WPPost]          // alle Status, context=edit
+    public func searchDrafts(_ search: String, perPage: Int = 20) async throws -> [WPPost]   // draft,pending
     public func fetchPosts(page: Int, perPage: Int = 100, status: PostStatus = .publish)
         async throws -> (posts: [WPPost], totalPages: Int)               // context=edit
     public func fetchRecentPosts(limit: Int) async throws -> [WPPost]     // paginiert bis limit
     public func fetchPost(id: Int) async throws -> WPPost
+    /// Status-Abgleich: include=<ids> (je 100), alle Status außer trash, nur id,title,date_gmt,status,link
+    public func fetchPostStatuses(ids: [Int]) async throws -> [WPPost]
     public func categories() async throws -> [WPTerm]
     public func tags(search: String? = nil) async throws -> [WPTerm]
     public func ensureCategoryIDs(names: [String]) async throws -> [Int]  // legt fehlende an
     public func ensureTagIDs(names: [String]) async throws -> [Int]
+    /// = uploadMediaFile + updateMediaDetails (best effort: Fehler beim Nachtragen werden verschluckt)
     public func uploadMedia(data: Data, filename: String, mimeType: String,
                             altText: String?, caption: String?) async throws -> WPMedia
+    public func uploadMediaFile(data: Data, filename: String, mimeType: String) async throws -> WPMedia
+    @discardableResult
+    public func updateMediaDetails(id: Int, altText: String?, caption: String?) async throws -> WPMedia?
+    public func siteFeatures() async throws -> WPSiteFeatures   // GET /wp-json + OPTIONS /wp/v2/posts
     public func createPost(_ payload: PostPayload) async throws -> WPPost
     public func updatePost(id: Int, _ payload: PostPayload) async throws -> WPPost
     public nonisolated func editorURL(postID: Int) -> URL    // /wp-admin/post.php?post=ID&action=edit
@@ -214,6 +314,7 @@ public enum Gutenberg {
     /// Bilder als ![Alt](kopfstimme-image://<attachmentID>)) → Gutenberg-Block-HTML.
     /// `media` ordnet attachmentID → hochgeladenes WPMedia zu (wp:image {"id":…} + Klasse wp-image-<id>).
     /// Unbekannte Bild-IDs werden weggelassen. Ausgabe muss vom Block-Editor ohne "ungültiger Block" geöffnet werden.
+    /// Linkziele nur http(s), mailto, relativ oder #…; andere Schemata (javascript:, data:, …) → nur der Linktext.
     public static func blocks(fromMarkdown markdown: String, media: [String: WPMedia] = [:]) -> String
     /// Block-HTML → Markdown (für Import/Bearbeitung bestehender Posts, best effort)
     public static func markdown(fromBlocks html: String) -> String
@@ -300,12 +401,32 @@ public struct Critique: Sendable, Codable, Equatable {
     public var revisedMarkdown: String
 }
 
+/// Wer schreibt, für welchen Blog (aus WordPress: users/me → name, /wp-json → name/description).
+/// Leere Felder → neutrale Prompts („die Autorin bzw. der Autor“). Keine fest verdrahtete Persona.
+public struct AuthorProfile: Sendable, Codable, Equatable {
+    public var authorName: String
+    public var blogName: String
+    public var blogDescription: String
+    public init(authorName: String = "", blogName: String = "", blogDescription: String = "")
+    public static let neutral: AuthorProfile
+}
+
+/// Alle Anfragen ohne Sampling-Parameter, mit explizitem effort:
+/// Dossier Opus high/32k · Material Sonnet low/16k (+pause_turn) · Gliederung Sonnet high/16k ·
+/// Entwurf Sonnet high/64k (Stream) · Kritik Opus high/24–48k · Metadaten Haiku low/8k ·
+/// Umschreiben Sonnet high/16–48k (max_tokens → `.incomplete`) · Lernen Opus medium/16k ·
+/// Kopf ausleeren Sonnet low/16k (ohne Dossier, Structured Output).
 public struct StyleEngine: Sendable {
-    public init(client: ClaudeClient)
-    /// Opus: analysiert bis zu ~40 Posts → Stil-Dossier (Markdown, deutsch)
+    public init(client: ClaudeClient, author: AuthorProfile = .neutral)
+    public let author: AuthorProfile
+    /// Opus: analysiert bis zu ~40 Posts → Stil-Dossier (Markdown, deutsch). Nicht-leerer `blogName` überschreibt
+    /// `author.blogName`.
     public func buildDossier(from posts: [WPPost], blogName: String) async throws -> StyleDossier
     /// lokal, ohne API: TF-IDF/Kosinus über plainText + Titel; bevorzugt gleiche Kategorie
     public func similarPosts(to briefing: Briefing, in corpus: [WPPost], count: Int = 3) -> [WPPost]
+    /// Dasselbe garantiert abseits des Main Actors (@concurrent)
+    public func similarPostsInBackground(to briefing: Briefing, in corpus: [WPPost], count: Int = 3,
+                                         preferredCategoryID: Int? = nil) async -> [WPPost]
     /// Sonnet, Structured Output, liest Links per web_fetch, sieht Bilder/PDFs
     public func outline(for briefing: Briefing, attachments: [BriefingAttachment],
                         dossier: StyleDossier, examples: [WPPost]) async throws -> Outline
@@ -321,7 +442,7 @@ public struct StyleEngine: Sendable {
     /// Sonnet: einen Abschnitt umschreiben ("emotionaler", "kürzer", …)
     public func rewrite(passage: String, instruction: String, context: String,
                         dossier: StyleDossier) async throws -> String
-    /// Opus: vergleicht KI-Fassung mit Patricks korrigierter Fassung → neue Lernnotizen (max. 5)
+    /// Opus: vergleicht KI-Fassung mit der korrigierten Fassung → neue Lernnotizen (max. 5)
     public func learnings(original: String, edited: String, dossier: StyleDossier) async throws -> [String]
 }
 
@@ -333,3 +454,64 @@ public enum QuickRewrite: String, Sendable, CaseIterable, Identifiable {
     public var symbol: String { get }
 }
 ```
+
+### Kopf ausleeren (`Style/BriefingExtraction.swift`)
+
+Aus losen, getippten oder diktierten Gedanken macht Claude einen Briefing-Vorschlag plus Rückfragen.
+
+```swift
+public struct FollowUpQuestion: Sendable, Codable, Equatable, Identifiable {
+    public enum Field: String, Sendable, Codable, CaseIterable { case topic, notes, personalMoment }
+    public var id: UUID
+    public var text: String
+    public var field: Field               // wohin die Antwort gehört
+    public init(id: UUID = UUID(), text: String, field: Field)
+}
+
+public struct BriefingExtraction: Sendable, Codable, Equatable {
+    public var briefing: Briefing         // bereits mit `existing` zusammengeführt
+    public var moodDetected: Bool         // false → briefing.mood ist die vorhandene Stimmung
+    public var questions: [FollowUpQuestion] // 0–3
+    public init(briefing: Briefing, moodDetected: Bool, questions: [FollowUpQuestion])
+}
+
+extension StyleEngine {
+    /// Sonnet (effort low), Structured Output, ohne Stil-Dossier.
+    public func extractBriefing(from thoughts: String, existing: Briefing = Briefing(),
+                                attachments: [BriefingAttachment] = [],
+                                categories: [String] = []) async throws -> BriefingExtraction
+}
+```
+
+Regeln (lokal im Kit durchgesetzt, nicht nur im Prompt):
+- `existing` hat Vorrang: nicht-leeres `topic`, `personalMoment`, `category` bleiben; bei `notes` werden nur neue
+  Stichpunkte („- …“) angehängt, die noch nicht vorkommen.
+- `links` = vorhandene Links + vorgeschlagene, die NSDataDetector wörtlich in `thoughts` findet + alle dort gefundenen
+  http(s)-URLs (ohne Duplikate). Erfundene Links werden verworfen.
+- `category` nur aus `categories` (kanonische Schreibweise), sonst nil bzw. die vorhandene.
+- Stimmung "" → `moodDetected == false`, `existing.mood` bleibt; erkannte Stimmung ersetzt `mood` (die App entscheidet
+  per `moodDetected`, ob sie den Vorschlag übernimmt).
+- Länge „mittel“ gilt als „kein Hinweis“ → `existing.length` bleibt; „kurz“/„lang“ werden übernommen.
+- Höchstens 3 Rückfragen (leere und doppelte fallen weg).
+- Fehler: leere/nur-Whitespace-`thoughts` → `.noThoughts` ohne Netzwerkaufruf;
+  max_tokens → `.incomplete`; Ablehnung → `.refusal`.
+
+
+## Blog-Funktionen (`WordPress/WordPressFeatures.swift`)
+
+```swift
+public struct WPSiteFeatures: Sendable, Codable, Equatable {
+    public var namespaces: Set<String>, postFields: Set<String>, postMetaKeys: Set<String>, checkedAt: Date
+    public enum SEOTarget { case jetpack, yoast, rankMath, none }   // displayName
+    public var seoTarget: SEOTarget                 // per REST beschreibbares Ziel (Plugin vor Jetpack)
+    public var unwritableSEOPlugin: String?         // installiert, aber nicht beschreibbar (z. B. Yoast ohne Mini-Plugin)
+    public var hasJetpack: Bool, supportsNewsletter: Bool, supportsMastodon: Bool
+    public func seoMeta(title: String?, description: String?) -> [String: JSONValue]
+    public func distributionMeta(_ options: PublishOptions) -> [String: JSONValue]
+    public static func parse(index: Data, postsSchema: Data, checkedAt: Date = .now) throws -> WPSiteFeatures
+}
+public struct PublishOptions: Sendable, Codable, Equatable { var emailSubscribers: Bool; var shareOnMastodon: Bool }
+```
+
+Markdown: Ein https-Link allein in einem Absatz zu einem oEmbed-Anbieter von WordPress (YouTube, Vimeo,
+Spotify, SoundCloud, Flickr, TikTok, Bluesky …) wird zu `core/embed`.

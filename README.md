@@ -5,7 +5,7 @@ Du gibst ein paar Stichpunkte, Links und Fotos – Kopfstimme schreibt daraus ei
 Blogpost im Stil deiner bisherigen Beiträge auf kopfnotiz.de und legt ihn als Entwurf in WordPress an.
 Du liest Korrektur und veröffentlichst oder planst.
 
-> Privates Projekt, nicht für den App Store.
+> In App Store Connect als `de.patrickrathjen.kopfstimme` angelegt (iOS + macOS). Store-Texte: `fastlane/metadata*/`, siehe `fastlane/STORE.md`.
 
 ## Loslegen
 
@@ -32,6 +32,19 @@ Beim ersten Start:
 5. Feinschliff – Absätze umschreiben, Titel, Tags, SEO
 6. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
 
+## Teilen, Erinnerungen, Kurzbefehle
+
+- **Teilen/Exportieren** (Symbolleiste eines Entwurfs): *Als Markdown teilen* (YAML-Front-Matter mit Titel, Slug, Tags,
+  Auszug, Meta-Beschreibung, Datum; Fotos verweisen auf ihre WordPress-URL, noch nicht hochgeladene erscheinen als Hinweis),
+  *Als HTML teilen* (eigenständige Datei, Fotos eingebettet) und *Gutenberg-HTML kopieren* (für den Code-Editor in WordPress).
+  Dateiname = Slug. Code: `App/Sources/Services/DraftExport.swift`.
+- **Erinnerungen an den Redaktionsplan** (Einstellungen → Erinnerungen, je Gerät): Mitteilung „Heute vorgemerkt: …“ an
+  vorgemerkten Tagen zur gewählten Uhrzeit (Standard 9:00), optional auch, wenn ein in WordPress geplanter Post erscheinen
+  sollte. Geplant werden die nächsten 30 Tage, neu berechnet bei Start, Rückkehr in die App, jedem Speichern und iCloud-Importen.
+  Code: `App/Sources/Services/PlanReminders.swift`.
+- **„Idee speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt eine Idee in der
+  Inbox an, ohne die App zu öffnen. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
+
 ## Aufbau
 
 | Pfad | Inhalt |
@@ -47,7 +60,52 @@ Beim ersten Start:
 Grob 0,20–0,40 USD Claude-Gebühren pro Post (Sonnet schreibt, Opus prüft, Haiku macht Metadaten,
 Stil-Dossier per Prompt-Caching). Ein Ausgabenlimit in der Claude Console ist empfehlenswert.
 
-## SEO-Felder (optional)
+## Blog-Funktionen: SEO, Newsletter, Mastodon
 
-Yoast- bzw. Rank-Math-Felder sind per REST standardmäßig nicht beschreibbar. Das Mini-Plugin
-`docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann kann Kopfstimme sie setzen.
+Beim Verbinden fragt Kopfstimme ab, welche Felder der Blog per REST annimmt (`GET /wp-json`, `OPTIONS /wp/v2/posts`),
+und schickt nur diese – unbekannte Meta-Felder verwirft WordPress kommentarlos. Einstellungen → Blog-Funktionen zeigt das Ergebnis.
+
+- **SEO-Titel & Meta-Beschreibung:** Jetpack SEO (`jetpack_seo_html_title`, `advanced_seo_description`) funktioniert
+  ohne Zusatz. Yoast bzw. Rank Math sind per REST standardmäßig nicht beschreibbar: Das Mini-Plugin
+  `docs/wordpress/kopfstimme-seo-fields.php` nach `wp-content/mu-plugins/` kopieren, dann erkennt Kopfstimme sie.
+- **Jetpack-Newsletter:** je Post „An Newsletter-Abonnenten mailen“ (`_jetpack_dont_email_post_to_subs`).
+- **Share on Mastodon:** je Post „Auf Mastodon teilen“ (`_share_on_mastodon`).
+- Beide Schalter gelten nur bis zum Erscheinen; sie werden je Gerät gespeichert (kein neues CloudKit-Feld), und
+  die Bestätigung beim Veröffentlichen nennt immer, was passiert.
+- **Einbettungen:** Ein YouTube-, Vimeo-, Spotify-, SoundCloud- … Link allein in einem Absatz wird zum Einbettungs-Block.
+- **Fotos:** Fotos, die noch nicht im Text stehen, lassen sich im Material ans Textende einfügen; auf dem iPad auch per Drag & Drop.
+
+## iPhone Duo
+
+Kopfstimme richtet sich nach dem Falz (`App/Sources/Components/DuoLayout.swift`, gemeinsames Muster mit Balkonizer/Gridium/HomePanel):
+
+- **Zugeklappt:** normale iPhone-Oberfläche mit Tabs.
+- **Aufgeklappt:** zwei Spalten – Liste mit Bereichsmenü links, Entwurf rechts. Läuft der Falz knapp neben der Liste durch den Entwurf, rückt dessen Inhalt ganz auf die rechte Seite (`avoidsNarrowFoldSide`).
+- **Buch-Ansicht:** Teilt der Falz den Editor (Seitenleiste ausgeblendet), stehen Vorschau und Text nebeneinander (senkrechter Falz) bzw. übereinander (waagerechter Falz, Laptop-Haltung) – ohne Umschalter.
+- Leerzustände wandern vom Falz weg (`centeredClearOfFold`).
+
+Erkenntnisse aus dem Simulator: Die dreispaltige `NavigationSplitView` legt die Liste auf iPhone-Hardware als Überlagerung über den Entwurf; eine feste, falzbreite Spalte erzwingt das ebenfalls; ein zusätzlicher `NavigationStack` in der Detailspalte verschluckt auf dem iPhone die Symbolleiste.
+
+## Demo-Modus (nur Debug-Builds)
+
+Startargumente für Simulator, Screenshots und Layout-Tests:
+
+| Argument | Wirkung |
+| --- | --- |
+| `-demo YES` | Beispielentwürfe im Arbeitsspeicher, Onboarding/Einwilligung übersprungen |
+| `-demoSection drafts\|ideas\|plan\|style\|settings` | Startbereich |
+| `-demoOpen YES` | öffnet den Beispielentwurf im Feinschliff |
+| `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
+| `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |
+| `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
+| `-demoDump YES` | „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und zwei offenen Rückfragen; dazu ein Entwurf nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
+| `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
+| `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
+| `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |
+| `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
+| `-duoDebug YES` | zeigt den gemessenen Falz an |
+
+```bash
+xcrun simctl launch <udid> de.patrickrathjen.kopfstimme -demo YES -demoOpen YES
+```
+

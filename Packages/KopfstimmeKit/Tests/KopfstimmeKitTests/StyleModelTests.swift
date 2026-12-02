@@ -14,7 +14,7 @@ struct StyleModelTests {
         ## Stimme & Haltung
         Locker.
 
-        ## Gelernt aus Patricks Korrekturen
+        ## Gelernt aus eigenen Korrekturen
         - Keine Emojis.
         - Kurze Absätze.
         """)

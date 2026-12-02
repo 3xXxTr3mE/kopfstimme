@@ -33,4 +33,9 @@ actor CorpusStore {
     func clear() {
         try? FileManager.default.removeItem(at: fileURL)
     }
+
+    /// Löscht den Cache sofort (ohne Actor-Hop), z. B. beim Trennen von WordPress.
+    nonisolated static func clearSynchronously() {
+        try? FileManager.default.removeItem(at: CorpusStore().fileURL)
+    }
 }

@@ -64,6 +64,8 @@ indirect enum MarkdownBlock: Equatable {
     case code(String)
     case separator
     case image(alt: String, url: String, caption: String?)
+    /// Link allein in einer Zeile zu einem Dienst, den WordPress einbettet (YouTube, Vimeo, Spotify …).
+    case embed(url: String, type: String, provider: String)
 }
 
 struct MarkdownListItem: Equatable {
@@ -153,6 +155,15 @@ enum MarkdownParser {
                 continue
             }
 
+            // Ein bekannter Link allein in seiner Zeile (davor und danach Leerzeile) → Einbettung wie in WordPress.
+            if paragraph.isEmpty,
+               index + 1 >= lines.count || lines[index + 1].trimmingCharacters(in: .whitespaces).isEmpty,
+               let embed = embedLine(trimmed) {
+                blocks.append(embed)
+                index += 1
+                continue
+            }
+
             if listMarker(line) != nil {
                 flushParagraph()
                 let (list, next) = parseList(lines, from: index)
@@ -209,6 +220,35 @@ enum MarkdownParser {
             inside = String(inside.dropFirst().dropLast())
         }
         return .image(alt: alt, url: inside, caption: caption)
+    }
+
+    /// Anbieter, die WordPress von Haus aus per oEmbed einbettet: Host-Endung → (Typ, Anbieter-Slug).
+    static let embedProviders: [(host: String, type: String, provider: String)] = [
+        ("youtube.com", "video", "youtube"), ("youtu.be", "video", "youtube"),
+        ("vimeo.com", "video", "vimeo"), ("tiktok.com", "video", "tiktok"),
+        ("ted.com", "video", "ted"), ("dailymotion.com", "video", "dailymotion"),
+        ("wordpress.tv", "video", "wordpress-tv"), ("videopress.com", "video", "videopress"),
+        ("open.spotify.com", "rich", "spotify"), ("soundcloud.com", "rich", "soundcloud"),
+        ("mixcloud.com", "rich", "mixcloud"), ("flickr.com", "photo", "flickr"),
+        ("flic.kr", "photo", "flickr"), ("pinterest.com", "rich", "pinterest"),
+        ("reddit.com", "rich", "reddit"), ("tumblr.com", "rich", "tumblr"),
+        ("pocketcasts.com", "rich", "pocket-casts"), ("issuu.com", "rich", "issuu"),
+        ("slideshare.net", "rich", "slideshare"), ("speakerdeck.com", "rich", "speaker-deck"),
+        ("bsky.app", "rich", "bluesky"),
+    ]
+
+    /// `https://www.youtube.com/watch?v=…` bzw. `<https://…>` allein in der Zeile → `.embed`.
+    static func embedLine(_ trimmed: String) -> MarkdownBlock? {
+        var text = trimmed
+        if text.hasPrefix("<"), text.hasSuffix(">") { text = String(text.dropFirst().dropLast()) }
+        guard !text.contains(where: { $0.isWhitespace }),
+              let url = URL(string: text), url.scheme?.lowercased() == "https",
+              var host = url.host()?.lowercased() else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        guard let match = embedProviders.first(where: { host == $0.host || host.hasSuffix("." + $0.host) }) else {
+            return nil
+        }
+        return .embed(url: text, type: match.type, provider: match.provider)
     }
 
     static func listMarker(_ line: String) -> ListMarker? {
@@ -327,6 +367,12 @@ enum BlockSerializer {
         case .separator:
             return "<!-- wp:separator -->\n<hr class=\"wp-block-separator has-alpha-channel-opacity\"/>\n<!-- /wp:separator -->"
 
+        case .embed(let url, let type, let provider):
+            // Entspricht der Ausgabe von core/embed (save): Figure-Klassen aus Typ und Anbieter, URL im Wrapper.
+            let attributes = "{\"url\":\"\(jsonEscape(url))\",\"type\":\"\(type)\",\"providerNameSlug\":\"\(provider)\",\"responsive\":true}"
+            let classes = "wp-block-embed is-type-\(type) is-provider-\(provider) wp-block-embed-\(provider)"
+            return "<!-- wp:embed \(attributes) -->\n<figure class=\"\(classes)\"><div class=\"wp-block-embed__wrapper\">\n\(HTMLText.escapeText(url))\n</div></figure>\n<!-- /wp:embed -->"
+
         case .image(let alt, let url, let caption):
             let src: String
             var mediaID: Int?
@@ -356,6 +402,22 @@ enum BlockSerializer {
             figure += "</figure>"
             return comment + "\n" + figure + "\n<!-- /wp:image -->"
         }
+    }
+
+    /// Für JSON-Attribute in Block-Kommentaren: `"`, `\` escapen, `--` und `<`/`>` unicode-maskieren wie Gutenberg.
+    static func jsonEscape(_ text: String) -> String {
+        var result = ""
+        for character in text {
+            switch character {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "<": result += "\\u003c"
+            case ">": result += "\\u003e"
+            case "&": result += "\\u0026"
+            default: result.append(character)
+            }
+        }
+        return result.replacingOccurrences(of: "--", with: "\\u002d\\u002d")
     }
 
     static func inline(_ text: String) -> String {
@@ -412,7 +474,12 @@ enum InlineRenderer {
                 let target = String(s[(close + 2)..<paren]).trimmingCharacters(in: .whitespaces)
                 let href = target.split(separator: " ").first.map(String.init) ?? target
                 if !href.isEmpty {
-                    out += "<a href=\"\(HTMLText.escapeAttribute(href))\">\(render(label))</a>"
+                    if isSafeLinkTarget(href) {
+                        out += "<a href=\"\(HTMLText.escapeAttribute(href))\">\(render(label))</a>"
+                    } else {
+                        // Unsichere Ziele (javascript:, data:, …) → nur der Linktext.
+                        out += render(label)
+                    }
                     i = paren + 1
                     continue
                 }
@@ -422,6 +489,27 @@ enum InlineRenderer {
             i += 1
         }
         return out
+    }
+
+    /// Erlaubt nur http(s), mailto, relative Pfade und Sprungmarken (#…) als Linkziel.
+    public static func isSafeLinkTarget(_ href: String) -> Bool {
+        let target = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        // Steuerzeichen (z. B. Tab/Zeilenumbruch in "java\tscript:") nie durchlassen.
+        if target.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) { return false }
+        if target.hasPrefix("#") || target.hasPrefix("/") || target.hasPrefix("?") || target.hasPrefix(".") {
+            // "//host" ist protokoll-relativ → wie https behandeln, ist erlaubt.
+            return true
+        }
+        // Schema = alles vor dem ersten ":", sofern vor "/", "?" oder "#".
+        if let colon = target.firstIndex(of: ":") {
+            let head = target[..<colon]
+            if !head.contains(where: { $0 == "/" || $0 == "?" || $0 == "#" }) {
+                let scheme = head.lowercased()
+                return scheme == "http" || scheme == "https" || scheme == "mailto"
+            }
+        }
+        return true   // relativer Pfad wie "seite.html" oder "ordner/datei"
     }
 
     static func find(_ character: Character, in s: [Character], from start: Int) -> Int? {

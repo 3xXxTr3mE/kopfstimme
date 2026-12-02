@@ -1,7 +1,8 @@
 # Kopfstimme – Hinweise für Claude
 
-Native App (iPhone, iPad, Mac) von Patrick Rathjen: schreibt Blogposts für kopfnotiz.de in Patricks Stimme
-mit der Claude API und legt sie als Entwurf in WordPress an. Privat, nicht für den App Store.
+Native App (iPhone, iPad, Mac) von Patrick Rathjen: schreibt Blogposts in der Stimme der Bloggerin bzw. des Bloggers
+(entstanden für kopfnotiz.de) mit der Claude API und legt sie als Entwurf in WordPress an. In App Store Connect angelegt (`de.patrickrathjen.kopfstimme`,
+Team NDR7H3272X); Store-Texte per fastlane (`fastlane/STORE.md`). Nie automatisch zur Prüfung einreichen.
 
 ## Aufbau
 - `project.yml` → XcodeGen erzeugt `Kopfstimme.xcodeproj` (`make project`). Das .xcodeproj wird nicht committet.
@@ -11,6 +12,8 @@ mit der Claude API und legt sie als Entwurf in WordPress an. Privat, nicht für 
 - `Design/Icon` – Quell-Ebenen des App-Icons (SVG), `scripts/render-icon.sh` rendert PNGs.
 
 ## Regeln
+- iPhone Duo: Layouts über `DuoLayout.swift` (Falz messen, nie nach Gerätemodell); Demo-Startargumente siehe README.
+- Prompts sind persona-neutral (Autor/Blog kommen aus WordPress) – keine festen Namen in `Prompts.swift`.
 - Swift 6, strict concurrency, iOS/macOS 26. Keine Fremd-Abhängigkeiten.
 - Liquid Glass nur für die Steuerebene (Toolbars, schwebende Buttons), nie für Inhalt. Systemkomponenten bevorzugen.
 - Geheimnisse (Claude-Key, WordPress-App-Passwort) nur im Schlüsselbund.
