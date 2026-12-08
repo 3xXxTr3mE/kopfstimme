@@ -56,6 +56,7 @@ struct InspectorView: View {
             seoSection
             distributionSection
             critiqueSection
+            ReadabilitySection(markdown: draft.markdown)
             relatedSection
             InternalLinksSection(draft: draft, pipeline: pipeline)
             Section("Kosten") {

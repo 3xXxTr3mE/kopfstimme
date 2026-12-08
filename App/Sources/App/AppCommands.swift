@@ -21,6 +21,8 @@ struct DraftActions {
     /// „Erst Gliederung“ (⌥⌘↩) – `pipeline.makeOutline()`.
     var canOutlineFirst: Bool = false
     var outlineFirst: @MainActor () -> Void = {}
+    /// Versionsverlauf öffnen (⌥⌘Y).
+    var showHistory: (@MainActor () -> Void)?
 }
 
 /// Umschalter Text ↔ Vorschau des Editors (nur, solange der Editor zu sehen ist und nicht vom Falz geteilt wird).
@@ -161,6 +163,11 @@ struct KopfstimmeCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(draftActions?.toggleInspector == nil)
+            Button("Versionsverlauf…") {
+                draftActions?.showHistory?()
+            }
+            .keyboardShortcut("y", modifiers: [.command, .option])
+            .disabled(draftActions?.showHistory == nil)
             Button(editorModeActions?.isPreview == true ? "Text zeigen" : "Vorschau zeigen") {
                 editorModeActions?.toggle()
             }

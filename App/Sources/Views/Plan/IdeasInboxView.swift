@@ -232,7 +232,9 @@ struct IdeasInboxView: View {
         Task {
             await app.discardPipeline(for: draft.id)
             guard draft.modelContext != nil, !draft.isDeleted else { return }
+            let draftID = draft.id
             context.delete(draft)
+            DraftHistoryStore.shared.remove(draftID: draftID)
         }
     }
 }

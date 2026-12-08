@@ -187,9 +187,45 @@ final class DraftPipeline {
 
     /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
     private func rememberForUndo() {
+        // Zusätzlich in den Versionsverlauf (lokal, siehe `DraftHistoryStore`).
+        DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .own, label: Self.historyLabel(before: step))
         draft.previousMarkdown = draft.markdown
         undoAIMarkdown = draft.aiMarkdown
         isRedoAvailable = false
+    }
+
+    /// Ersetzt den Text durch eine Fassung aus dem Versionsverlauf. Der aktuelle Stand wird vorher gesichert
+    /// und bleibt per „Rückgängig“ erreichbar.
+    func restoreVersion(_ version: DraftVersion) {
+        guard !isRunning, isDraftAlive, version.markdown != draft.markdown else { return }
+        DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .own, label: "Vor dem Wiederherstellen")
+        draft.previousMarkdown = draft.markdown
+        undoAIMarkdown = draft.aiMarkdown
+        isRedoAvailable = false
+        draft.markdown = version.markdown
+        // Eine frühere KI-Fassung ist wieder die Lern-Basis; bei deiner eigenen bleibt die bisherige.
+        if version.kind == .ai { draft.aiMarkdown = version.markdown }
+        if draft.phase == .outline || draft.phase == .briefing { draft.phase = .editing }
+        programmaticMarkdown = version.markdown
+        draft.updatedAt = .now
+    }
+
+    nonisolated static func historyLabel(before step: Step) -> String {
+        switch step {
+        case .writing: "Vor dem Neu-Schreiben"
+        case .critiquing: "Vor dem Stil-Check"
+        case .rewriting: "Vor dem Umschreiben"
+        default: "Vor einer KI-Änderung"
+        }
+    }
+
+    nonisolated static func historyLabel(after step: Step) -> String? {
+        switch step {
+        case .writing: "Claude hat geschrieben"
+        case .critiquing: "Nach dem Stil-Check"
+        case .rewriting: "Umgeschrieben"
+        default: nil
+        }
     }
 
     // MARK: Ablauf
@@ -223,6 +259,9 @@ final class DraftPipeline {
     }
 
     private func finish() {
+        if isDraftAlive, let label = Self.historyLabel(after: step) {
+            DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .ai, label: label)
+        }
         step = .idle
         progressText = ""
         task = nil

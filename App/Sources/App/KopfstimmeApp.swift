@@ -36,6 +36,10 @@ struct KopfstimmeApp: App {
                 ModelContainerFactory.repairStuckWriting(in: container.mainContext) { appModel.isPipelineRunning(for: $0) }
                 // Inzwischen in WordPress veröffentlicht/geplant/zurückgezogen? Phase nachziehen.
                 Task { await appModel.syncRemoteStatus(in: container.mainContext) }
+                // Lokale Versionsverläufe längst gelöschter Entwürfe (auch auf anderen Geräten gelöscht) entfernen.
+                if let ids = try? container.mainContext.fetch(FetchDescriptor<Draft>()).map(\.id) {
+                    DraftHistoryStore.shared.pruneOrphans(existing: Set(ids))
+                }
             }
         }
         .commands {

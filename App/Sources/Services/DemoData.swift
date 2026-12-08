@@ -127,6 +127,7 @@ enum DemoData {
         editing.plannedDate = PlanCalendar.anchor(for: .now)
         editing.createdAt = .now.addingTimeInterval(-3 * day)
         editing.tagsText = "Fotografie, Achtsamkeit, Sonntag"
+        DraftHistoryStore.shared.seedDemo(for: editing.id, current: editing.markdown)
         editing.updatedAt = .now
         context.insert(editing)
 
