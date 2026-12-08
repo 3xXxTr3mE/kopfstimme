@@ -45,6 +45,20 @@ Beim ersten Start:
 - **„Idee speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt eine Idee in der
   Inbox an, ohne die App zu öffnen. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
 
+## Reichweite: Social-Teaser und interne Links
+
+- **Social-Teaser** (Teilen-Menü eines Entwurfs → *Social-Teaser schreiben…*): Claude schreibt in deinem Stil kurze
+  Ankündigungen für Mastodon (≤ 500 Zeichen, Link zählt 23, bis 4 Hashtags), Bluesky (≤ 300), Instagram (Caption mit
+  „Link in Bio“ und Hashtag-Block) und eine Newsletter-Einleitung. Alles bearbeitbar, mit Zeichenzähler (rot bei
+  Überschreitung), Kopieren und Teilen. Solange der Post nicht geplant oder veröffentlicht ist, steht
+  „[Link zum Beitrag]“ als Platzhalter im Text, danach per Knopf ersetzbar. Gespeichert je Gerät (UserDefaults),
+  kein CloudKit-Feld. Code: `App/Sources/Views/Share/SocialTeaserSheet.swift`, Kit `Social/`.
+- **Intern verlinken** (Details/Inspector): eigene ältere Posts, die zu einer Stelle im Text passen, samt Anker im
+  Satzausschnitt. *Verlinken* setzt `[Anker](URL)` direkt in den Text, *Rückgängig* nimmt ihn wieder raus. Rechnet
+  lokal ohne Claude. Code: `App/Sources/Views/Inspector/InternalLinksSection.swift`, Kit
+  `Analysis/InternalLinkSuggester.swift`.
+- Demo: Mit `-demoConnected YES` liefern beide Funktionen Beispieldaten ohne Netz.
+
 ## Aufbau
 
 | Pfad | Inhalt |

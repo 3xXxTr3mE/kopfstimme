@@ -57,6 +57,7 @@ struct InspectorView: View {
             distributionSection
             critiqueSection
             relatedSection
+            InternalLinksSection(draft: draft, pipeline: pipeline)
             Section("Kosten") {
                 LabeledContent("Claude bisher", value: draft.costUSD, format: .currency(code: "USD"))
                 wordCountRow

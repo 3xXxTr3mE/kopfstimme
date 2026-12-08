@@ -515,3 +515,53 @@ public struct PublishOptions: Sendable, Codable, Equatable { var emailSubscriber
 
 Markdown: Ein https-Link allein in einem Absatz zu einem oEmbed-Anbieter von WordPress (YouTube, Vimeo,
 Spotify, SoundCloud, Flickr, TikTok, Bluesky …) wird zu `core/embed`.
+
+
+## Reichweite: Social-Teaser (`Social/`)
+
+```swift
+public enum SocialChannel: String, CaseIterable, Codable, Identifiable { case mastodon, bluesky, instagram, newsletter
+    var displayName: String; var limit: Int?   // 500 / 300 / 2200 / nil
+    var includesLink: Bool }                   // Mastodon, Bluesky
+public struct SocialTeasers: Codable, Equatable {
+    var mastodon, bluesky, instagram, newsletter: String
+    subscript(channel: SocialChannel) -> String { get set }
+    var hasPlaceholder: Bool; func fillingLink(_ url: URL) -> SocialTeasers }
+public enum SocialLimits {
+    static let linkPlaceholder = "[Link zum Beitrag]"; static let mastodonURLLength = 23
+    static func length(of: String, for: SocialChannel) -> Int      // Grapheme; Mastodon: jede URL/Platzhalter = 23
+    static func remaining(_:for:) -> Int?; static func isWithinLimit(_:for:) -> Bool
+    static func shorten(_ text: String, toFit limit: Int) -> String // Satzende (≥ halbe Länge), sonst Wortgrenze + „…“
+}
+extension StyleEngine {
+    func socialTeasers(for markdown: String, title: String, url: URL?, dossier: StyleDossier) async throws -> SocialTeasers
+}
+```
+
+- Sonnet, `effort: .low`, Structured Output (`StyleSchemas.socialTeasers`), System-Blöcke wie beim Schreiben
+  (Persona + Dossier mit Cache 1h → Cache-Treffer). Prompt persona-neutral (`Prompts.socialTask`).
+- Claude liefert Texte **ohne** Link und Hashtags; das Kit setzt sie: Mastodon = Text + Link + bis 4 Hashtags,
+  Bluesky = Text + Link, Instagram = Caption (URL entfernt) + bis 10 Hashtags, Newsletter = Text.
+  Hashtags werden gesäubert (ohne Leer-/Satzzeichen, mit #, Dubletten ohne Groß/klein raus), Texte auf das Limit gekürzt.
+- Ohne `url` steht `SocialLimits.linkPlaceholder` im Text.
+
+## Reichweite: interne Links (`Analysis/InternalLinkSuggester.swift`)
+
+```swift
+public struct InternalLinkSuggestion: Codable, Equatable, Identifiable { var postID: Int; var postTitle: String
+    var url: URL; var anchor: String; var score: Double }      // id = postID
+public enum InternalLinkSuggester {
+    static func suggestions(for markdown: String, title: String?, corpus: [WPPost], excludingPostID: Int? = nil,
+                            limit: Int = 5, minimumSimilarity: Double = 0.04) -> [InternalLinkSuggestion]
+    static func insert(_ suggestion: InternalLinkSuggestion, into markdown: String) -> String?
+    static func linkedURLKeys(in text: String) -> Set<String>   // host ohne www + Pfad ohne „/“ am Ende
+}
+```
+
+- Lokal, ohne Claude: TF-IDF/Kosinus wie „Passt dazu“; Posts ohne Link, der eigene Post und bereits verlinkte
+  Ziele fallen weg. Ein Vorschlag je Ziel, jeder Anker nur einmal.
+- Anker: 1–4 Wörter am Stück im Fließtext (keine Satzgrenze dazwischen), Rand-Wörter stehen im Titel (Gewicht 2)
+  oder in den häufigsten Begriffen (Gewicht 1) des Zielposts; Beugung tolerant (gemeinsamer Anfang, ≤ 3 Zeichen
+  Unterschied, ab 5 Zeichen). Nur aussagekräftige Wörter (≥ 4 Zeichen, keine `weakWords`).
+- Tabu: Überschriften, Bildzeilen, HTML-Zeilen, Code (Zäune, eingerückt, Inline), bestehende Links, URLs, `[TODO: …]`.
+- `insert` setzt `[anchor](url)` an der ersten erlaubten Fundstelle mit Wortgrenzen; `nil`, wenn keine existiert.

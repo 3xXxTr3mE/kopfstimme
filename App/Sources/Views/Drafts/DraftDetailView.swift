@@ -17,6 +17,8 @@ struct DraftDetailView: View {
     @State private var confirmsRewrite = false
     /// Was „Neu schreiben“ im Bestätigungsdialog startet: aus dem Briefing (Los, schreib!) oder aus der Gliederung.
     @State private var rewritesFromOutline = false
+    /// Social-Teaser (Mastodon, Bluesky, Instagram, Newsletter) als Blatt.
+    @State private var showsSocialTeasers = false
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -191,11 +193,17 @@ struct DraftDetailView: View {
                 DraftExport.copyGutenberg(for: draft)
                 Announcer.announce("Gutenberg-HTML kopiert")
             }
+            Divider()
+            Button("Social-Teaser schreiben…", systemImage: "megaphone") { showsSocialTeasers = true }
         } label: {
             Label("Teilen", systemImage: "square.and.arrow.up")
         }
         .accessibilityLabel("Teilen oder exportieren")
-        .help("Als Markdown oder HTML teilen, Gutenberg-HTML kopieren")
+        .help("Als Markdown oder HTML teilen, Gutenberg-HTML kopieren, Social-Teaser schreiben")
+        .sheet(isPresented: $showsSocialTeasers) {
+            SocialTeaserSheet(draft: draft)
+                .measuresDisplayFold()
+        }
     }
 
     /// Zurückspringen zu früheren Schritten, ohne etwas zu verlieren. Fester Name und festes Symbol – der aktuelle

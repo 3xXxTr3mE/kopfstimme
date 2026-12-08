@@ -175,6 +175,16 @@ final class DraftPipeline {
         programmaticMarkdown = nil
     }
 
+    /// Gezielte Textänderung aus der Oberfläche (z. B. ein interner Link): wie eine Pipeline-Änderung,
+    /// also mit „Rückgängig“.
+    func applyEdit(_ markdown: String) {
+        guard !isRunning, isDraftAlive, markdown != draft.markdown else { return }
+        rememberForUndo()
+        draft.markdown = markdown
+        draft.updatedAt = .now
+        programmaticMarkdown = markdown
+    }
+
     /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
     private func rememberForUndo() {
         draft.previousMarkdown = draft.markdown
