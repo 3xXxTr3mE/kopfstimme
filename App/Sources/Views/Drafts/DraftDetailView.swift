@@ -21,6 +21,8 @@ struct DraftDetailView: View {
     @State private var showsSocialTeasers = false
     /// Versionsverlauf (lokal, siehe `DraftHistoryStore`).
     @State private var showHistory = false
+    /// „Als Vorlage speichern“ offen.
+    @State private var savesAsTemplate = false
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -135,6 +137,9 @@ struct DraftDetailView: View {
             } message: {
                 Text("Es gibt schon einen Text zu diesem Entwurf. Ich ersetze ihn durch eine neue Fassung.")
             }
+            .sheet(isPresented: $savesAsTemplate) {
+                TemplateEditorView(template: .custom(from: draft)) { TemplateStore.shared.save($0) }
+            }
             // VoiceOver: Beginn, Schrittwechsel, Ende und „Neue Fassung – Rückgängig möglich“ ansagen.
             .announcesProgress(of: pipeline)
             .onChange(of: draft.markdown) {
@@ -244,6 +249,8 @@ struct DraftDetailView: View {
                 stepLabel("Text", symbol: Phase.editing.symbol, isCurrent: current == 2)
             }
             .disabled(draft.markdown.nonEmpty == nil || draft.phase.hasText)
+            Divider()
+            Button("Als Vorlage speichern …", systemImage: "doc.on.doc") { savesAsTemplate = true }
         } label: {
             Label("Schritt", systemImage: "arrow.triangle.branch")
                 #if os(macOS)

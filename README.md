@@ -87,6 +87,18 @@ Beim ersten Start:
 Grob 0,20–0,40 USD Claude-Gebühren pro Post (Sonnet schreibt, Opus prüft, Haiku macht Metadaten,
 Stil-Dossier per Prompt-Caching). Ein Ausgabenlimit in der Claude Console ist empfehlenswert.
 
+## Vorlagen und Kommentare
+
+- **Briefing-Vorlagen:** „Neuer Post“ gedrückt halten (bzw. Pfeil daneben) → *Aus Vorlage …*. Mitgeliefert: Rezension,
+  Reisebericht, Rückblick, Anleitung, Persönliche Gedanken, Liste, Veranstaltungsbericht. Eine Vorlage füllt Stichpunkt-Gerüst,
+  Stimmung, Länge, Kategorie und Aufbau-Hinweise (als Abschnitt in den Notizen) – nur leere Felder. Eigene Vorlagen:
+  Einstellungen → Vorlagen oder im Entwurf *Schritt → Als Vorlage speichern …*; sie liegen lokal je Gerät
+  (`App/Sources/Services/TemplateStore.swift`).
+- **Kommentare:** eigener Bereich in der Seitenleiste (iPad/Mac), auf dem iPhone über das Sprechblasen-Symbol im Plan –
+  mit Plakette für wartende Kommentare. Ausstehend/Freigegeben/Alle, Antwortvorschlag von Claude Haiku in deinem Stil,
+  Antworten nur nach Bestätigung (öffentlich), Freigeben, Spam, Papierkorb (mit Rückfrage). Moderieren braucht in WordPress
+  die Rolle *Redakteur* oder *Administrator*. Code: `App/Sources/Views/Comments/`, Kit: `WordPressClient+Comments.swift`.
+
 ## Blog-Funktionen: SEO, Newsletter, Mastodon
 
 Beim Verbinden fragt Kopfstimme ab, welche Felder der Blog per REST annimmt (`GET /wp-json`, `OPTIONS /wp/v2/posts`),
@@ -120,7 +132,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | Argument | Wirkung |
 | --- | --- |
 | `-demo YES` | Beispielentwürfe im Arbeitsspeicher, Onboarding/Einwilligung übersprungen |
-| `-demoSection drafts\|ideas\|plan\|style\|settings` | Startbereich |
+| `-demoSection drafts\|ideas\|plan\|comments\|style\|settings` | Startbereich (`comments`: Kommentar-Inbox mit Beispielkommentaren, ohne Netz) |
 | `-demoOpen YES` | öffnet den Beispielentwurf im Feinschliff |
 | `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
 | `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |

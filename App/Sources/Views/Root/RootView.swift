@@ -130,7 +130,7 @@ struct RootView: View {
 
 /// Bereiche der Seitenleiste.
 enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
-    case drafts, ideas, plan, scheduled, published, style, settings
+    case drafts, ideas, plan, scheduled, published, comments, style, settings
 
     var id: String { rawValue }
 
@@ -141,6 +141,7 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         case .plan: "Redaktionsplan"
         case .scheduled: "Geplant"
         case .published: "Veröffentlicht"
+        case .comments: "Kommentare"
         case .style: "Stil"
         case .settings: "Einstellungen"
         }
@@ -153,6 +154,7 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         case .plan: "calendar"
         case .scheduled: "calendar.badge.clock"
         case .published: "checkmark.seal"
+        case .comments: "bubble.left.and.text.bubble.right"
         case .style: "wand.and.sparkles"
         case .settings: "gearshape"
         }
@@ -161,7 +163,7 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
     /// iPad/Mac: Bereich ohne Liste/Detail-Paar – bekommt die ganze Fläche neben der Seitenleiste.
     var usesFullWidth: Bool {
         switch self {
-        case .plan, .style, .settings: true
+        case .plan, .comments, .style, .settings: true
         default: false
         }
     }
@@ -171,7 +173,7 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         case .drafts: .inProgress
         case .scheduled: .scheduled
         case .published: .published
-        case .ideas, .plan, .style, .settings: nil
+        case .ideas, .plan, .comments, .style, .settings: nil
         }
     }
 
@@ -180,14 +182,14 @@ enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .ideas: draft.isIdea
         case .drafts, .scheduled, .published: filter?.includes(draft.phase) ?? false
-        case .plan, .style, .settings: true
+        case .plan, .comments, .style, .settings: true
         }
     }
 
     /// Auf dem Mac gibt's Einstellungen im App-Menü (⌘,).
     static var visible: [SidebarSection] {
         #if os(macOS)
-        return [.drafts, .ideas, .plan, .scheduled, .published, .style]
+        return [.drafts, .ideas, .plan, .scheduled, .published, .comments, .style]
         #else
         return allCases
         #endif
@@ -316,6 +318,7 @@ struct SplitRootView: View {
     private var sidebar: some View {
         List(SidebarSection.visible, selection: $section) { item in
             Label(item.title, systemImage: item.symbol)
+                .modifier(SidebarBadge(isComments: item == .comments))
                 .tag(item)
         }
         .navigationTitle("Kopfstimme")
@@ -330,6 +333,8 @@ struct SplitRootView: View {
         switch section {
         case .plan:
             EditorialCalendarView()
+        case .comments:
+            CommentInboxView()
         case .style:
             StyleView()
         case .settings:
@@ -352,6 +357,8 @@ struct SplitRootView: View {
             IdeasInboxView(selection: $selectedDraftID)
         case .plan:
             EditorialCalendarView(selection: $selectedDraftID)
+        case .comments:
+            CommentInboxView()
         case .style:
             StyleView()
         case .settings:
@@ -410,6 +417,9 @@ struct SplitRootView: View {
         case .settings:
             ContentUnavailableView("Einstellungen", systemImage: SidebarSection.settings.symbol,
                                    description: Text("Claude-Key, WordPress und Schreibvorgaben richtest du hier ein."))
+        case .comments:
+            ContentUnavailableView("Kommentare", systemImage: SidebarSection.comments.symbol,
+                                   description: Text(Self.pickText("einen Kommentar", then: "um zu antworten")))
         case .scheduled, .published:
             // Hier entsteht kein neuer Post – also auch kein Hinweis auf ⌘N.
             ContentUnavailableView("Kein Post ausgewählt", systemImage: "doc.text",
@@ -474,6 +484,19 @@ struct SplitRootView: View {
     }
 }
 
+/// Plakette „ausstehende Kommentare“ nur am Bereich „Kommentare“.
+private struct SidebarBadge: ViewModifier {
+    let isComments: Bool
+
+    func body(content: Content) -> some View {
+        if isComments {
+            content.modifier(CommentBadgeModifier())
+        } else {
+            content
+        }
+    }
+}
+
 /// Breite der mittleren Spalte (iPad, Mac).
 private struct ContentColumnWidth: ViewModifier {
     let ideal: CGFloat
@@ -496,7 +519,7 @@ struct PhoneRootView: View {
     private static func tab(for area: SidebarSection) -> AppTab {
         switch area {
         case .drafts: .drafts
-        case .ideas, .plan, .scheduled, .published: .plan
+        case .ideas, .plan, .scheduled, .published, .comments: .plan
         case .style: .style
         case .settings: .settings
         }
@@ -515,7 +538,7 @@ struct PhoneRootView: View {
     /// Starttab – `.drafts`, außer der Demo-Modus wünscht einen anderen.
     private static var initialTab: AppTab {
         switch DemoData.section {
-        case "plan", "ideas", "scheduled", "published": .plan
+        case "plan", "ideas", "scheduled", "published", "comments": .plan
         case "style": .style
         case "settings": .settings
         default: .drafts
