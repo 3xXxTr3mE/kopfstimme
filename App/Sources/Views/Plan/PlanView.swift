@@ -21,6 +21,8 @@ struct PlanView: View {
     /// Frisch eingesprochene Idee, die kurz hervorgehoben wird.
     @State private var highlightedIdeaID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Kommentar-Inbox (iPhone: über die Symbolleiste des Plans erreichbar).
+    @State private var showsComments = false
 
     var body: some View {
         Group {
@@ -48,8 +50,22 @@ struct PlanView: View {
             }
             // Der Picker bringt sein eigenes Glas mit – sonst doppelter Rand.
             .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showsComments = true
+                } label: {
+                    Label("Kommentare", systemImage: SidebarSection.comments.symbol)
+                }
+                .modifier(CommentBadgeModifier())
+                .accessibilityLabel("Kommentare")
+            }
         }
+        .navigationDestination(isPresented: $showsComments) { CommentInboxView() }
         .onAppear {
+            // Demo `-demoSection comments`: erst nach dem Aufbau des Stapels pushen (sonst bleibt alles leer).
+            if DemoData.section == "comments", !showsComments {
+                Task { @MainActor in showsComments = true }
+            }
             if let demo = DemoData.planSegment.flatMap(Segment.init(rawValue:)) { segment = demo }
         }
         // `initial`: Der Tab wird erst beim ersten Besuch gebaut – dann liegt die Anfrage schon bereit.

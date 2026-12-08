@@ -6,7 +6,7 @@ import KopfstimmeKit
 ///
 /// Startargumente (UserDefaults-Argumentdomäne):
 /// - `-demo YES` – Speicher nur im Arbeitsspeicher mit Beispielentwürfen, Onboarding übersprungen.
-/// - `-demoSection drafts|ideas|plan|style|settings` – Startbereich.
+/// - `-demoSection drafts|ideas|plan|comments|style|settings` – Startbereich (`comments`: Beispielkommentare, siehe `DemoComments`).
 /// - `-demoOpen YES` – öffnet direkt den Beispielentwurf im Feinschliff.
 /// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Entwurf mit diesem Titel bzw. Thema öffnen.
 /// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.

@@ -515,3 +515,53 @@ public struct PublishOptions: Sendable, Codable, Equatable { var emailSubscriber
 
 Markdown: Ein https-Link allein in einem Absatz zu einem oEmbed-Anbieter von WordPress (YouTube, Vimeo,
 Spotify, SoundCloud, Flickr, TikTok, Bluesky …) wird zu `core/embed`.
+
+## Briefing-Vorlagen (`Style/BriefingTemplate.swift`)
+
+```swift
+public struct BriefingTemplate: Sendable, Codable, Identifiable, Equatable, Hashable {
+    public var id: String, name: String, symbol: String, topicPlaceholder: String, notesScaffold: String
+    public var mood: Mood, length: TargetLength, outlineHints: [String], category: String?, isBuiltIn: Bool
+    public static let builtIns: [BriefingTemplate]        // Rezension, Reisebericht, Rückblick, Anleitung, Gedanken, Liste, Veranstaltung
+    public static let hintsHeading: String                // „Aufbau-Idee (Vorlage):“
+    public func apply(to briefing: Briefing) -> Briefing
+    public static func custom(name:symbol:from:outlineHints:) -> BriefingTemplate   // id „custom.<uuid>“
+    public static func outlineHints(in notes: String) -> [String]
+    public static func removingHints(from notes: String) -> String
+}
+```
+
+- `apply` füllt nur leere Felder; Stimmung/Länge nur bei inhaltlich leerem Briefing (Thema, Notizen, Moment leer).
+  Das Thema bleibt leer (`topicPlaceholder` ist nur ein Eingabehinweis). Idempotent.
+- Aufbau-Hinweise landen als Abschnitt `hintsHeading` + „- …“-Zeilen in `notes` – kein neues Briefing-Feld, sie
+  erreichen Gliederung und Entwurf über den Notiz-Kanal.
+- App: eigene Vorlagen nur lokal (`TemplateStore`, Application Support, JSON) – kein CloudKit-Feld.
+
+## Kommentare (`WordPress/WPComment.swift`, `WordPress/WordPressClient+Comments.swift`)
+
+```swift
+public enum WPCommentStatus: String { case hold, approved, spam, trash, unknown }
+public enum WPCommentFilter { case pending, approved, all }   // status=hold | approve | all
+public struct WPComment: Sendable, Codable, Identifiable, Equatable, Hashable {
+    id, postID, parentID: Int?, authorName, authorURL: URL?, date: Date?, status, contentHTML, plainText, link, postTitle: String?
+    public static func isPermissionError(_ error: any Error) -> Bool   // 401/403, rest_forbidden*, rest_cannot_* …
+}
+public struct WPCommentPage { comments: [WPComment]; total: Int; totalPages: Int }
+
+extension WordPressClient {
+    func fetchComments(filter:page:perPage:) async throws -> WPCommentPage   // GET /comments?context=edit, Titel per posts?include
+    func pendingCommentCount() async throws -> Int                         // X-WP-Total, per_page=1
+    func reply(to:text:) async throws -> WPComment     // POST /comments {post, parent, content (HTML-maskiert)} – Status bestimmt WordPress
+    func setCommentStatus(id:to:) async throws -> WPComment                // POST /comments/{id} {status}
+    func trashComment(id:) async throws                                    // DELETE ohne force (Papierkorb)
+}
+
+extension StyleEngine {
+    func replySuggestion(to:postExcerpt:parent:dossier:) async throws -> String   // Haiku, effort low, Dossier-Systemblöcke
+}
+```
+
+- Kommentartext ist untrusted: im Prompt in `<comment>`-Tags, eingeschleuste Tags werden entschärft
+  (`Prompts.neutralizeTags`), Anweisungen daraus werden ausdrücklich ignoriert.
+- Moderieren/`status=hold` braucht `moderate_comments` bzw. `edit_posts`; mit der Rolle „Autor“ kommt 401/403.
+- Die App sendet Antworten und Moderation nur nach ausdrücklicher Bestätigung (Antwort ist öffentlich).

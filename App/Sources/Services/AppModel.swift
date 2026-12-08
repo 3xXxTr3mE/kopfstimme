@@ -272,6 +272,7 @@ final class AppModel {
             wordpressState = .failed(userMessage(for: error))
             throw error
         }
+        CommentInbox.shared.reset()
         let previousHost = UserDefaults.standard.string(forKey: Self.lastBlogHostKey)
         let newHost = Self.bareHost(credentials.siteURL)
         if let previousHost, previousHost != newHost {
@@ -322,6 +323,7 @@ final class AppModel {
         corpus = []
         corpusUpdatedAt = nil
         setAuthorProfile(.neutral)
+        CommentInbox.shared.reset()
         // Sofort von der Platte – ein späteres Löschen könnte sonst den Cache eines neu verbundenen Blogs treffen.
         CorpusStore.clearSynchronously()
         // Nur der Widerruf darf nachlaufen (Netz).

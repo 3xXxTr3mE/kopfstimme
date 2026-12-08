@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import KopfstimmeKit
 
 /// Welche Entwürfe eine Liste zeigt.
 enum DraftFilter: String, Hashable, CaseIterable, Identifiable {
@@ -47,6 +48,8 @@ struct DraftListView: View {
     /// Erzwingt einen frischen Aufbau der Mac-Liste nach „Neuer Post“ (siehe `createDraft`).
     @State private var listGeneration = 0
     @Environment(RootSelection.self) private var rootSelection
+    /// „Aus Vorlage …“ offen.
+    @State private var picksTemplate = false
 
     /// Gefilterte Liste – pro `body` nur einmal berechnen (bei aktiver Suche wird sonst aller Text doppelt kleingeschrieben).
     private func filteredDrafts() -> [Draft] {
@@ -81,16 +84,23 @@ struct DraftListView: View {
             // Nur bei den Entwürfen – in „Geplant“/„Veröffentlicht“ landete ein neuer Post ohnehin nicht.
             if filter == .inProgress {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        createDraft()
+                    // Tippen = leerer Post, gedrückt halten bzw. Pfeil = aus Vorlage.
+                    Menu {
+                        Button("Leerer Post", systemImage: "square.and.pencil") { createDraft() }
+                        Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
                     } label: {
                         Label("Neuer Post", systemImage: "square.and.pencil")
+                    } primaryAction: {
+                        createDraft()
                     }
-                    .help("Neuer Post (⌘N)")
+                    .help("Neuer Post (⌘N) – gedrückt halten für Vorlagen")
                 }
             }
         }
         .modifier(SearchModifier(isEnabled: isSearchable, text: $searchText))
+        .sheet(isPresented: $picksTemplate) {
+            TemplatePickerSheet { createDraft(template: $0) }
+        }
         .onChange(of: app.pendingNewDraft, initial: true) {
             guard handlesNewDraftRequests, app.pendingNewDraft else { return }
             app.pendingNewDraft = false
@@ -216,6 +226,7 @@ struct DraftListView: View {
             } actions: {
                 Button("Neuer Post") { createDraft() }
                     .buttonStyle(.borderedProminent)
+                Button("Aus Vorlage …") { picksTemplate = true }
             }
         } else {
             ContentUnavailableView("Hier ist noch nichts",
@@ -224,8 +235,9 @@ struct DraftListView: View {
         }
     }
 
-    private func createDraft() {
+    private func createDraft(template: BriefingTemplate? = nil) {
         let draft = Draft()
+        if let template { draft.apply(template: template) }
         context.insert(draft)
         if let selection {
             // Auswahl erst einen Lauf nach dem Einfügen: In derselben Transaktion zeichnete die Mac-Liste die neue

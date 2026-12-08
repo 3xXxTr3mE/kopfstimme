@@ -35,6 +35,12 @@ struct SettingsView: View {
                     costSection
                 }
             }
+            Tab("Vorlagen", systemImage: "doc.on.doc") {
+                NavigationStack {
+                    TemplateManagerView()
+                }
+                .frame(width: 600, height: 480)
+            }
             Tab("Erinnerungen", systemImage: "bell") {
                 settingsForm(height: 320) {
                     PlanReminderSection()
@@ -53,6 +59,7 @@ struct SettingsView: View {
             claudeSection
             modelsSection
             writingSection
+            TemplatesSettingsSection()
             PlanReminderSection()
             wordpressSection
             if app.wordpress != nil {
