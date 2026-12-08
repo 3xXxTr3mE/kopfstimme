@@ -81,6 +81,11 @@ final class QuickCaptureRouter {
     func didCreateDraft(_ id: UUID) {
         createdDraftID = id
     }
+
+    /// Die Liste hat den Text geöffnet – nicht noch einmal.
+    func consumeCreatedDraft() {
+        createdDraftID = nil
+    }
 }
 
 /// Hängt das Schnellerfassungs-Sheet an den Fensterinhalt (in `KopfstimmeApp`, unabhängig von `RootView`).

@@ -179,6 +179,8 @@ struct DraftDetailView: View {
         touchTask = nil
         guard draft.modelContext != nil, !draft.isDeleted else { return }
         draft.updatedAt = .now
+        // Hat Inhalt bekommen: nie mehr als leeres Blatt aufräumen, auch wenn er später wieder geleert wird.
+        if !draft.hasNeverHadContent { LocalBlankSheets.forget(draft.id) }
     }
 
     private func deleteText() {
