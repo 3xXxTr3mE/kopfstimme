@@ -655,3 +655,18 @@ extension StyleEngine {
   (`Prompts.neutralizeTags`), Anweisungen daraus werden ausdrücklich ignoriert.
 - Moderieren/`status=hold` braucht `moderate_comments` bzw. `edit_posts`; mit der Rolle „Autor“ kommt 401/403.
 - Die App sendet Antworten und Moderation nur nach ausdrücklicher Bestätigung (Antwort ist öffentlich).
+
+## Reifestufen (`Plan/Maturity.swift`)
+
+```swift
+public enum Maturity: String, CaseIterable, Sendable, Comparable, Identifiable {
+    case note, inProgress, ready, scheduled, online     // Notiz, In Arbeit, Bereit, Geplant, Online
+    var label: String; var symbol: String               // SF-Symbol
+    static let inProgressWordCount = 80, readyWordCount = 300
+    static func classify(isPublished:isScheduled:isPlanned:isInWordPress:hasTitle:wordCount:) -> Maturity
+}
+```
+
+- Regeln in dieser Reihenfolge: veröffentlicht → Online; in WordPress geplant oder im Plan vorgemerkt → Geplant;
+  WordPress-Entwurf oder Titel + ≥ 300 Wörter → Bereit; ≥ 80 Wörter → In Arbeit; sonst Notiz.
+- Wird in der App immer abgeleitet (`Draft.maturity`), nie gespeichert – kein CloudKit-Feld.
