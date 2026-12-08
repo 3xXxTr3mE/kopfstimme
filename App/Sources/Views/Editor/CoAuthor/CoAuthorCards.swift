@@ -207,7 +207,7 @@ private struct BlockText: View {
                 .overlay(RoundedRectangle(cornerRadius: Paper.cornerRadius).strokeBorder(Paper.line))
         } else if let heading = Self.heading(text) {
             Text(heading.text)
-                .font(Paper.body(heading.level <= 2 ? .title3 : .headline).weight(.semibold))
+                .font(.gotham(heading.level <= 2 ? .title3 : .headline, weight: .bold))
                 .foregroundStyle(Paper.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)

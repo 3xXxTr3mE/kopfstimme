@@ -28,7 +28,7 @@ struct MoodChips: View {
                 Image(systemName: mood.symbol)
                 Text(mood.label)
             }
-            .font(chipFont.weight(isSelected ? .semibold : .regular))
+            .font(.gotham(chipStyle, weight: isSelected ? .medium : .regular))
             .lineLimit(1)
             .fixedSize()
         }
@@ -50,7 +50,7 @@ struct MoodChips: View {
         }
     }
 
-    private var chipFont: Font {
+    private var chipStyle: Font.TextStyle {
         #if os(macOS)
         .callout
         #else

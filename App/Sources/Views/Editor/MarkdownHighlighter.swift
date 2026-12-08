@@ -1,12 +1,10 @@
 import SwiftUI
+import KopfstimmeKit
 
-/// Dezentes Markdown-Styling für den Editor. Ändert ausschließlich Attribute, nie Zeichen:
-/// Der Text bleibt exakt der Markdown-String, die Darstellung wird bei jeder Änderung neu berechnet.
+/// Formatierte Darstellung für den Editor. Ändert ausschließlich Attribute, nie Zeichen:
+/// Der Text bleibt exakt der Markdown-String, die Bereiche kommen aus `MarkdownSpans` (KopfstimmeKit).
+/// Markdown-Zeichen bleiben sichtbar, nur gedämpft und kleiner – so springen Cursor und Auswahl nie.
 enum MarkdownHighlighter {
-    /// Ab dieser Länge kein Inline-Styling mehr (Fett/Kursiv/Links) – Überschriften und Listen bleiben.
-    /// Blogposts liegen weit darunter; schützt das Tippen bei eingefügten Riesentexten.
-    private static let inlineLimit = 30_000
-
     /// Setzt alle Attribute zurück und vergibt sie aus dem Klartext neu.
     static func apply(to text: inout AttributedString) {
         let whole = text.startIndex..<text.endIndex
@@ -15,67 +13,59 @@ enum MarkdownHighlighter {
         text[whole].setAttributes(AttributeContainer())
 
         let plain = String(text.characters)
-        let ns = plain as NSString
-        let full = NSRange(location: 0, length: ns.length)
+        let spans = MarkdownSpans.scan(plain)
+        guard !spans.isEmpty else { return }
+        let utf16 = plain.utf16
 
-        func style(_ range: NSRange, _ body: (inout AttributedSubstring) -> Void) {
-            guard range.location != NSNotFound, range.length > 0,
-                  let stringRange = Range(range, in: plain),
-                  let attributedRange = Range(stringRange, in: text) else { return }
-            body(&text[attributedRange])
+        func style(_ span: MarkdownSpan, _ body: (inout AttributedSubstring) -> Void) {
+            guard let lower = utf16.index(utf16.startIndex, offsetBy: span.location, limitedBy: utf16.endIndex),
+                  let upper = utf16.index(lower, offsetBy: span.length, limitedBy: utf16.endIndex),
+                  let range = Range(lower..<upper, in: text) else { return }
+            body(&text[range])
+        }
+        let headings = spans.filter { if case .heading = $0.kind { true } else { false } }
+        func inHeading(_ span: MarkdownSpan) -> Bool {
+            headings.contains { $0.location <= span.location && span.upperBound <= $0.upperBound }
         }
 
-        let dim = Color.secondary
-
-        // Überschriften: ganze Zeile hervorgehoben, Rauten gedimmt.
-        for match in heading.matches(in: plain, range: full) {
-            let level = match.range(at: 1).length
-            let font: Font = switch level {
-            case 1: Paper.body(.title2).weight(.semibold)
-            case 2: Paper.body(.title3).weight(.semibold)
-            default: Paper.body(.headline)
+        // Reihenfolge: Zeilenformate zuletzt, damit z. B. eine Überschrift ihre Schrift auch über **fett** behält;
+        // gedämpfte Zeichen ganz am Ende.
+        for span in spans {
+            switch span.kind {
+            case .bold: style(span) { $0.font = .gotham(.body, weight: .bold) }
+            case .italic: style(span) { $0.font = .gotham(.body, italic: true) }
+            case .linkText: style(span) { $0.foregroundColor = Paper.accent; $0.underlineStyle = .single }
+            case .code:
+                style(span) {
+                    $0.font = .system(.callout, design: .monospaced)
+                    $0.backgroundColor = Paper.margin
+                }
+            default: break
             }
-            style(match.range) { $0.font = font }
-            style(match.range(at: 1)) { $0.foregroundColor = dim }
         }
-
-        // Listen- und Zitatmarker.
-        for match in listMarker.matches(in: plain, range: full) {
-            style(match.range(at: 1)) { $0.foregroundColor = dim }
+        for span in spans {
+            switch span.kind {
+            case .heading(let level):
+                let font: Font = switch level {
+                case 1: .gotham(.title2, weight: .bold)
+                case 2: .gotham(.title3, weight: .bold)
+                default: .gotham(.headline, weight: .medium)
+                }
+                style(span) { $0.font = font }
+            case .quote: style(span) { $0.foregroundColor = Paper.accentDeep; $0.font = .gotham(.body, italic: true) }
+            case .listMarker: style(span) { $0.foregroundColor = Paper.accent; $0.font = .gotham(.body, weight: .bold) }
+            case .photo: style(span) { $0.foregroundColor = Paper.inkSecondary; $0.font = .gotham(.callout) }
+            default: break
+            }
         }
-
-        guard ns.length <= inlineLimit else { return }
-
-        // **fett** (Sterne gedimmt).
-        for match in bold.matches(in: plain, range: full) {
-            style(match.range(at: 2)) { $0.font = Paper.body().bold() }
-            style(match.range(at: 1)) { $0.foregroundColor = dim }
-            style(match.range(at: 3)) { $0.foregroundColor = dim }
-        }
-        // *kursiv* bzw. _kursiv_.
-        for match in italic.matches(in: plain, range: full) {
-            style(match.range(at: 2)) { $0.font = Paper.body().italic() }
-            style(match.range(at: 1)) { $0.foregroundColor = dim }
-            style(match.range(at: 3)) { $0.foregroundColor = dim }
-        }
-        // [Text](URL) und ![Alt](URL): Text getönt, Klammern und Adresse gedimmt.
-        for match in link.matches(in: plain, range: full) {
-            style(match.range) { $0.foregroundColor = dim }
-            style(match.range(at: 1)) { $0.foregroundColor = Color.accentColor }
+        for span in spans where span.kind == .syntax {
+            let small = !inHeading(span)
+            style(span) {
+                $0.foregroundColor = Paper.inkSecondary.opacity(0.7)
+                if small { $0.font = .gotham(.callout) }
+            }
         }
     }
-
-    // NSRegularExpression ist unveränderlich und Sendable.
-    private static let heading = try! NSRegularExpression(
-        pattern: "^(#{1,6})[ \\t]+.*$", options: [.anchorsMatchLines])
-    private static let listMarker = try! NSRegularExpression(
-        pattern: "^[ \\t]*([-*+]|\\d{1,3}[.)]|>)[ \\t]", options: [.anchorsMatchLines])
-    private static let bold = try! NSRegularExpression(
-        pattern: "(\\*\\*|__)(?=\\S)(.+?)(?<=\\S)(\\1)")
-    private static let italic = try! NSRegularExpression(
-        pattern: "(?<![*\\w])([*_])(?![*_\\s])(.+?)(?<![*_\\s])(\\1)(?![*\\w])")
-    private static let link = try! NSRegularExpression(
-        pattern: "!?\\[([^\\]\\n]+)\\]\\([^)\\n]*\\)")
 }
 
 #if canImport(UIKit)

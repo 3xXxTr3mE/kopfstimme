@@ -34,8 +34,16 @@ private struct PreviewNavigationDecider: WebPage.NavigationDeciding {
     func decidePolicy(for action: WebPage.NavigationAction,
                       preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         preferences.allowsContentJavaScript = false
-        guard let url = action.request.url else { return .cancel }
-        if url.scheme?.lowercased() == "about" { return .allow }
+        // Das eigene HTML: `load(html:baseURL:)` meldet sich je nach System als about:blank, als Basis-URL oder ohne
+        // URL – alles, was kein angetippter Link ist und nicht ins Netz führt, ist der eigene Inhalt.
+        guard let url = action.request.url else { return action.navigationType == .linkActivated ? .cancel : .allow }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if action.navigationType != .linkActivated, ["about", "data", ""].contains(scheme) { return .allow }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "logPreview") {
+            print("PreviewView: verworfen \(url.absoluteString.prefix(60)) typ \(action.navigationType.rawValue)")
+        }
+        #endif
         if action.navigationType == .linkActivated,
            let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
             #if os(iOS)

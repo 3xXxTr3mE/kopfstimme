@@ -25,7 +25,7 @@ struct DraftActions {
     var showHistory: (@MainActor () -> Void)?
 }
 
-/// Umschalter Text ↔ Vorschau des Editors (nur, solange der Editor zu sehen ist und nicht vom Falz geteilt wird).
+/// Vorschau ein/aus (der Editor selbst ist formatiert) (nur, solange der Editor zu sehen ist und nicht vom Falz geteilt wird).
 struct EditorModeActions {
     var isPreview: Bool
     var toggle: @MainActor () -> Void

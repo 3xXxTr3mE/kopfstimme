@@ -190,7 +190,7 @@ struct PublishForm: View {
                              : "Titel · \(draft.titleOptions.count) Vorschläge")
                 HStack(alignment: .firstTextBaseline) {
                     TextField("Titel", text: $draft.title, prompt: Text("Titel des Posts"), axis: .vertical)
-                        .font(Paper.body(.title3).weight(.semibold))
+                        .font(.gotham(.title3, weight: .medium))
                         .labelsHidden()
                     if !draft.titleOptions.isEmpty {
                         Menu {
@@ -506,7 +506,7 @@ private struct SEODetailView: View {
                     .foregroundStyle(.red)
             }
             Text("\(value.count)/\(limit)")
-                .fontWeight(isOver ? .semibold : .regular)
+                .font(.gotham(.caption2, weight: isOver ? .medium : .regular).monospacedDigit())
                 .foregroundStyle(isOver ? Color.primary : Color.secondary)
         }
         .font(.gotham(.caption2).monospacedDigit())
