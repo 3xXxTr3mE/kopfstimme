@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Kopfstimme – Schallwelle, 4 Balken im Schläfen-/Denkbereich, Vordergrund -->
-  <g id="wave" fill="#FFFFFF">
-    <rect x="300" y="380" width="60" height="120" rx="30"/>
-    <rect x="388" y="300" width="60" height="280" rx="30"/>
-    <rect x="476" y="340" width="60" height="200" rx="30"/>
-    <rect x="564" y="395" width="60" height="90" rx="30"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><rect x="300" y="380.0" width="60" height="120" rx="30.0" fill="#fff"/><rect x="388" y="300.0" width="60" height="280" rx="30.0" fill="#fff"/><rect x="476" y="340.0" width="60" height="200" rx="30.0" fill="#fff"/><rect x="564" y="395.0" width="60" height="90" rx="30.0" fill="#fff"/></svg>
