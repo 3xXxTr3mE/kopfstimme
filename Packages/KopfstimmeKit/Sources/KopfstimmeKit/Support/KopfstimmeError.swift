@@ -21,6 +21,8 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case noThoughts
     /// Co-Autor: Die markierte Stelle steht nicht (mehr) im Text – es wurde nichts ersetzt.
     case passageNotFound
+    /// Co-Autor: Die markierte Stelle kommt mehrfach im Text vor und ist ohne Position nicht eindeutig.
+    case ambiguousPassage
     /// Co-Autor: Die Antwort ist leer oder passt nicht zum Auftrag (z. B. viel kürzer als der Text) – nichts ersetzt.
     case implausibleResult(String)
 
@@ -84,6 +86,8 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
             return "Da steht noch nichts. Tipp oder sprich erst ein paar Gedanken ein."
         case .passageNotFound:
             return "Die markierte Stelle hat sich inzwischen geändert. Markier sie bitte noch mal."
+        case .ambiguousPassage:
+            return "Die markierte Stelle steht mehrfach im Text. Markier sie bitte noch mal direkt im Text."
         case .implausibleResult(let detail):
             return "Claudes Vorschlag sah nicht vollständig aus, deshalb hab ich nichts geändert. \(detail)"
         }

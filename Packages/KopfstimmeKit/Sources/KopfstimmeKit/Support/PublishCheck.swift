@@ -161,6 +161,24 @@ public enum PublishCheck {
         text.split { $0.isWhitespace || $0.isNewline }.count
     }
 
+    /// Wie `wordCount(_:)`, hört aber bei `limit` auf zu zählen – für Listen, die nur „mindestens N Wörter?“ wissen
+    /// müssen und sonst bei jedem Tastendruck alle Texte ganz durchzählen würden.
+    public static func wordCount(_ text: String, upTo limit: Int) -> Int {
+        guard limit > 0 else { return 0 }
+        var count = 0
+        var inWord = false
+        for character in text {
+            if character.isWhitespace || character.isNewline {
+                inWord = false
+            } else if !inWord {
+                inWord = true
+                count += 1
+                if count >= limit { return limit }
+            }
+        }
+        return count
+    }
+
     /// Lesezeit in Minuten (Wörter / 200, aufgerundet); 0 bei leerem Text.
     public static func readingMinutes(words: Int) -> Int {
         guard words > 0 else { return 0 }
