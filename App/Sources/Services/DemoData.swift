@@ -11,7 +11,8 @@ import KopfstimmeKit
 ///   `settings`: Einstellungen, `voice`: Einstellungen → Deine Stimme.
 /// - `-demoOpen YES` – öffnet direkt den Beispieltext im Feinschliff.
 /// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Text mit diesem Titel bzw. Thema öffnen.
-/// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.
+/// - `-demoReview YES` – mit `-demoOpen`: „Prüfen“ gleich offen (iPhone: Blatt, iPad/Mac: Rand, Duo: linke Seite).
+/// - `-demoPublish YES` – mit `-demoOpen`: „Veröffentlichen“ gleich offen.
 /// - `-demoNotes YES` – „Notizen zum Text“ in jedem Text aufgeklappt.
 /// - `-demoCalendar month|agenda` – Ansicht des Redaktionsplans.
 /// - `-demoDump YES` – „Kopf ausleeren“: öffnet einen Text mit diktierten Gedanken, sortierten Angaben und
@@ -24,6 +25,7 @@ import KopfstimmeKit
 /// - `-demoAppearance light|dark` – Hell/Dunkel nur für diese App.
 /// - `-demoSuggestion organize|polish` – mit `-demoOpen`: Claudes Vorschlag (Ordnen bzw. Polieren) als Bleistift im Text.
 /// - `-demoQuestions YES` – mit `-demoOpen`: drei Fragen von Claude als Karten im Text bzw. am Rand.
+/// - `-demoContinue YES` – mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende.
 /// - `-demoDictation YES` – mit `-demoOpen`: Diktat-Blatt mit Beispieltext (ohne Mikrofon), als Antwort auf eine Frage,
 ///   wenn zusätzlich `-demoQuestions YES` gesetzt ist.
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
@@ -34,7 +36,8 @@ enum DemoData {
     static var opensDraft: Bool {
         isActive && (UserDefaults.standard.bool(forKey: "demoOpen") || UserDefaults.standard.bool(forKey: "demoDump"))
     }
-    static var showsInspector: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoInspector") }
+    static var showsReview: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoReview") }
+    static var showsPublish: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoPublish") }
     static var showsNotes: Bool { isActive && UserDefaults.standard.bool(forKey: "demoNotes") }
     static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
     static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
@@ -42,8 +45,10 @@ enum DemoData {
     static var showsPreview: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoPreview") }
     /// `-demoSuggestion organize|polish`: offener Vorschlag von Claude im geöffneten Text.
     static var suggestionKind: String? { opensDraft ? UserDefaults.standard.string(forKey: "demoSuggestion") : nil }
-    /// `-demoQuestions YES`: Claudes Fragen als Karten im geöffneten Text (dazu eine Weiter-Karte).
+    /// `-demoQuestions YES`: Claudes Fragen als Karten im geöffneten Text.
     static var showsQuestions: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoQuestions") }
+    /// `-demoContinue YES`: Weiter-Karte am Textende.
+    static var showsContinuation: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoContinue") }
     /// `-demoDictation YES`: Diktat-Blatt mit Beispieltext offen.
     static var showsDictation: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoDictation") }
     /// `-demoAppearance light|dark`: Hell/Dunkel nur für die App (Mac-Screenshots, ohne das System umzustellen).
@@ -52,7 +57,8 @@ enum DemoData {
     static let isActive = false
     static let section: String? = nil
     static let opensDraft = false
-    static let showsInspector = false
+    static let showsReview = false
+    static let showsPublish = false
     static let showsNotes = false
     static let calendarMode: String? = nil
     static let showsThoughtsDump = false

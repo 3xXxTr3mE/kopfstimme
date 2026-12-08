@@ -10,17 +10,23 @@ final class RootSelection {
     var openDraftID: UUID?
     /// Redaktionsplan statt Liste (iPhone) bzw. in der Detailspalte (iPad, Mac, Duo).
     var showsCalendar = DemoData.section == "calendar"
-    /// Details des offenen Textes eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
-    /// oder Sheet (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen übersteht.
-    var showsInspector = DemoData.showsInspector
-    /// Der gerade sichtbare Text – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt.
+    /// „Prüfen“ bzw. „Claude am Rand“ des offenen Textes eingeblendet – Randspalte (iPad/Mac), linke Falzseite
+    /// (Duo aufgeklappt) oder Blatt `ReviewSheet` (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen
+    /// übersteht.
+    var showsInspector = DemoData.showsReview
+    /// Der gerade sichtbare Text – für das Prüfen-Blatt, das die Wurzel auf dem iPhone zeigt.
     var inspectorDraftID: UUID?
+    /// „Veröffentlichen“-Blatt für diesen Text (alle Geräte, präsentiert von der Wurzel).
+    var publishDraftID: UUID?
     /// Einstellungen als Blatt (iPhone, iPad, Duo). Auf dem Mac gibt's das Einstellungsfenster (⌘,).
     var showsSettings = DemoData.section == "settings" || DemoData.section == "voice"
     /// Kommentar-Inbox als Blatt – erreichbar über die Hinweiszeile der Liste.
     var showsComments = DemoData.section == "comments"
     /// Der Start-Sprung in den zuletzt bearbeiteten Text ist erledigt (je Fenster nur einmal).
     var didOpenOnLaunch = false
+    /// Gesetzt, wenn die Split-Ansicht verschwindet (Duo zugeklappt): Die Stapel-Liste öffnet den offenen Text
+    /// dann genau einmal wieder und setzt das Flag zurück.
+    var reopensTextInStack = false
 
     /// Zeigt die Einstellungen und schließt dabei offene Details. Auf dem Mac stattdessen `SettingsLink`
     /// bzw. `SettingsJumpButton` nehmen.
@@ -95,14 +101,14 @@ struct RootView: View {
             #endif
         }
         #if os(iOS)
-        // Details-Sheet auf dem iPhone hier an der Wurzel: Sie übersteht das Aufklappen des Duo und schließt
-        // das Sheet dabei sauber (auf dem aufgeklappten Duo stehen die Details dann links vom Falz).
+        // Prüfen-Blatt auf dem iPhone hier an der Wurzel: Es übersteht das Aufklappen des Duo und schließt
+        // dabei sauber (auf dem aufgeklappten Duo steht „Prüfen“ dann links vom Falz).
         .sheet(isPresented: Binding(
             get: { horizontalSizeClass == .compact && rootSelection.showsInspector && rootSelection.inspectorDraftID != nil },
             set: { if !$0, horizontalSizeClass == .compact { rootSelection.showsInspector = false } }
         )) {
             if let id = rootSelection.inspectorDraftID {
-                CompactInspectorSheet(draftID: id)
+                ReviewSheet(draftID: id)
                     .environment(rootSelection)
                     .measuresDisplayFold()
             }
@@ -113,6 +119,16 @@ struct RootView: View {
                 .measuresDisplayFold()
         }
         #endif
+        .sheet(isPresented: Binding(
+            get: { rootSelection.publishDraftID != nil },
+            set: { if !$0 { rootSelection.publishDraftID = nil } }
+        )) {
+            if let id = rootSelection.publishDraftID {
+                PublishSheet(draftID: id)
+                    .environment(rootSelection)
+                    .measuresDisplayFold()
+            }
+        }
         .sheet(isPresented: Bindable(rootSelection).showsComments) {
             CommentsSheet()
                 .environment(rootSelection)
@@ -142,6 +158,9 @@ struct RootView: View {
         .sheet(isPresented: $showOnboarding, onDismiss: {
             // onDismiss kommt erst nach der Animation – dann kann das nächste Sheet sicher hoch.
             quickCapture.releaseCapture()
+            // Onboarding gerade abgeschlossen: gleich ein leeres Blatt zum Losschreiben (beim Kaltstart ohne
+            // Daten legt die Liste selbst keins an).
+            if !consentOnly, app.isOnboarded, DemoData.section == nil { app.requestNewDraft() }
         }) {
             OnboardingView(consentOnly: consentOnly)
                 .interactiveDismissDisabled()
@@ -170,7 +189,7 @@ private struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsView()
+            SettingsView().paperFormBackground()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsSettings = false }
@@ -194,7 +213,7 @@ private struct CommentsSheet: View {
 
     var body: some View {
         NavigationStack {
-            CommentInboxView()
+            CommentInboxView().paperFormBackground()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsComments = false }
@@ -284,6 +303,13 @@ struct SplitRootView: View {
             // deshalb die Liste einblenden.
             if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
         }
+        .onDisappear {
+            rootSelection.reopensTextInStack = rootSelection.openDraftID != nil
+        }
+        // Text gelöscht (Detailansicht setzt `openDraftID` zurück): Auswahl mit zurücksetzen.
+        .onChange(of: rootSelection.openDraftID) { _, new in
+            if new == nil, selectedDraftID != nil { selectedDraftID = nil }
+        }
         .onChange(of: selectedDraftID) { _, new in
             rootSelection.openDraftID = new
             // Ein Text aus der Liste (oder dem Kalender) gewählt: der Text kommt nach vorn.
@@ -295,9 +321,9 @@ struct SplitRootView: View {
     private var detailColumn: some View {
         if rootSelection.showsCalendar {
             if isPhoneWide {
-                NavigationStack { EditorialCalendarView(selection: $selectedDraftID) }
+                NavigationStack { EditorialCalendarView(selection: $selectedDraftID).background(Paper.ground) }
             } else {
-                EditorialCalendarView(selection: $selectedDraftID)
+                EditorialCalendarView(selection: $selectedDraftID).background(Paper.ground)
             }
         } else if let draft = selectedDraft {
             if isPhoneWide {
@@ -342,13 +368,13 @@ struct SplitRootView: View {
         }
     }
 
-    /// iPhone Duo, linke Falzseite: die Liste – oder die Details des offenen Textes.
+    /// iPhone Duo, linke Falzseite: die Liste – oder „Prüfen“ zum offenen Text.
     @ViewBuilder
     private var leadingPane: some View {
         if rootSelection.showsInspector, let draft = selectedDraft {
             NavigationStack {
-                InspectorView(draft: draft, pipeline: app.pipeline(for: draft))
-                    .navigationTitle("Details")
+                ReviewPanel(draft: draft, pipeline: app.pipeline(for: draft))
+                    .navigationTitle("Prüfen")
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif

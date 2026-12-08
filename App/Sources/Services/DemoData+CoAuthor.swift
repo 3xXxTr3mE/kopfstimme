@@ -33,11 +33,11 @@ extension DemoData {
                              hint: "Eine kleine Begegnung würde den Absatz lebendig machen."),
             ]
         }
-        if showsQuestions, demo.suggestion == nil,
+        if showsContinuation, demo.suggestion == nil,
            let anchor = markdown.range(of: "Mehr braucht es nicht.") {
             let offset = markdown.utf16.distance(from: markdown.startIndex, to: anchor.upperBound)
             demo.continuation = ContinuationProposal(
-                original: markdown, focus: .cursor(offset),
+                original: markdown, target: CoAuthorTarget(.cursor(offset)),
                 text: "Nächsten Sonntag will ich es mit Schwarzweiß versuchen. Nicht, weil es besser aussieht, sondern weil ich wissen will, ob ich dann noch langsamer werde – wenn mich nicht einmal mehr die Farbe ablenkt.",
                 isComplete: true)
         }

@@ -35,7 +35,7 @@ struct EditorialCalendarView: View {
     @SceneStorage("plan.calendarMode") private var mode: Mode = .month
     @State private var month = PlanCalendar.startOfMonth(for: .now)
     @State private var selectedDay = PlanCalendar.calendar.startOfDay(for: .now)
-    @State private var pushedDraft: Draft?
+    @State private var pushedDraftID: UUID?
     @State private var planningDraft: Draft?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -78,7 +78,7 @@ struct EditorialCalendarView: View {
         .task {
             if let demo = DemoData.calendarMode.flatMap(Mode.init(rawValue:)) { mode = demo }
         }
-        .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
+        .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraftID))
         .sheet(item: $planningDraft) { draft in
             PlanDateSheet(title: draft.displayTitle, initialDate: draft.plannedDate) { date in
                 draft.planAnnouncing(on: date)
@@ -413,7 +413,7 @@ struct EditorialCalendarView: View {
             if let selection {
                 selection.wrappedValue = draft.id
             } else {
-                pushedDraft = draft
+                pushedDraftID = draft.id
             }
         } else if let link = entry.link {
             openURL(link)
@@ -718,17 +718,38 @@ private struct IdeaChip: View {
 }
 
 /// `navigationDestination` nur im NavigationStack (iPhone) – in der Split-Ansicht wählt die Auswahl.
+/// Der Stapel hält nur die ID; der Text kommt am Ziel aus `@Query`. Ist er weg (gelöscht, auch per iCloud),
+/// geht es zurück zur Liste statt in ein gelöschtes Objekt.
 struct DraftPushDestination: ViewModifier {
     let isEnabled: Bool
-    @Binding var item: Draft?
+    @Binding var item: UUID?
 
     func body(content: Content) -> some View {
         if isEnabled {
-            content.navigationDestination(item: $item) { draft in
-                DraftDetailView(draft: draft)
+            content.navigationDestination(item: $item) { id in
+                DraftDestination(id: id) { if item == id { item = nil } }
             }
         } else {
             content
+        }
+    }
+}
+
+/// Löst die ID im Stapel frisch auf.
+private struct DraftDestination: View {
+    let onMissing: () -> Void
+    @Query private var matches: [Draft]
+
+    init(id: UUID, onMissing: @escaping () -> Void) {
+        self.onMissing = onMissing
+        _matches = Query(filter: #Predicate<Draft> { $0.id == id })
+    }
+
+    var body: some View {
+        if let draft = matches.first, !draft.isDeleted {
+            DraftDetailView(draft: draft)
+        } else {
+            Color.clear.onAppear(perform: onMissing)
         }
     }
 }

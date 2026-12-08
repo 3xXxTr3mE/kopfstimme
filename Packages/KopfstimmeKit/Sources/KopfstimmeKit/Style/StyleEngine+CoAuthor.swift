@@ -15,7 +15,8 @@ extension StyleEngine {
         let response = try await client.send(Self.organizeRequest(ctx, dossier: dossier, author: author))
         try Self.requireComplete(response, what: "Das Ordnen")
         return try Self.applyingResult(response.text, to: ctx.markdown, focus: ctx.focus,
-                                       minimumRatio: Self.reworkMinimumRatio)
+                                       passageOffset: ctx.passageOffset, minimumRatio: Self.reworkMinimumRatio,
+                                       allowedSources: Self.allowedSources(ctx))
     }
 
     static func organizeRequest(_ ctx: CoAuthorContext, dossier: StyleDossier?,
@@ -30,7 +31,8 @@ extension StyleEngine {
         let response = try await client.send(Self.polishRequest(ctx, dossier: dossier, author: author))
         try Self.requireComplete(response, what: "Das Polieren")
         return try Self.applyingResult(response.text, to: ctx.markdown, focus: ctx.focus,
-                                       minimumRatio: Self.reworkMinimumRatio)
+                                       passageOffset: ctx.passageOffset, minimumRatio: Self.reworkMinimumRatio,
+                                       allowedSources: Self.allowedSources(ctx))
     }
 
     static func polishRequest(_ ctx: CoAuthorContext, dossier: StyleDossier?,
@@ -67,7 +69,7 @@ extension StyleEngine {
                                 author: AuthorProfile = .neutral) -> MessagesRequest {
         let markdown = ctx.markdown
         let split = splitTitle(markdown)
-        let index = insertionIndex(in: markdown, at: ctx.focus)
+        let index = insertionIndex(in: markdown, at: ctx.focus, passageOffset: ctx.passageOffset)
         let bodyStart = markdown.index(markdown.startIndex, offsetBy: split.prefix.count)
         let before = index > bodyStart ? String(markdown[bodyStart..<index]) : ""
         let after = index > bodyStart ? String(markdown[index...]) : split.body
@@ -84,11 +86,14 @@ extension StyleEngine {
 
     /// Fügt neue Absätze an der Fokus-Stelle ein: bei Schreibmarke/Markierung am Ende des betroffenen Absatzes,
     /// sonst am Textende; mit sauberer Absatztrennung.
-    public static func inserting(_ addition: String, into markdown: String, at focus: CoAuthorFocus) -> String {
-        let add = cleanCoAuthor(addition)
+    /// Vor dem Anzeigen mit `CoAuthorSafety.newURLs(in:comparedTo:)` prüfen: Weiter-Text darf keine fremden Links
+    /// mitbringen.
+    public static func inserting(_ addition: String, into markdown: String, at focus: CoAuthorFocus,
+                                 passageOffset: Int? = nil) -> String {
+        let add = cleanCoAuthor(addition, original: markdown)
         guard !add.isEmpty else { return markdown }
         guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return add }
-        let index = insertionIndex(in: markdown, at: focus)
+        let index = insertionIndex(in: markdown, at: focus, passageOffset: passageOffset)
         let before = String(markdown[..<index]).replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         let after = String(markdown[index...]).replacingOccurrences(of: #"^\s+"#, with: "", options: .regularExpression)
         var result = before + (before.isEmpty ? "" : "\n\n") + add
@@ -101,18 +106,20 @@ extension StyleEngine {
     }
 
     /// Einfügestelle: Ende des Absatzes, in dem Schreibmarke bzw. Markierung liegt; sonst Textende.
-    static func insertionIndex(in markdown: String, at focus: CoAuthorFocus) -> String.Index {
+    static func insertionIndex(in markdown: String, at focus: CoAuthorFocus,
+                               passageOffset: Int? = nil) -> String.Index {
         let start: String.Index
         switch focus {
         case .whole:
             return markdown.endIndex
         case .cursor(let offset):
-            let utf16 = markdown.utf16
-            let clamped = min(max(offset, 0), utf16.count)
-            let raw = utf16.index(utf16.startIndex, offsetBy: clamped)
-            start = raw.samePosition(in: markdown) ?? markdown.endIndex
+            start = characterIndex(utf16Offset: offset, in: markdown)
         case .passage(let passage):
-            guard !passage.isEmpty, let range = markdown.range(of: passage) else { return markdown.endIndex }
+            guard !passage.isEmpty else { return markdown.endIndex }
+            // Mehrdeutig ohne Position: wie bisher die erste Stelle (Weiter wirft nicht, es fügt nur ein).
+            let range = (try? locate(passage, in: markdown, offset: passageOffset))
+                ?? markdown.range(of: passage)
+            guard let range else { return markdown.endIndex }
             start = range.upperBound
         }
         if let breakRange = markdown.range(of: #"\n[ \t]*\n"#, options: .regularExpression, range: start..<markdown.endIndex) {
@@ -156,7 +163,8 @@ extension StyleEngine {
         let response = try await client.send(request)
         try Self.requireComplete(response, what: "Das Einbauen")
         return try Self.applyingResult(response.text, to: ctx.markdown, focus: .whole,
-                                       minimumRatio: Self.integrateMinimumRatio)
+                                       minimumRatio: Self.integrateMinimumRatio,
+                                       allowedSources: Self.allowedSources(ctx) + [spoken])
     }
 
     static func integrateRequest(_ spoken: String, into ctx: CoAuthorContext, dossier: StyleDossier?,
@@ -172,19 +180,23 @@ extension StyleEngine {
         } else {
             switch ctx.focus {
             case .cursor(let offset):
-                let utf16 = markdown.utf16
-                let clamped = min(max(offset, 0), utf16.count)
-                markerIndex = utf16.index(utf16.startIndex, offsetBy: clamped).samePosition(in: markdown)
+                markerIndex = characterIndex(utf16Offset: offset, in: markdown)
             case .passage(let p):
-                markerIndex = p.isEmpty ? nil : markdown.range(of: p)?.upperBound
+                markerIndex = p.isEmpty ? nil
+                    : ((try? locate(p, in: markdown, offset: ctx.passageOffset)) ?? markdown.range(of: p))?.upperBound
             case .whole:
                 break
             }
         }
-        var body = split.body
-        if let index = markerIndex, index >= bodyStart {
-            body = String(markdown[bodyStart..<index]) + Prompts.insertionMarker + String(markdown[index...])
+        // Die Marke darf nur einmal vorkommen – steht sie schon im Text des Nutzers, fliegt sie dort raus.
+        func unmarked(_ text: some StringProtocol) -> String {
+            String(text).replacingOccurrences(of: Prompts.insertionMarker, with: "")
         }
+        var body = unmarked(split.body)
+        if let index = markerIndex, index >= bodyStart {
+            body = unmarked(markdown[bodyStart..<index]) + Prompts.insertionMarker + unmarked(markdown[index...])
+        }
+        let spoken = unmarked(spoken)
         let words = TextTools.wordCount(split.body) + TextTools.wordCount(spoken)
         return MessagesRequest(
             model: .sonnet,
@@ -211,20 +223,26 @@ extension StyleEngine {
     /// Trennt eine führende `# Titel`-Zeile (samt folgendem Leerraum) vom Rest.
     static func splitTitle(_ markdown: String) -> (prefix: String, body: String) {
         guard markdown.hasPrefix("# ") else { return ("", markdown) }
-        guard let newline = markdown.firstIndex(of: "\n") else { return (markdown, "") }
+        // `\r\n` ist in Swift *ein* Zeichen – deshalb nach jedem Zeilenumbruch suchen, nicht nur nach `\n`.
+        guard let newline = markdown.firstIndex(where: \.isNewline) else { return (markdown, "") }
         let bodyStart = markdown[newline...].firstIndex(where: { !$0.isWhitespace }) ?? markdown.endIndex
         return (String(markdown[..<bodyStart]), String(markdown[bodyStart...]))
     }
 
     /// Entfernt Codeblock-Zäune, umschließende Tags, die Einfügemarke und einleitende Erklärsätze.
-    static func cleanCoAuthor(_ text: String) -> String {
-        var s = TextTools.cleanModelMarkdown(text)
+    /// `original`: Text des Autors – steht die vermeintliche Einleitung wörtlich darin, ist sie seine und bleibt.
+    static func cleanCoAuthor(_ text: String, original: String? = nil) -> String {
+        var s = TextTools.cleanModelMarkdown(text.replacingOccurrences(of: "\r\n", with: "\n"))
         if let regex = try? NSRegularExpression(
             pattern: #"^(Hier|Gerne|Gern|Klar|Okay|Ok|Natürlich|Sicher|Das ist|Dies ist|Folgend)\b[^\n]*:[ \t]*\n"#,
-            options: [.caseInsensitive]) {
-            let range = NSRange(s.startIndex..., in: s)
-            s = regex.stringByReplacingMatches(in: s, range: range, withTemplate: "")
-            s = TextTools.cleanModelMarkdown(s)
+            options: [.caseInsensitive]),
+           let match = regex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           let range = Range(match.range, in: s) {
+            let line = s[range].trimmingCharacters(in: .whitespacesAndNewlines)
+            if original?.contains(line) != true {
+                s.removeSubrange(range)
+                s = TextTools.cleanModelMarkdown(s)
+            }
         }
         var changed = true
         while changed {
@@ -247,10 +265,12 @@ extension StyleEngine {
 
     /// Setzt Claudes Antwort in den Text ein und prüft sie auf Plausibilität. Die Titelzeile bleibt; bei
     /// `.passage` wird nur die Stelle ersetzt, sonst der ganze Text (ohne Titel).
-    static func applyingResult(_ raw: String, to markdown: String, focus: CoAuthorFocus,
-                               minimumRatio: Double) throws -> String {
+    /// Prüft zusätzlich: keine Fotos verloren/verdoppelt, keine Links, die nicht aus Text oder `allowedSources`
+    /// (Notizen, Links, Diktat) stammen.
+    static func applyingResult(_ raw: String, to markdown: String, focus: CoAuthorFocus, passageOffset: Int? = nil,
+                               minimumRatio: Double, allowedSources: [String] = []) throws -> String {
         let split = splitTitle(markdown)
-        var cleaned = cleanCoAuthor(raw)
+        var cleaned = cleanCoAuthor(raw, original: markdown)
         guard !cleaned.isEmpty else { throw KopfstimmeError.implausibleResult("Die Antwort war leer.") }
 
         func checkLength(of source: String) throws {
@@ -261,21 +281,80 @@ extension StyleEngine {
             }
         }
 
+        func checkSafety(of source: String) throws {
+            guard CoAuthorSafety.keepsImages(original: source, proposed: cleaned) else {
+                throw KopfstimmeError.implausibleResult("Darin fehlte ein Foto oder es stand doppelt drin.")
+            }
+            guard CoAuthorSafety.newURLs(in: cleaned, comparedTo: [markdown] + allowedSources).isEmpty else {
+                throw KopfstimmeError.implausibleResult("Darin stand ein Link, der nicht von dir stammt.")
+            }
+        }
+
         if case .passage(let passage) = focus, !passage.isEmpty {
-            guard let range = split.body.range(of: passage) else { throw KopfstimmeError.passageNotFound }
+            let bodyStart = markdown.index(markdown.startIndex, offsetBy: split.prefix.count)
+            let range = try locate(passage, in: markdown, offset: passageOffset, from: bodyStart)
             if !passage.hasPrefix("# ") { cleaned = TextTools.cleanModelMarkdown(cleaned, dropLeadingH1: true) }
             guard !cleaned.isEmpty else { throw KopfstimmeError.implausibleResult("Die Antwort war leer.") }
             try checkLength(of: passage)
-            var body = split.body
-            body.replaceSubrange(range, with: cleaned)
-            return split.prefix + body
+            try checkSafety(of: passage)
+            var result = markdown
+            result.replaceSubrange(range, with: cleaned)
+            return result
         }
 
         if !split.body.hasPrefix("# ") { cleaned = TextTools.cleanModelMarkdown(cleaned, dropLeadingH1: true) }
         guard !cleaned.isEmpty else { throw KopfstimmeError.implausibleResult("Die Antwort war leer.") }
         try checkLength(of: split.body)
+        try checkSafety(of: split.body)
         let trailing = split.body.hasSuffix("\n") ? "\n" : ""
         return split.prefix + cleaned + trailing
+    }
+}
+
+extension StyleEngine {
+    /// Quellen, aus denen Links in einem Vorschlag stammen dürfen: Notizen, persönlicher Moment, Thema, Links.
+    static func allowedSources(_ ctx: CoAuthorContext) -> [String] {
+        guard let b = ctx.briefing else { return [] }
+        return [b.topic, b.notes, b.personalMoment] + b.links.map(\.absoluteString)
+    }
+
+    /// Zeichenposition zu einem UTF-16-Offset; liegt er mitten in einem Zeichen (Emoji, Ersatzpaar), wird auf dessen
+    /// Anfang abgerundet statt still ans Textende zu springen.
+    static func characterIndex(utf16Offset offset: Int, in text: String) -> String.Index {
+        let utf16 = text.utf16
+        var index = utf16.index(utf16.startIndex, offsetBy: min(max(offset, 0), utf16.count))
+        // Erst auf einen Unicode-Skalar, dann auf den Anfang des Zeichens (Graphem) abrunden.
+        while index > text.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
+            index = utf16.index(before: index)
+        }
+        if index < text.endIndex {
+            let containing = text.rangeOfComposedCharacterSequence(at: index)
+            if containing.lowerBound < index { index = containing.lowerBound }
+        }
+        return index
+    }
+
+    /// Findet die markierte Stelle: an `offset`, wenn sie dort steht; sonst die einzige Fundstelle ab `from`.
+    /// Mehrfach ohne passenden Offset → `.ambiguousPassage`, gar nicht → `.passageNotFound`.
+    static func locate(_ passage: String, in markdown: String, offset: Int?,
+                       from start: String.Index? = nil) throws -> Range<String.Index> {
+        let lower = start ?? markdown.startIndex
+        if let offset {
+            let index = characterIndex(utf16Offset: offset, in: markdown)
+            if index >= lower, markdown[index...].hasPrefix(passage) {
+                return index..<markdown.index(index, offsetBy: passage.count)
+            }
+        }
+        var found: Range<String.Index>?
+        var searchStart = lower
+        while searchStart < markdown.endIndex,
+              let range = markdown.range(of: passage, range: searchStart..<markdown.endIndex) {
+            if found != nil { throw KopfstimmeError.ambiguousPassage }
+            found = range
+            searchStart = markdown.index(after: range.lowerBound)
+        }
+        guard let found else { throw KopfstimmeError.passageNotFound }
+        return found
     }
 }
 

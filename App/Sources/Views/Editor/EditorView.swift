@@ -12,7 +12,7 @@ struct EditorView: View {
     /// Karten stehen in der rechten Spalte („Claude am Rand“) statt im Text.
     var cardsInMargin = false
     /// Diktat öffnen – optional als Antwort auf eine Frage, mit dem Fokus zum Zeitpunkt des Tippens.
-    var onDictate: (TextQuestion?, CoAuthorFocus) -> Void = { _, _ in }
+    var onDictate: (TextQuestion?, CoAuthorTarget) -> Void = { _, _ in }
     /// Antwort tippen.
     var onType: (TextQuestion) -> Void = { _ in }
     /// „Ganz schreiben“ (mit Rückfrage beim Aufrufer).
@@ -115,10 +115,10 @@ struct EditorView: View {
         }
         .focusedSceneValue(\.coAuthorActions, CoAuthorActions(
             canAct: hasClaude && !pipeline.isRunning && !pipeline.locksText && draft.markdown.nonEmpty != nil,
-            organize: { pipeline.organize(focus: coAuthorFocus) },
-            continueWriting: { pipeline.continueWriting(at: coAuthorFocus) },
-            askQuestions: { pipeline.askQuestions(focus: coAuthorFocus) },
-            polish: { pipeline.polish(focus: coAuthorFocus) },
+            organize: { pipeline.organize(coAuthorFocus) },
+            continueWriting: { pipeline.continueWriting(coAuthorFocus) },
+            askQuestions: { pipeline.askQuestions(coAuthorFocus) },
+            polish: { pipeline.polish(coAuthorFocus) },
             canDictate: !pipeline.isRunning && !pipeline.locksText && !isWrittenElsewhere,
             dictate: { onDictate(nil, coAuthorFocus) }
         ))
@@ -160,20 +160,24 @@ struct EditorView: View {
     }
 
     /// Fokus für Claude: nicht-leere Markierung → `.passage`, sonst Schreibmarke → `.cursor`, sonst ganzer Text.
-    /// Offsets zählen in UTF-16 im kompletten Markdown (inklusive ausgeblendeter Titelzeile).
-    private var coAuthorFocus: CoAuthorFocus {
+    /// Offsets zählen in UTF-16 im kompletten Markdown (inklusive ausgeblendeter Titelzeile); bei einer Markierung
+    /// macht der Offset (`passageOffset`) mehrfach vorkommende Sätze eindeutig.
+    private var coAuthorFocus: CoAuthorTarget {
         guard selectionTouched, !pipeline.isWriting else { return .whole }
         let prefixLength = hiddenTitlePrefix.utf16.count
+        func offset(of index: AttributedString.Index) -> Int {
+            prefixLength + String(styledText.characters[styledText.startIndex..<index]).utf16.count
+        }
         switch selection.indices(in: styledText) {
         case .insertionPoint(let index):
-            let offset = String(styledText.characters[styledText.startIndex..<index]).utf16.count
-            return .cursor(prefixLength + offset)
+            return CoAuthorTarget(.cursor(offset(of: index)))
         case .ranges(let ranges):
-            let text = ranges.ranges.map { String(styledText.characters[$0]) }.joined(separator: "\n")
-            if let passage = text.nonEmpty { return .passage(passage) }
             guard let first = ranges.ranges.first else { return .whole }
-            let offset = String(styledText.characters[styledText.startIndex..<first.lowerBound]).utf16.count
-            return .cursor(prefixLength + offset)
+            let text = ranges.ranges.map { String(styledText.characters[$0]) }.joined(separator: "\n")
+            if let passage = text.nonEmpty {
+                return CoAuthorTarget(.passage(passage), passageOffset: offset(of: first.lowerBound))
+            }
+            return CoAuthorTarget(.cursor(offset(of: first.lowerBound)))
         }
     }
 
@@ -211,6 +215,12 @@ struct EditorView: View {
             }
 
             if !pipeline.isWriting, !isWrittenElsewhere {
+                // Papier läuft unter der Leiste aus – Text scrollt nicht unruhig hinter Kapsel und Knöpfe.
+                LinearGradient(colors: [Paper.ground.opacity(0), Paper.ground, Paper.ground],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.aiBarHeight + (pipeline.pendingSuggestion != nil ? 70 : 24))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 VStack(spacing: 10) {
                     if let suggestion = pipeline.pendingSuggestion {
                         SuggestionDecisionCapsule(suggestion: suggestion, rejected: rejectedHunks,
@@ -222,7 +232,7 @@ struct EditorView: View {
                     if pipeline.offersOrganizeAfterDictation, !pipeline.isRunning, hasClaude {
                         Button {
                             pipeline.offersOrganizeAfterDictation = false
-                            pipeline.organize(focus: .whole)
+                            pipeline.organize(.whole)
                         } label: {
                             Label("Gesagtes ordnen lassen", systemImage: "text.line.first.and.arrowtriangle.forward")
                                 .font(.footnote.weight(.semibold))

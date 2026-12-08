@@ -2,14 +2,39 @@ import SwiftUI
 import KopfstimmeKit
 
 /// „Claude am Rand“ (iPad/Mac, Werkbank): laufende Aktion, offener Vorschlag, Weiter-Karte und Fragen in der
-/// rechten Spalte – der Text in der Mitte bleibt frei. Darunter der Einstieg ins Prüfen.
+/// rechten Spalte – der Text in der Mitte bleibt frei. Darunter steht „Prüfen“ (`ReviewPanel`).
 struct ClaudeMarginView: View {
     let draft: Draft
     let pipeline: DraftPipeline
     let onTell: (TextQuestion) -> Void
     let onType: (TextQuestion) -> Void
-    /// Prüfen öffnen (A4 ersetzt das durch das Prüf-Panel).
-    let onReview: () -> Void
+    /// Höchsthöhe in der Spalte (der Rest gehört „Prüfen“).
+    var maxHeight: CGFloat = .infinity
+    @State private var contentHeight: CGFloat?
+
+    /// Gibt es oben etwas zu zeigen? Sonst nur die schmale Kopfzeile (`EmptyHeader`).
+    static func hasContent(_ pipeline: DraftPipeline) -> Bool {
+        pipeline.isRunning || pipeline.pendingSuggestion != nil || pipeline.continuation != nil
+            || !pipeline.textQuestions.isEmpty
+    }
+
+    /// Kopfzeile ohne Inhalt: kurzer Hinweis, wo Claudes Fragen und Vorschläge erscheinen.
+    struct EmptyHeader: View {
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Claude am Rand")
+                    .font(Paper.body(.headline))
+                    .foregroundStyle(Paper.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Fragen und Vorschläge erscheinen hier, wenn du in der Leiste unter dem Text „Weiter“ oder „Fragen“ tippst.")
+                    .font(.footnote)
+                    .foregroundStyle(Paper.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -64,28 +89,13 @@ struct ClaudeMarginView: View {
                                      isDeferred: true)
                     }
                 }
-
-                if !pipeline.isRunning, pipeline.pendingSuggestion == nil, pipeline.continuation == nil,
-                   pipeline.textQuestions.isEmpty {
-                    Text("Hier erscheinen Claudes Fragen und Vorschläge, wenn du in der Leiste unter dem Text „Weiter“ oder „Fragen“ tippst.")
-                        .font(.footnote)
-                        .foregroundStyle(Paper.inkSecondary)
-                }
-
-                Divider().padding(.vertical, 4)
-
-                // A4: ReviewPanel – Prüfen (Stil, Fakten, Links, SEO) kommt hierher.
-                Button(action: onReview) {
-                    Label("Prüfen…", systemImage: "checklist")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Paper.accent)
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
+        // So hoch wie der Inhalt, höchstens `maxHeight` – darunter bleibt Platz für „Prüfen“.
+        .frame(height: contentHeight.map { min($0, maxHeight) })
+        .scrollBounceBehavior(.basedOnSize)
         .background(Paper.margin)
     }
 }

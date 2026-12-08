@@ -181,6 +181,12 @@ struct CoAuthorCardFlow: View {
                 guard id != nil else { return }
                 withAnimation { proxy.scrollTo("continuation", anchor: .center) }
             }
+            .task {
+                // Weiter-Karte steht meist am Textende – beim Erscheinen gleich hinscrollen.
+                guard pipeline.continuation != nil else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                proxy.scrollTo("continuation", anchor: .center)
+            }
         }
     }
 }

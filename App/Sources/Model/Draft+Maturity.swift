@@ -13,21 +13,31 @@ extension Draft {
     }
 
     /// Wörter des Textes – bei leerem Text die der Gedanken bzw. Stichpunkte (alte Ideen und Briefings).
+    /// Zählt höchstens bis zur obersten Schwelle der Reifestufen: Die Liste rechnet das bei jeder Änderung für alle
+    /// Texte neu, mehr als „mindestens N Wörter“ braucht sie nicht.
     var maturityWordCount: Int {
+        let limit = Self.maturityWordLimit
         if let text = MarkdownTools.strippingLeadingTitle(markdown).nonEmpty {
-            return PublishCheck.wordCount(text)
+            return PublishCheck.wordCount(text, upTo: limit)
         }
-        if let thoughts = effectiveThoughts.nonEmpty { return PublishCheck.wordCount(thoughts) }
-        return PublishCheck.wordCount(notes)
+        if let thoughts = effectiveThoughts.nonEmpty { return PublishCheck.wordCount(thoughts, upTo: limit) }
+        return PublishCheck.wordCount(notes, upTo: limit)
     }
+
+    /// Ab so vielen Wörtern ändert sich an der Reifestufe nichts mehr („Bereit“ braucht 300).
+    static let maturityWordLimit = 300
+
+    /// Höchstens so viele Zeichen liest die Listenvorschau – sie zeigt ohnehin nur zwei Zeilen.
+    static let previewSourceLimit = 1000
 
     /// Kurzer Ausschnitt für die Listenzeile: Anfang des Textes (ohne Markdown-Zeichen, Fotos und Titel),
     /// sonst Gedanken bzw. Stichpunkte. Leer, wenn es nichts gibt, was nicht schon im Titel steht.
     var listPreview: String {
-        let source = MarkdownTools.strippingLeadingTitle(markdown).nonEmpty
+        let full = MarkdownTools.strippingLeadingTitle(String(markdown.prefix(Self.previewSourceLimit + 200))).nonEmpty
             ?? effectiveThoughts.nonEmpty
             ?? notes.nonEmpty
             ?? ""
+        let source = String(full.prefix(Self.previewSourceLimit))
         let plain = Self.plainPreview(of: source, limit: 600)
         // Ohne Titel und Thema ist der erste Satz schon der Zeilentitel – dann erst danach weiterlesen.
         guard title.nonEmpty == nil, topic.nonEmpty == nil else { return Self.plainPreview(of: plain) }

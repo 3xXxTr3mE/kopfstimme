@@ -18,7 +18,9 @@ struct TextListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Draft.updatedAt, order: .reverse) private var allDrafts: [Draft]
     @State private var searchText = ""
-    @State private var pushedDraft: Draft?
+    /// iPhone-Stapel: nur die ID – der Text selbst kommt am Ziel frisch aus `@Query` (siehe `DraftPushDestination`).
+    /// Ein festgehaltenes `Draft` überlebte sein Löschen (z. B. per iCloud von einem anderen Gerät).
+    @State private var pushedDraftID: UUID?
     /// Frisch angelegter Text, zu dem die Liste nach dem Einfügen scrollt.
     @State private var scrollTarget: UUID?
     /// Erzwingt einen frischen Aufbau der Mac-Liste nach „Neuer Text“ (siehe `createText`).
@@ -41,9 +43,15 @@ struct TextListView: View {
                 EditorialCalendarView(selection: pushSelection)
                     // Neben vier Knöpfen passt „Redaktionsplan“ nicht groß in die Zeile.
                     .toolbarTitleDisplayMode(.inline)
+                    .background(Paper.ground)
             } else {
                 list
                     .navigationTitle("Texte")
+                    #if os(iOS)
+                    // Großer Titel steht als Serifen-Zeile in der Liste (Papier-Look); oben bleibt Platz für den
+                    // Umschalter Liste ⇄ Kalender. Der Zurück-Knopf im Text heißt trotzdem „Texte“.
+                    .toolbarTitleDisplayMode(selection == nil ? .inline : .automatic)
+                    #endif
                     .modifier(TextSearchModifier(text: $searchText))
             }
         }
@@ -66,15 +74,18 @@ struct TextListView: View {
             .measuresDisplayFold()
         }
         // Nur im NavigationStack (iPhone) – in der Split-Ansicht wählt die Auswahl.
-        .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
+        .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraftID))
         .task(id: app.wordpress == nil) { await inbox.refreshPendingCount(using: app) }
         .onChange(of: app.pendingNewDraft, initial: true) {
             guard app.pendingNewDraft else { return }
             app.pendingNewDraft = false
             createText()
         }
-        .onChange(of: quickCapture.createdDraftID) { _, id in
+        // `initial`: Auch eine Erfassung, die kam, bevor die Liste stand. Verbraucht, damit sie beim nächsten
+        // Erscheinen (oder in einem zweiten Fenster) nicht noch einmal aufgeht.
+        .onChange(of: quickCapture.createdDraftID, initial: true) { _, id in
             guard let id else { return }
+            quickCapture.consumeCreatedDraft()
             open(id: id, highlight: true)
             Announcer.announce("Gedanke gespeichert – er steht oben bei den Notizen.")
         }
@@ -83,7 +94,7 @@ struct TextListView: View {
         .onChange(of: selection?.wrappedValue) { old, new in
             if let old { removeUntouchedTexts(keeping: new, only: old) }
         }
-        .onChange(of: pushedDraft?.id) { old, new in
+        .onChange(of: pushedDraftID) { old, new in
             if selection == nil { rootSelection.openDraftID = new }
             if let old { removeUntouchedTexts(keeping: new, only: old) }
         }
@@ -99,7 +110,7 @@ struct TextListView: View {
     // MARK: Liste
 
     private var groups: [(Maturity, [Draft])] {
-        let query = searchText.trimmed.lowercased()
+        let query = searchText.trimmed
         var byMaturity: [Maturity: [Draft]] = [:]
         for draft in allDrafts {
             if !query.isEmpty, !draft.matches(query) { continue }
@@ -145,13 +156,29 @@ struct TextListView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(selection == nil ? Paper.ground : Paper.margin)
         .overlay {
             if groups.isEmpty { emptyState.centeredClearOfFold() }
         }
     }
 
+    /// iPhone: Zeilen als Papierkarten. In der Seitenleiste (iPad/Mac) bleibt die System-Auswahl sichtbar.
+    private var usesCards: Bool { selection == nil }
+
     @ViewBuilder
     private func listBody(_ groups: [(Maturity, [Draft])], tagged: Bool) -> some View {
+        #if os(iOS)
+        if usesCards {
+            Text("Texte")
+                .font(Paper.largeTitle)
+                .foregroundStyle(Paper.ink)
+                .accessibilityAddTraits(.isHeader)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+                .listRowSeparator(.hidden)
+        }
+        #endif
         storageSection
         commentsHint
         ForEach(groups, id: \.0) { maturity, drafts in
@@ -159,7 +186,7 @@ struct TextListView: View {
             Section {
                 if !isCollapsed {
                     ForEach(drafts) { draft in
-                        row(for: draft, tagged: tagged)
+                        row(for: draft, tagged: tagged, compact: maturity == .note)
                     }
                 }
             } header: {
@@ -170,9 +197,11 @@ struct TextListView: View {
 
     private func sectionHeader(_ maturity: Maturity, count: Int, collapsible: Bool) -> some View {
         HStack(spacing: 6) {
-            Label(maturity.label, systemImage: maturity.symbol)
+            Text(maturity.label)
+                .paperLabelStyle()
             Text("\(count)")
-                .foregroundStyle(.secondary)
+                .font(Paper.label)
+                .foregroundStyle(Paper.inkSecondary)
                 .monospacedDigit()
             if collapsible {
                 Spacer(minLength: 8)
@@ -180,6 +209,7 @@ struct TextListView: View {
                     withAnimation(reduceMotion ? nil : .snappy) { showsOnline.toggle() }
                 } label: {
                     Image(systemName: "chevron.right")
+                        .foregroundStyle(Paper.accent)
                         .rotationEffect(.degrees(showsOnline || !searchText.trimmed.isEmpty ? 90 : 0))
                         .frame(minWidth: 44, minHeight: 32)
                         .contentShape(Rectangle())
@@ -193,18 +223,18 @@ struct TextListView: View {
     }
 
     @ViewBuilder
-    private func row(for draft: Draft, tagged: Bool) -> some View {
+    private func row(for draft: Draft, tagged: Bool, compact: Bool) -> some View {
         Group {
             if tagged {
-                TextRow(draft: draft)
+                TextRow(draft: draft, compact: compact)
             } else {
                 // Über `pushedDraft` statt `NavigationLink(value:)`: So weiß die App, welcher Text offen ist,
                 // und öffnet ihn nach dem Auf-/Zuklappen des Duo in der anderen Ansicht wieder.
                 Button {
-                    pushedDraft = draft
+                    pushedDraftID = draft.id
                 } label: {
                     HStack(spacing: 8) {
-                        TextRow(draft: draft)
+                        TextRow(draft: draft, compact: compact)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.forward")
                             .font(.footnote.weight(.semibold))
@@ -217,7 +247,7 @@ struct TextListView: View {
             }
         }
         .modifier(DraggableUnlessLive(draft: draft))
-        .listRowBackground(highlightedID == draft.id ? Color.accentColor.opacity(0.18) : nil)
+        .listRowBackground(highlightedID == draft.id ? Paper.inserted : (usesCards ? Paper.card : nil))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 delete(draft)
@@ -260,17 +290,17 @@ struct TextListView: View {
                     HStack(spacing: 10) {
                         Label(count == 1 ? "1 Kommentar wartet" : "\(count) Kommentare warten",
                               systemImage: "bubble.left.and.text.bubble.right")
-                            .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                     }
+                    .foregroundStyle(Paper.ground)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Öffnet die Kommentare")
+                .listRowBackground(Paper.ink)
             }
         }
     }
@@ -334,7 +364,39 @@ struct TextListView: View {
                 Label("Einstellungen", systemImage: "gearshape")
             }
         }
+        if selection == nil {
+            // iPhone: Umschalter in der Mitte wie im Entwurf „Mischung · Texte“.
+            ToolbarItem(placement: .principal) {
+                Picker("Ansicht", selection: calendarBinding) {
+                    Text("Liste").tag(false)
+                    Text("Kalender").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+        } else {
+            calendarToggle
+        }
+        #else
+        calendarToggle
         #endif
+        ToolbarItem(placement: .primaryAction) {
+            // Tippen = leeres Blatt, gedrückt halten bzw. Pfeil = aus Vorlage.
+            Menu {
+                Button("Leeres Blatt", systemImage: "square.and.pencil") { createText() }
+                Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
+            } label: {
+                Label("Neuer Text", systemImage: "plus")
+            } primaryAction: {
+                createText()
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Paper.accent)
+            .help("Neuer Text (⌘N) – gedrückt halten für Vorlagen")
+        }
+    }
+
+    private var calendarToggle: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
                 withAnimation(reduceMotion ? nil : .snappy) { rootSelection.showsCalendar.toggle() }
@@ -344,54 +406,49 @@ struct TextListView: View {
             }
             .help(rootSelection.showsCalendar ? "Zurück zur Liste" : "Redaktionsplan als Kalender")
         }
-        ToolbarItem(placement: .primaryAction) {
-            // Tippen = leeres Blatt, gedrückt halten bzw. Pfeil = aus Vorlage.
-            Menu {
-                Button("Leeres Blatt", systemImage: "square.and.pencil") { createText() }
-                Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
-            } label: {
-                Label("Neuer Text", systemImage: "square.and.pencil")
-            } primaryAction: {
-                createText()
-            }
-            .help("Neuer Text (⌘N) – gedrückt halten für Vorlagen")
-        }
+    }
+
+    private var calendarBinding: Binding<Bool> {
+        Binding(get: { rootSelection.showsCalendar },
+                set: { value in withAnimation(reduceMotion ? nil : .snappy) { rootSelection.showsCalendar = value } })
     }
 
     // MARK: Öffnen & Anlegen
 
     /// Kalender auf dem iPhone: Auswahl eines Termins öffnet den Text im Stapel.
-    private var pushSelection: Binding<UUID?> {
-        Binding(get: { pushedDraft?.id },
-                set: { id in pushedDraft = id.flatMap { id in allDrafts.first { $0.id == id } } })
-    }
+    private var pushSelection: Binding<UUID?> { $pushedDraftID }
 
     private func appeared() {
-        // Aus der Split-Ansicht kommend (Duo zugeklappt): den dort offenen Text wieder öffnen.
-        if selection == nil, pushedDraft == nil, let id = rootSelection.openDraftID,
-           let draft = allDrafts.first(where: { $0.id == id }) {
-            pushedDraft = draft
-            rootSelection.didOpenOnLaunch = true
-            return
+        // Aus der Split-Ansicht kommend (Duo zugeklappt): den dort offenen Text einmal wieder öffnen. Nur bei
+        // diesem Wechsel – sonst spränge die Liste nach jedem Zurück erneut in den Text.
+        if selection == nil, rootSelection.reopensTextInStack {
+            rootSelection.reopensTextInStack = false
+            if pushedDraftID == nil, let id = rootSelection.openDraftID, allDrafts.contains(where: { $0.id == id }) {
+                pushedDraftID = id
+                rootSelection.didOpenOnLaunch = true
+                return
+            }
         }
         guard selection == nil else {
             removeUntouchedTexts(keeping: selection?.wrappedValue, only: nil, olderThan: 10 * 60)
             return
         }
-        if pushedDraft == nil { removeUntouchedTexts(keeping: nil, only: nil, olderThan: 10 * 60) }
+        if pushedDraftID == nil { removeUntouchedTexts(keeping: nil, only: nil, olderThan: 10 * 60) }
         guard opensLastTextOnLaunch, !rootSelection.didOpenOnLaunch else { return }
         rootSelection.didOpenOnLaunch = true
         if DemoData.opensDraft {
-            pushedDraft = allDrafts.first { DemoData.isOpenTarget($0) }
+            pushedDraftID = allDrafts.first { DemoData.isOpenTarget($0) }?.id
             return
         }
         // Demo mit gewünschtem Startbereich (Liste, Kalender, Kommentare …): in der Liste bleiben.
         if DemoData.section != nil { return }
         if let last = Self.lastWorkedOn(in: allDrafts) {
-            pushedDraft = last
-        } else {
+            pushedDraftID = last.id
+        } else if !allDrafts.isEmpty {
             createText()
         }
+        // Ganz ohne Texte (Erststart, iCloud-Import steht noch aus): kein leeres Blatt anlegen, sondern die Liste
+        // mit „Neuer Text“ zeigen – sonst entstünde auf jedem neuen Gerät ein Blatt, bevor der Bestand ankommt.
     }
 
     /// Zuletzt bearbeiteter, nicht veröffentlichter Text (leere Blätter zählen nicht).
@@ -414,8 +471,8 @@ struct TextListView: View {
                 #endif
                 selection.wrappedValue = id
                 scrollTarget = id
-            } else if let draft = allDrafts.first(where: { $0.id == id }) {
-                pushedDraft = draft
+            } else if allDrafts.contains(where: { $0.id == id }) {
+                pushedDraftID = id
             }
         }
     }
@@ -424,33 +481,41 @@ struct TextListView: View {
         let draft = Draft(phase: .editing)
         if let template { draft.apply(template: template) }
         context.insert(draft)
+        // Nur Blätter, die dieses Gerät angelegt hat, darf es später als „leer liegengelassen“ aufräumen.
+        if template == nil { LocalBlankSheets.register(draft.id) }
         if selection != nil {
             // Auswahl erst einen Lauf nach dem Einfügen: In derselben Transaktion zeichnete die Mac-Liste die neue
             // Zeile nur gut 20 pt hoch und oben abgeschnitten.
             open(id: draft.id)
         } else {
             rootSelection.showsCalendar = false
-            pushedDraft = draft
+            pushedDraftID = draft.id
         }
     }
 
     // MARK: Löschen & Anhängen
 
-    /// Löscht unberührte leere Blätter (nicht das gerade offene). `only`: nur dieses eine prüfen.
-    /// `olderThan`: nur Blätter, die mindestens so viele Sekunden alt sind.
+    /// Löscht liegengelassene leere Blätter (nicht das gerade offene). Nur Blätter, die *dieses* Gerät angelegt
+    /// hat, die nie Inhalt hatten und keinen Verlauf haben (`isDisposableBlankSheet`). `only`: nur dieses eine
+    /// prüfen. `olderThan`: nur Blätter, die seit mindestens so vielen Sekunden unverändert sind.
     private func removeUntouchedTexts(keeping openID: UUID?, only candidateID: UUID?, olderThan age: TimeInterval = 0) {
         let cutoff = Date.now.addingTimeInterval(-age)
-        let candidates = allDrafts.filter { draft in
-            draft.id != openID
-                && draft.createdAt <= cutoff
-                && (candidateID == nil || draft.id == candidateID)
-                && draft.isUntouchedEmpty
-                && app.activePipeline?.draft.id != draft.id
+        var candidates: [Draft] = []
+        for draft in allDrafts where LocalBlankSheets.contains(draft.id) {
+            // Hat Inhalt bekommen: nie mehr Kandidat, auch wenn er später wieder geleert wird.
+            guard draft.hasNeverHadContent else {
+                LocalBlankSheets.forget(draft.id)
+                continue
+            }
+            if draft.id != openID, draft.updatedAt <= cutoff, candidateID == nil || draft.id == candidateID,
+               draft.isDisposableBlankSheet, app.activePipeline?.draft.id != draft.id {
+                candidates.append(draft)
+            }
         }
         guard !candidates.isEmpty else { return }
         Task {
-            for draft in candidates where draft.isUntouchedEmpty {
-                await TextRemoval.delete(draft, app: app, context: context)
+            for draft in candidates {
+                await TextRemoval.delete(draft, app: app, context: context, requiresUntouched: true)
             }
         }
     }
@@ -488,12 +553,23 @@ struct TextListView: View {
 /// Löschen eines Textes samt seiner lokalen Begleiter (Verlauf, Teaser) – nach dem Stoppen seiner Pipeline.
 @MainActor
 enum TextRemoval {
-    static func delete(_ draft: Draft, app: AppModel, context: ModelContext) async {
+    /// `requiresUntouched`: Aufräumen leerer Blätter – nach dem Warten noch einmal prüfen, dass das Blatt leer
+    /// und von hier ist (in der Zwischenzeit kann getippt worden oder per iCloud Inhalt angekommen sein).
+    static func delete(_ draft: Draft, app: AppModel, context: ModelContext, requiresUntouched: Bool = false) async {
         // Erst laufende Schritte abbrechen und abwarten – sonst schreibt eine Task in ein gelöschtes Objekt.
         await app.discardPipeline(for: draft.id)
         guard draft.modelContext != nil, !draft.isDeleted else { return }
+        if requiresUntouched, !draft.isDisposableBlankSheet { return }
         let draftID = draft.id
         context.delete(draft)
+        LocalBlankSheets.forget(draftID)
+        // Erst speichern, dann die lokalen Begleiter entfernen: Scheitert das Speichern, bleibt wenigstens der
+        // Verlauf – der Text kommt mit dem nächsten Speichern weg oder bleibt (dann samt Verlauf) erhalten.
+        do {
+            try context.save()
+        } catch {
+            return
+        }
         DraftHistoryStore.shared.remove(draftID: draftID)
         SocialTeaserStore.remove(for: draftID)
     }
@@ -550,19 +626,22 @@ extension Draft {
         wpPostID == nil && !phase.isLiveOrScheduled && phase != .writing
     }
 
-    /// Suche: Titel, Thema, Gedanken, Text, Schlagwörter (Suchbegriff schon kleingeschrieben).
+    /// Suche: Titel, Thema, Gedanken, Text, Schlagwörter – ohne Groß/Klein und Akzente, ohne Kopien
+    /// der (womöglich langen) Texte.
     func matches(_ query: String) -> Bool {
-        listTitle.lowercased().contains(query)
-            || topic.lowercased().contains(query)
-            || thoughts.lowercased().contains(query)
-            || markdown.lowercased().contains(query)
-            || tagsText.lowercased().contains(query)
+        listTitle.localizedStandardContains(query)
+            || topic.localizedStandardContains(query)
+            || thoughts.localizedStandardContains(query)
+            || tagsText.localizedStandardContains(query)
+            || markdown.localizedStandardContains(query)
     }
 }
 
 /// Eine Zeile: ggf. Foto, Titel, Ausschnitt und das passende Datum (geändert, vorgemerkt, erscheint, erschienen).
 struct TextRow: View {
     let draft: Draft
+    /// Notizen: kompakter, ohne Vorschau.
+    var compact = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -574,9 +653,10 @@ struct TextRow: View {
         rowLayout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
-                    .font(.headline)
+                    .font(compact ? .body : Paper.body(.headline).weight(.semibold))
+                    .foregroundStyle(Paper.ink)
                     .lineLimit(isLarge ? 6 : 2)
-                if !preview.isEmpty {
+                if !compact, !preview.isEmpty {
                     Text(preview)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -588,13 +668,22 @@ struct TextRow: View {
                     .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let chip = scheduleChip {
+                Text(chip)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Paper.accentDeep)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Paper.inserted, in: .rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
             // Nur ein echtes Foto als Vorschau – ein Platzhaltersymbol trug keine Information.
             if let image = draft.firstImage {
                 AttachmentThumb(attachment: image, size: 48)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, compact ? 2 : 4)
         // Mindesthöhe: Eine frisch eingefügte Zeile darf nie als schmaler Streifen erscheinen.
         .frame(minHeight: 44)
         // Eine Zeile = ein VoiceOver-Element: „Titel, Ausschnitt, vor 2 Stunden“.
@@ -621,6 +710,14 @@ struct TextRow: View {
                 Label("In WordPress", systemImage: "tray.and.arrow.up")
             }
         }
+    }
+
+    /// Datums-Chip für in WordPress Geplantes: „Fr., 09:00“.
+    private var scheduleChip: String? {
+        if draft.phase == .scheduled, let date = draft.scheduledAt {
+            return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        }
+        return nil
     }
 
     /// Geplant: wann er erscheint. Veröffentlicht: wann er erschienen ist. Sonst: zuletzt geändert.

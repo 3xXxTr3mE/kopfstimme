@@ -6,7 +6,7 @@ import KopfstimmeKit
 struct ClaudeBar: View {
     let pipeline: DraftPipeline
     /// Fokus der Aktion zum Zeitpunkt des Tippens (Markierung → Schreibmarke → ganzer Text).
-    let focus: () -> CoAuthorFocus
+    let focus: () -> CoAuthorTarget
     let hasText: Bool
     let isClaudeAvailable: Bool
     /// Fragen sind im Hintergrund, weil du gerade schreibst – Knopf zum Einblenden.
@@ -65,21 +65,21 @@ struct ClaudeBar: View {
         return HStack(spacing: isCompact ? 0 : 2) {
             barButton("Ordnen", systemImage: "text.line.first.and.arrowtriangle.forward",
                       hint: "Reihenfolge, Absätze, Zwischenüberschriften – deine Worte bleiben") {
-                pipeline.organize(focus: focus())
+                pipeline.organize(focus())
             }
             barButton("Weiter", systemImage: "text.append",
                       hint: "Ein, zwei Absätze an der Schreibmarke weiterschreiben") {
-                pipeline.continueWriting(at: focus())
+                pipeline.continueWriting(focus())
             }
             barButton(hiddenQuestionCount > 0 ? "Fragen (\(hiddenQuestionCount))" : "Fragen",
                       systemImage: "questionmark.bubble",
                       hint: hiddenQuestionCount > 0 ? "Claudes offene Fragen im Text zeigen"
                                                      : "Claude fragt nach, wo Erleben oder Details fehlen") {
-                if hiddenQuestionCount > 0 { onShowQuestions() } else { pipeline.askQuestions(focus: focus()) }
+                if hiddenQuestionCount > 0 { onShowQuestions() } else { pipeline.askQuestions(focus()) }
             }
             barButton("Polieren", systemImage: "sparkles",
                       hint: "Sprache glätten – Inhalt und Stimme bleiben") {
-                pipeline.polish(focus: focus())
+                pipeline.polish(focus())
             }
             moreMenu
         }

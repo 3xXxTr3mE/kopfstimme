@@ -46,24 +46,41 @@ struct CoAuthorSuggestion: Identifiable, Sendable {
     }
 }
 
+/// Fokus einer Co-Autor-Aktion samt UTF-16-Offset der Markierung (macht mehrfach vorkommende Sätze eindeutig).
+struct CoAuthorTarget: Sendable {
+    var focus: CoAuthorFocus
+    var passageOffset: Int?
+
+    init(_ focus: CoAuthorFocus, passageOffset: Int? = nil) {
+        self.focus = focus
+        self.passageOffset = passageOffset
+    }
+
+    static let whole = CoAuthorTarget(.whole)
+}
+
 /// „Weiter“: neue Absätze, die an der Schreibmarke eingefügt würden – als Karte, bis du sie übernimmst.
 struct ContinuationProposal: Identifiable, Sendable {
     let id = UUID()
     /// Text zum Zeitpunkt der Anfrage (Einfügen nur, solange er unverändert ist).
     let original: String
-    let focus: CoAuthorFocus
+    let target: CoAuthorTarget
+    var focus: CoAuthorFocus { target.focus }
     /// Wächst beim Streamen.
     var text: String
     var isComplete: Bool
 
     /// Der Text nach dem Einfügen.
-    var resulting: String { StyleEngine.inserting(text, into: original, at: focus) }
+    var resulting: String {
+        StyleEngine.inserting(text, into: original, at: focus, passageOffset: target.passageOffset)
+    }
 
     /// Index des Absatzes (gezählt wie `CoAuthorLayout.blocks`), nach dem die Karte steht – `nil` = Textende.
     func anchorBlock(in blocks: [CoAuthorLayout.Block]) -> Int? {
         guard case .cursor(let offset) = focus else {
             if case .passage(let passage) = focus,
-               let range = original.range(of: passage) {
+               let range = DraftPipeline.rewriteRange(for: focus, passageOffset: target.passageOffset, in: original)
+                ?? original.range(of: passage) {
                 return CoAuthorLayout.blockIndex(containing: range.upperBound, in: original, blocks: blocks)
             }
             return nil

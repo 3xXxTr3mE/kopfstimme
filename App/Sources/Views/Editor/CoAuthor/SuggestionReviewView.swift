@@ -37,7 +37,7 @@ struct SuggestionReviewView: View {
     private func paragraphView(_ paragraph: Paragraph) -> some View {
         if paragraph.hunkIDs.isEmpty {
             Text(paragraph.attributed(rejected: rejected))
-                .font(Paper.body())
+                .font(Self.font(for: paragraph))
                 .lineSpacing(6)
                 .foregroundStyle(Paper.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,7 +51,7 @@ struct SuggestionReviewView: View {
                     }
                 } label: {
                     Text(paragraph.attributed(rejected: rejected))
-                        .font(Paper.body())
+                        .font(Self.font(for: paragraph))
                         .lineSpacing(6)
                         .foregroundStyle(Paper.ink)
                         .multilineTextAlignment(.leading)
@@ -100,6 +100,14 @@ struct SuggestionReviewView: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
+    private static func font(for paragraph: Paragraph) -> Font {
+        switch paragraph.headingLevel {
+        case 1?, 2?: Paper.body(.title3).weight(.semibold)
+        case .some: Paper.body(.headline)
+        case nil: Paper.body()
+        }
+    }
+
     // MARK: Modell
 
     /// Ein sichtbarer Absatz: gleicher Text und Änderungsblöcke in Lesereihenfolge.
@@ -123,26 +131,42 @@ struct SuggestionReviewView: View {
             }
         }
 
+        /// Überschriftenebene (1–6), wenn der Absatz mit unverändertem `#`-Präfix beginnt.
+        var headingLevel: Int? {
+            guard case .text(let text)? = runs.first else { return nil }
+            let trimmed = text.drop(while: \.isNewline)
+            let level = trimmed.prefix(while: { $0 == "#" }).count
+            guard (1...6).contains(level), trimmed.dropFirst(level).hasPrefix(" ") else { return nil }
+            return level
+        }
+
         func attributed(rejected: Set<Int>) -> AttributedString {
             var result = AttributedString()
-            for run in runs {
+            for (index, run) in runs.enumerated() {
                 switch run {
-                case .text(let text):
+                case .text(var text):
+                    // Überschrift: Rauten weglassen, die Schrift zeigt die Ebene.
+                    if index == 0, let level = headingLevel {
+                        text = String(text.drop(while: \.isNewline).dropFirst(level + 1))
+                    }
                     result += AttributedString(text)
                 case .hunk(let hunk) where rejected.contains(hunk.id):
                     result += AttributedString(hunk.removed)
+                case .hunk(let hunk) where Self.isScattered(hunk):
+                    // Viele verstreute Wortänderungen lesen sich verschachtelt schlecht – dann alt, dann neu.
+                    result += Self.removedPiece(hunk.removed)
+                    if !hunk.removed.isEmpty, !hunk.inserted.isEmpty,
+                       hunk.removed.last?.isWhitespace == false, hunk.inserted.first?.isWhitespace == false {
+                        result += AttributedString(" ")
+                    }
+                    result += Self.insertedPiece(hunk.inserted)
                 case .hunk(let hunk):
                     for part in hunk.parts {
-                        var piece = AttributedString(part.text)
                         switch part.kind {
-                        case .equal: break
-                        case .inserted:
-                            piece.backgroundColor = Paper.inserted
-                        case .removed:
-                            piece.strikethroughStyle = Text.LineStyle(pattern: .solid, color: Paper.removed)
-                            piece.foregroundColor = Paper.removed
+                        case .equal: result += AttributedString(part.text)
+                        case .inserted: result += Self.insertedPiece(part.text)
+                        case .removed: result += Self.removedPiece(part.text)
                         }
-                        result += piece
                     }
                 }
             }
@@ -154,6 +178,25 @@ struct SuggestionReviewView: View {
                 result.removeSubrange(result.characters.index(before: result.endIndex)..<result.endIndex)
             }
             return result
+        }
+
+        /// Viele verstreute Änderungen in einem Block?
+        static func isScattered(_ hunk: SuggestionReview.Hunk) -> Bool {
+            // Mehr als vier geänderte Wortstücke → als Ganzes zeigen (alt durchgestrichen, dann neu).
+            hunk.parts.count(where: { $0.kind != .equal }) > 4
+        }
+
+        static func insertedPiece(_ text: String) -> AttributedString {
+            var piece = AttributedString(text)
+            piece.backgroundColor = Paper.inserted
+            return piece
+        }
+
+        static func removedPiece(_ text: String) -> AttributedString {
+            var piece = AttributedString(text)
+            piece.strikethroughStyle = Text.LineStyle(pattern: .solid, color: Paper.removed)
+            piece.foregroundColor = Paper.removed
+            return piece
         }
 
         /// VoiceOver: Text mit „eingefügt: …“ und „entfernt: …“.
@@ -198,6 +241,10 @@ struct SuggestionReviewView: View {
             }
         }
         if !current.isBlank { result.append(current) }
+        // Unveränderte `# Titel`-Zeile steht schon als Titel über dem Text.
+        if let first = result.first, first.hunkIDs.isEmpty, first.headingLevel == 1 {
+            result.removeFirst()
+        }
         return result
     }
 }

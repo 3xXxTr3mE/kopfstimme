@@ -31,9 +31,9 @@ enum MarkdownHighlighter {
         for match in heading.matches(in: plain, range: full) {
             let level = match.range(at: 1).length
             let font: Font = switch level {
-            case 1: .title2.weight(.semibold)
-            case 2: .title3.weight(.semibold)
-            default: .headline
+            case 1: Paper.body(.title2).weight(.semibold)
+            case 2: Paper.body(.title3).weight(.semibold)
+            default: Paper.body(.headline)
             }
             style(match.range) { $0.font = font }
             style(match.range(at: 1)) { $0.foregroundColor = dim }
@@ -48,13 +48,13 @@ enum MarkdownHighlighter {
 
         // **fett** (Sterne gedimmt).
         for match in bold.matches(in: plain, range: full) {
-            style(match.range(at: 2)) { $0.font = .body.bold() }
+            style(match.range(at: 2)) { $0.font = Paper.body().bold() }
             style(match.range(at: 1)) { $0.foregroundColor = dim }
             style(match.range(at: 3)) { $0.foregroundColor = dim }
         }
         // *kursiv* bzw. _kursiv_.
         for match in italic.matches(in: plain, range: full) {
-            style(match.range(at: 2)) { $0.font = .body.italic() }
+            style(match.range(at: 2)) { $0.font = Paper.body().italic() }
             style(match.range(at: 1)) { $0.foregroundColor = dim }
             style(match.range(at: 3)) { $0.foregroundColor = dim }
         }

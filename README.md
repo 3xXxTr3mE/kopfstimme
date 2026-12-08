@@ -33,8 +33,15 @@ Es gibt nur **Texte**. Die Liste „Texte“ ordnet sie nach Reife (`Maturity` i
    (oder einem leeren Blatt); „Texte“ ist der Zurück-Knopf. iPad/Mac: Liste links, Text rechts.
 2. Notizen zum Text (einklappbar über dem Text) – Gedanken tippen oder einsprechen, Links, Fotos, PDFs, Angaben.
    Solange es noch keinen Text gibt: „Gedanken sortieren“ oder „Ganz schreiben“ – Claude schreibt in deinem Stil.
-3. Feinschliff – Absätze umschreiben, Titel, Tags, SEO (Details)
-4. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
+3. Prüfen (Symbolleiste, Siegel) – Chips oben (Lesbarkeit, Hinweise, interne Links, Stil-Check), darunter
+   Hinweise vor dem Senden, Lesbarkeit, interne Links, Stil- und Faktencheck, „Passt dazu“, Lernen aus deinen
+   Korrekturen, Kosten. iPhone: Blatt; iPad/Mac: „Claude am Rand“ (⌥⌘I); Duo aufgeklappt: linke Falzseite.
+   Code: `App/Sources/Views/Review/`.
+4. Veröffentlichen (runder Akzent-Knopf, ⇧⌘P) – Blatt mit Prüf-Chips, „Beitrag“ (Titel mit Vorschlägen, Auszug,
+   Kategorie, Schlagwörter, Unterseite „SEO & Beitragsbild“, „Titel, Tags & SEO vorschlagen“), „Beim Erscheinen“
+   (Newsletter/Mastodon) und unten *Veröffentlichen …*, *Planen …*, *Als Entwurf senden*. Live/Geplant:
+   *Änderungen übernehmen …*. Alles nur nach Bestätigung; danach „Teilen“ mit Social-Teasern.
+   Code: `App/Sources/Views/Publish/`.
 
 Der Redaktionsplan ist ein Umschalter in der Liste (Kalender-Knopf), die Stil-Einstellungen stehen unter
 Einstellungen → „Deine Stimme“.
@@ -61,17 +68,17 @@ Einstellungen → „Deine Stimme“.
   Überschreitung), Kopieren und Teilen. Solange der Post nicht geplant oder veröffentlicht ist, steht
   „[Link zum Beitrag]“ als Platzhalter im Text, danach per Knopf ersetzbar. Gespeichert je Gerät (UserDefaults),
   kein CloudKit-Feld. Code: `App/Sources/Views/Share/SocialTeaserSheet.swift`, Kit `Social/`.
-- **Intern verlinken** (Details/Inspector): eigene ältere Posts, die zu einer Stelle im Text passen, samt Anker im
+- **Intern verlinken** (Prüfen): eigene ältere Posts, die zu einer Stelle im Text passen, samt Anker im
   Satzausschnitt. *Verlinken* setzt `[Anker](URL)` direkt in den Text, *Rückgängig* nimmt ihn wieder raus. Rechnet
-  lokal ohne Claude. Code: `App/Sources/Views/Inspector/InternalLinksSection.swift`, Kit
+  lokal ohne Claude. Code: `App/Sources/Views/Review/InternalLinksSection.swift`, Kit
   `Analysis/InternalLinkSuggester.swift`.
 - Demo: Mit `-demoConnected YES` liefern beide Funktionen Beispieldaten ohne Netz.
 
 ## Lesbarkeit und Versionsverlauf
 
-- **Lesbarkeit** (Details → „Lesbarkeit“): Amstad-Index mit Ampel, Sätze und Ø-Satzlänge, Absätze; aufklappbar lange
+- **Lesbarkeit** (Prüfen → „Lesbarkeit“): Amstad-Index mit Ampel, Sätze und Ø-Satzlänge, Absätze; aufklappbar lange
   Sätze (> 25 Wörter), Füllwörter, nahe Wortwiederholungen und Passiv. Rechnet entprellt im Hintergrund.
-  Kit: `Analysis/TextAnalysis.swift`, App: `App/Sources/Views/Inspector/ReadabilitySection.swift`.
+  Kit: `Analysis/TextAnalysis.swift`, App: `App/Sources/Views/Review/ReadabilitySection.swift`.
 - **Verlauf** (iPhone/iPad: Teilen-Menü → Versionsverlauf…, Mac: Symbolleiste „Verlauf“ bzw. Post → Versionsverlauf… ⌥⌘Y): Kopfstimme sichert den Text vor und
   nach jedem Schreiben, Stil-Check und Umschreiben, vor dem Wiederherstellen und beim Tippen höchstens alle 10 Minuten
   (ab 15 geänderten Wörtern). Je Fassung farbiger Wort-Vergleich mit dem aktuellen Text, „Wiederherstellen“ sichert
@@ -79,6 +86,38 @@ Einstellungen → „Deine Stimme“.
   (`Application Support/History/<Entwurf-ID>.json`, höchstens 50 Fassungen, kein CloudKit-Feld); gelöschte Entwürfe
   nehmen ihren Verlauf mit. Code: `Analysis/TextDiff.swift`, `App/Sources/Services/DraftHistoryStore.swift`,
   `App/Sources/Views/Editor/HistoryView.swift`. Im Demo-Modus hat der Beispielentwurf drei Fassungen.
+
+## Schreibfläche und Claude
+
+Der Text steht auf Papier (Serifenschrift, Lesebreite höchstens 620 pt). Darunter schwebt die Claude-Leiste:
+
+- **Mikrofon**: Sprich in den Text. Claude baut das Gesagte an passender Stelle ein – als Vorschlag. Auf ein leeres
+  Blatt wird das Diktat direkt zum Text, danach bietet die App „Gesagtes ordnen lassen“ an. Der Hinweis im Diktat-Blatt
+  sagt ehrlich, ob die Spracherkennung auf dem Gerät oder über Apple-Server läuft.
+- **Ordnen** (⌘1): Reihenfolge, Absätze, Zwischenüberschriften – deine Formulierungen bleiben.
+- **Weiter** (⌘2): ein, zwei Absätze an der Schreibmarke, als Karte zum Übernehmen, Neu-Erzeugen („Anders“) oder
+  Wegwerfen. Bringt der Vorschlag fremde Links mit oder verändert er Fotos, wird er verworfen.
+- **Fragen** (⌘3): zwei bis vier Fragen dort, wo Erleben oder Details fehlen – als Karten nach dem betreffenden Absatz
+  (ohne gefundene Stelle am Textende). „Erzählen“ öffnet das Diktat, „Tippen“ ein Textfeld; Claude baut die Antwort
+  als Vorschlag ein. „Später“ nimmt die Frage aus dem Text, sie bleibt am Rand. Fragen leben nur in der laufenden
+  Sitzung (kein SwiftData-/CloudKit-Feld).
+- **Polieren** (⌘4): Sprache glätten, Inhalt und Stimme bleiben.
+- **Mehr**: „Ganz schreiben“ (nur solange es noch keinen Text gibt) und Umschreiben (emotionaler, kürzer …) der
+  Markierung bzw. des Absatzes an der Schreibmarke – ebenfalls als Vorschlag.
+
+Eine Markierung gilt als Fokus (mit Offset, damit doppelte Sätze eindeutig sind), sonst die Schreibmarke, sonst der
+ganze Text. Vorschläge ändern nichts von selbst: Die Bleistift-Ansicht zeigt Eingefügtes hinterlegt und Entferntes
+durchgestrichen; ein Tipp auf einen Absatz übernimmt oder verwirft ihn einzeln, die dunkle Kapsel übernimmt den Rest.
+Übernommen wird nur, wenn der Text seit der Anfrage unverändert ist; vorher wird eine Fassung im Versionsverlauf
+gesichert („Vor dem Ordnen“ …). Solange ein Vorschlag offen ist, ist der Text gesperrt.
+
+**Karten im Text:** SwiftUI kann keine Ansichten zwischen die Zeilen eines `TextEditor` setzen. Stehen Karten an,
+zeigt die Schreibfläche den Text deshalb als Absatz-Blöcke mit Karten dazwischen (nur lesen); ein Tipp auf einen
+Absatz oder „Weiterschreiben“ führt zurück in den Editor, die Fragen bleiben über „Fragen (n)“ in der Leiste
+erreichbar. **iPad/Mac („Werkbank“):** Mit offener rechter Spalte stehen Vorschlag, Weiter-Karte und Fragen oben in
+„Claude am Rand“, darunter „Prüfen“; der Text in der Mitte bleibt frei. Auf dem aufgeklappten Duo stehen die Karten
+wie auf dem iPhone im Text. Mac: Menü „Claude“ (⌘1–⌘4); ⌥⌘D spricht bei offenem Text in den Text, sonst
+Schnellerfassung eines neuen Gedankens.
 
 ## Aufbau
 
@@ -143,13 +182,18 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoSection texts\|calendar\|comments\|settings\|voice` | Start in der Liste „Texte“ bzw. im Redaktionsplan, Kommentar-Blatt (Beispielkommentare, ohne Netz), Einstellungen oder Einstellungen → Deine Stimme |
 | `-demoOpen YES` | öffnet den Beispieltext im Feinschliff |
 | `-demoOpenTitle "…"` | mit `-demoOpen`: Text mit diesem Titel bzw. Thema öffnen |
-| `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
+| `-demoReview YES` | mit `-demoOpen`: „Prüfen“ gleich offen (iPhone Blatt, iPad/Mac Rand, Duo links) |
+| `-demoPublish YES` | mit `-demoOpen`: „Veröffentlichen“ gleich offen |
 | `-demoNotes YES` | „Notizen zum Text“ aufgeklappt |
 | `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
 | `-demoDump YES` | „Kopf ausleeren“: öffnet einen Text mit diktierten Gedanken, sortierten Angaben und zwei offenen Rückfragen; dazu ein Text nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
 | `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
 | `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
 | `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |
+| `-demoSuggestion organize\|polish` | mit `-demoOpen`: Claudes Vorschlag (Ordnen bzw. Polieren) als Bleistift im Text |
+| `-demoQuestions YES` | mit `-demoOpen`: drei Fragen von Claude als Karten im Text (iPad/Mac mit offener Spalte: am Rand) |
+| `-demoContinue YES` | mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende |
+| `-demoDictation YES` | mit `-demoOpen`: Diktat-Blatt mit Beispieltext ohne Mikrofon (mit `-demoQuestions` als Antwort auf die erste Frage) |
 | `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
