@@ -88,7 +88,7 @@ struct SuggestionReviewView: View {
             withAnimation(reduceMotion ? nil : .snappy) { action() }
         } label: {
             Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(isOn ? .semibold : .regular))
+                .font(.gotham(.subheadline, weight: isOn ? .semibold : .regular))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .foregroundStyle(isOn ? Paper.ground : Paper.accentDeep)
@@ -261,13 +261,13 @@ struct SuggestionDecisionCapsule: View {
         let accepted = total - rejected.intersection(Set(suggestion.review.hunks.map(\.id))).count
         HStack(spacing: 8) {
             Text("\(suggestion.kind.label): \(total == 1 ? "1 Änderung" : "\(total) Änderungen")")
-                .font(.footnote.weight(.medium))
+                .font(.gotham(.footnote, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.leading, 8)
             Button(action: onReject) {
                 Text("Verwerfen")
-                    .font(.footnote)
+                    .font(.gotham(.footnote))
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(.capsule)
@@ -275,7 +275,7 @@ struct SuggestionDecisionCapsule: View {
             .buttonStyle(.plain)
             Button(action: onAccept) {
                 Text(rejected.isEmpty ? "Alle übernehmen" : "Fertig (\(accepted) von \(total))")
-                    .font(.footnote.weight(.semibold))
+                    .font(.gotham(.footnote, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .foregroundStyle(Paper.ink)

@@ -57,7 +57,7 @@ struct QuestionCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let why = question.hint?.nonEmpty {
                 Text(why)
-                    .font(.footnote)
+                    .font(.gotham(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
             }
             HStack(spacing: 8) {
@@ -105,7 +105,7 @@ struct CardButton: View {
                     Text(title)
                 }
             }
-            .font(.subheadline.weight(isPrimary ? .semibold : .regular))
+            .font(.gotham(.subheadline, weight: isPrimary ? .semibold : .regular))
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
@@ -166,7 +166,7 @@ struct CoAuthorCardFlow: View {
                     if pipeline.continuation == nil {
                         Button("Weiterschreiben", systemImage: "pencil", action: onEdit)
                             .buttonStyle(.plain)
-                            .font(.subheadline)
+                            .font(.gotham(.subheadline))
                             .foregroundStyle(Paper.accent)
                             .padding(.top, 4)
                     }
@@ -276,10 +276,10 @@ struct TypedAnswerSheet: View {
                     .focused($focused)
                     .accessibilityLabel("Deine Antwort")
                 Text("Claude baut das an passender Stelle in deinen Text ein – du siehst vorher, was sich ändert.")
-                    .font(.footnote)
+                    .font(.gotham(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
                 if let blockedNotice {
-                    Text(blockedNotice).font(.footnote).foregroundStyle(Paper.removed)
+                    Text(blockedNotice).font(.gotham(.footnote)).foregroundStyle(Paper.removed)
                 }
             }
             .padding()

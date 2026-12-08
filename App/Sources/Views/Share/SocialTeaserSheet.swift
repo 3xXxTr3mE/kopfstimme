@@ -130,7 +130,7 @@ struct SocialTeaserSheet: View {
                     .buttonStyle(.borderedProminent)
             }
             if let errorMessage {
-                Text(errorMessage).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                Text(errorMessage).font(.gotham(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
             }
         }
     }

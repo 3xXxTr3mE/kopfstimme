@@ -209,7 +209,7 @@ struct EditorialCalendarView: View {
 
     private var monthTitle: some View {
         Text(month.formatted(.dateTime.month(.wide).year().locale(PlanCalendar.locale)))
-            .font(.title2.bold())
+            .font(.gotham(.title2, weight: .bold))
             .lineLimit(1)
             .fixedSize()
             .accessibilityAddTraits(.isHeader)
@@ -266,7 +266,7 @@ struct EditorialCalendarView: View {
         let week = PlanCalendar.week(containing: .now)
         if !week.isEmpty, week.allSatisfy({ schedule.entries(on: $0).isEmpty }) {
             Label("Noch nichts geplant diese Woche", systemImage: "calendar.badge.exclamationmark")
-                .font(.footnote)
+                .font(.gotham(.footnote))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -282,7 +282,7 @@ struct EditorialCalendarView: View {
                     PlanKindMarker(kind: kind, size: 8)
                     Text(kind.label)
                 }
-                .font(.caption)
+                .font(.gotham(.caption))
                 .foregroundStyle(.secondary)
                 .accessibilityElement(children: .combine)
             }
@@ -295,11 +295,11 @@ struct EditorialCalendarView: View {
         let entries = schedule.entries(on: selectedDay)
         return VStack(alignment: .leading, spacing: 8) {
             Text(PlanCalendar.dayTitle(selectedDay))
-                .font(.headline)
+                .font(.gotham(.headline))
                 .accessibilityAddTraits(.isHeader)
             if entries.isEmpty {
                 Text("Für diesen Tag ist nichts geplant.")
-                    .font(.subheadline)
+                    .font(.gotham(.subheadline))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(entries) { entry in
@@ -320,7 +320,7 @@ struct EditorialCalendarView: View {
         if !ideas.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Texte ohne Termin")
-                    .font(.headline)
+                    .font(.gotham(.headline))
                     .accessibilityAddTraits(.isHeader)
                 Group {
                     if PlanCalendar.isPast(selectedDay) {
@@ -333,7 +333,7 @@ struct EditorialCalendarView: View {
                         #endif
                     }
                 }
-                .font(.footnote)
+                .font(.gotham(.footnote))
                 .foregroundStyle(.secondary)
                 FlowLayout(spacing: 8) {
                     ForEach(ideas.prefix(20)) { idea in
@@ -497,7 +497,7 @@ private struct MonthGrid: View {
         LazyVGrid(columns: columns, spacing: 4) {
             ForEach(PlanCalendar.weekdaySymbols.indices, id: \.self) { index in
                 Text(PlanCalendar.weekdaySymbols[index])
-                    .font(.caption.weight(.semibold))
+                    .font(.gotham(.caption, weight: .semibold))
                     // Wochenende per Farbe *und* Gewicht etwas zurückgenommen – aber nie unter `.secondary`.
                     .foregroundStyle(.secondary)
                     .fontWeight(index >= 5 ? .regular : .semibold)
@@ -548,7 +548,7 @@ private struct DayCell: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(dayNumber, format: .number)
-                .font(.callout.weight(isToday ? .bold : .regular))
+                .font(.gotham(.callout, weight: isToday ? .bold : .regular))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -566,7 +566,7 @@ private struct DayCell: View {
                 }
                 if entries.count > 3 {
                     Text("+")
-                        .font(.caption2.weight(.bold))
+                        .font(.gotham(.caption2, weight: .bold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
@@ -624,10 +624,10 @@ struct PlanEntryRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title)
-                    .font(.body)
+                    .font(.gotham(.body))
                     .lineLimit(2)
                 Text(subtitle)
-                    .font(.caption)
+                    .font(.gotham(.caption))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -635,13 +635,13 @@ struct PlanEntryRow: View {
             // Mac: Nur der Sprung in den Browser bekommt ein Zeichen – Chevrons in Listen sind iOS-Sprache.
             if entry.draftID == nil {
                 Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.gotham(.caption, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             #else
             Image(systemName: entry.draftID == nil ? "arrow.up.right" : "chevron.right")
-                .font(.caption.weight(.semibold))
+                .font(.gotham(.caption, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             #endif
@@ -698,7 +698,7 @@ private struct IdeaChip: View {
                     .lineLimit(isLarge ? 4 : 1)
                     .frame(maxWidth: maxTitleWidth, alignment: .leading)
             }
-            .font(.subheadline)
+            .font(.gotham(.subheadline))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Phase.idea.tint.opacity(0.15), in: Capsule())

@@ -29,11 +29,11 @@ struct CommentDetailView: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(comment.authorName).font(.headline)
+                        Text(comment.authorName).font(.gotham(.headline))
                         Spacer()
                         if let date = comment.date {
                             Text(date, format: .dateTime.day().month().hour().minute())
-                                .font(.caption)
+                                .font(.gotham(.caption))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -42,7 +42,7 @@ struct CommentDetailView: View {
                     if let host = comment.authorURL?.host() {
                         // Bewusst kein Link – Kommentar-Webseiten sind oft Spam.
                         Label(host, systemImage: "globe")
-                            .font(.caption)
+                            .font(.gotham(.caption))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -55,8 +55,8 @@ struct CommentDetailView: View {
             if let parent {
                 Section("Davor im Gespräch") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(parent.authorName).font(.subheadline.weight(.semibold))
-                        Text(parent.plainText).font(.subheadline).foregroundStyle(.secondary)
+                        Text(parent.authorName).font(.gotham(.subheadline, weight: .semibold))
+                        Text(parent.plainText).font(.gotham(.subheadline)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -68,7 +68,7 @@ struct CommentDetailView: View {
                     Text(sentReply.plainText)
                     if sentReply.status == .hold {
                         Label("Wartet in WordPress noch auf Freigabe.", systemImage: "clock")
-                            .font(.caption)
+                            .font(.gotham(.caption))
                             .foregroundStyle(.orange)
                     }
                 }

@@ -63,7 +63,7 @@ struct StyleView: View {
                     } icon: {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
                     }
-                    .font(.callout)
+                    .font(.gotham(.callout))
                     .accessibilityHint("Tipp unten auf „Stil neu lernen“")
                 }
                 LabeledContent("Version", value: dossier.version, format: .number)
@@ -122,7 +122,7 @@ struct StyleView: View {
     private func dossierSection(_ dossier: StyleDossier) -> some View {
         Section {
             TextEditor(text: $editedMarkdown)
-                .font(.callout)
+                .font(.gotham(.callout))
                 .frame(minHeight: 280)
                 .accessibilityLabel("Stil-Dossier")
             if hasNewerVersion {
@@ -132,7 +132,7 @@ struct StyleView: View {
                 } icon: {
                     Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
                 }
-                .font(.footnote)
+                .font(.gotham(.footnote))
                 Button("Neue Fassung laden") { loadDossier() }
             }
             if editedMarkdown != loadedMarkdown {
@@ -180,7 +180,7 @@ struct StyleView: View {
                             Text(post.title).foregroundStyle(.primary).lineLimit(2)
                             if let date = post.date {
                                 Text(date, format: .dateTime.day().month().year())
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.gotham(.caption)).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()

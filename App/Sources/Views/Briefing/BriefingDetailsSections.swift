@@ -21,12 +21,12 @@ struct BriefingDetailsSections: View {
                     Spacer(minLength: 8)
                     if !isExpanded {
                         Text(collapsedSummary)
-                            .font(.callout)
+                            .font(.gotham(.callout))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.gotham(.footnote, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .accessibilityHidden(true)
@@ -64,7 +64,7 @@ struct BriefingDetailsSections: View {
             // Mit `prompt` und ohne Label: In der gruppierten Mac-Form würde der erste String sonst zum Zeilenlabel.
             TextField("Thema", text: $draft.topic, prompt: Text("Worüber willst du schreiben?"), axis: .vertical)
                 .labelsHidden()
-                .font(.title3.weight(.semibold))
+                .font(.gotham(.title3, weight: .semibold))
                 .lineLimit(1...3)
         }
     }

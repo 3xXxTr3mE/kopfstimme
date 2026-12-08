@@ -237,7 +237,7 @@ struct EditorView: View {
                             pipeline.organize(.whole)
                         } label: {
                             Label("Gesagtes ordnen lassen", systemImage: "text.line.first.and.arrowtriangle.forward")
-                                .font(.footnote.weight(.semibold))
+                                .font(.gotham(.footnote, weight: .semibold))
                         }
                         .buttonStyle(.glass)
                     }
@@ -351,7 +351,7 @@ struct EditorView: View {
             .overlay {
                 if isEditorLocked {
                     Label(lockMessage.text, systemImage: lockMessage.icon)
-                        .font(.footnote.weight(.medium))
+                        .font(.gotham(.footnote, weight: .medium))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -488,12 +488,12 @@ struct EditorView: View {
                 HStack(spacing: 8) {
                     Label(pipeline.isRedoAvailable ? "Vorige Fassung zurückgeholt" : "Neue Fassung übernommen",
                           systemImage: pipeline.isRedoAvailable ? "arrow.uturn.backward" : "wand.and.sparkles")
-                        .font(.footnote)
+                        .font(.gotham(.footnote))
                     Button {
                         withAnimation(reduceMotion ? nil : .default) { pipeline.undo() }
                     } label: {
                         Text(pipeline.isRedoAvailable ? "Wiederherstellen" : "Rückgängig")
-                            .font(.footnote.weight(.semibold))
+                            .font(.gotham(.footnote, weight: .semibold))
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())

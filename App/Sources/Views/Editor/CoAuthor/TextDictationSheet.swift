@@ -103,7 +103,7 @@ struct TextDictationSheet: View {
             .frame(minHeight: 44)
             Spacer()
             Text(TextDictationSheet.format(recorder.elapsed))
-                .font(.subheadline.monospacedDigit())
+                .font(.gotham(.subheadline).monospacedDigit())
                 .foregroundStyle(Paper.inkSecondary)
                 .accessibilityLabel("Aufnahmedauer \(TextDictationSheet.format(recorder.elapsed))")
         }
@@ -147,7 +147,7 @@ struct TextDictationSheet: View {
                         ProgressView().tint(Paper.ground)
                     } else {
                         Image(systemName: isRecording ? "stop.fill" : "checkmark")
-                            .font(.title.weight(.semibold))
+                            .font(.gotham(.title, weight: .semibold))
                             .foregroundStyle(Paper.ground)
                     }
                 }
@@ -167,12 +167,12 @@ struct TextDictationSheet: View {
                   ? "Die Spracherkennung läuft auf deinem Gerät."
                   : "Die Spracherkennung läuft über Apple-Server – dein Gerät kann diese Sprache nicht selbst erkennen.",
                   systemImage: recorder.usesOnDeviceRecognition ? "lock.shield" : "network")
-                .font(.caption)
+                .font(.gotham(.caption))
                 .foregroundStyle(Paper.inkSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             if let notice = blockedNotice ?? recorder.notice {
-                Text(notice).font(.caption).foregroundStyle(Paper.removed)
+                Text(notice).font(.gotham(.caption)).foregroundStyle(Paper.removed)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             }

@@ -48,7 +48,7 @@ struct ClaudeBar: View {
     private var micButton: some View {
         Button(action: onDictate) {
             Image(systemName: "mic.fill")
-                .font(.title3.weight(.semibold))
+                .font(.gotham(.title3, weight: .semibold))
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.glassProminent)
@@ -98,10 +98,10 @@ struct ClaudeBar: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
-                    .font(.body.weight(.medium))
+                    .font(.gotham(.body, weight: .medium))
                     .frame(height: 22)
                 Text(title)
-                    .font(.caption2.weight(.medium))
+                    .font(.gotham(.caption2, weight: .medium))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -128,9 +128,9 @@ struct ClaudeBar: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "ellipsis")
-                    .font(.body.weight(.medium))
+                    .font(.gotham(.body, weight: .medium))
                     .frame(height: 22)
-                Text("Mehr").font(.caption2.weight(.medium))
+                Text("Mehr").font(.gotham(.caption2, weight: .medium))
             }
             .frame(minWidth: isCompact ? 44 : 52, minHeight: 44)
             .contentShape(Rectangle())
@@ -146,7 +146,7 @@ struct ClaudeBar: View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
             Text(pipeline.progressText.nonEmpty ?? "Claude arbeitet…")
-                .font(.subheadline)
+                .font(.gotham(.subheadline))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Button {
@@ -175,9 +175,9 @@ struct ClaudeNoticeCapsule: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(text).font(.footnote).lineLimit(2)
+            Text(text).font(.gotham(.footnote)).lineLimit(2)
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 28, height: 28)
+                Image(systemName: "xmark").font(.gotham(.caption, weight: .semibold)).frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hinweis schließen")

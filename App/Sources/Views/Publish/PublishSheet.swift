@@ -58,9 +58,9 @@ struct PublishForm: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("Prüfen").font(.headline)
+                            Text("Prüfen").font(.gotham(.headline))
                             Spacer()
-                            Text("Alles ansehen").font(.subheadline).foregroundStyle(Paper.accentDeep)
+                            Text("Alles ansehen").font(.gotham(.subheadline)).foregroundStyle(Paper.accentDeep)
                         }
                         ReviewChips(draft: draft)
                     }
@@ -152,7 +152,7 @@ struct PublishForm: View {
                 if isBusy {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(pipeline.progressText).font(.footnote).foregroundStyle(.secondary)
+                        Text(pipeline.progressText).font(.gotham(.footnote)).foregroundStyle(.secondary)
                     }
                 }
                 if let message = pipeline.errorMessage {
@@ -239,7 +239,7 @@ struct PublishForm: View {
                 if pipeline.step == .metadata {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(pipeline.progressText).font(.footnote).foregroundStyle(.secondary)
+                        Text(pipeline.progressText).font(.gotham(.footnote)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -362,7 +362,7 @@ struct PublishForm: View {
 
     private func fieldCaption(_ title: String) -> some View {
         Text(title)
-            .font(.subheadline)
+            .font(.gotham(.subheadline))
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -454,9 +454,9 @@ private struct SEODetailView: View {
                     HStack(spacing: 12) {
                         AttachmentThumb(attachment: image, size: 72)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(image.caption.nonEmpty ?? image.filename).font(.subheadline).lineLimit(2)
+                            Text(image.caption.nonEmpty ?? image.filename).font(.gotham(.subheadline)).lineLimit(2)
                             Text(image.altText.nonEmpty.map { "Alt-Text: \($0)" } ?? "Noch ohne Alt-Text")
-                                .font(.caption)
+                                .font(.gotham(.caption))
                                 .foregroundStyle(image.altText.nonEmpty == nil ? Color.orange : Color.secondary)
                                 .lineLimit(3)
                         }
@@ -479,7 +479,7 @@ private struct SEODetailView: View {
 
     private func fieldCaption(_ title: String) -> some View {
         Text(title)
-            .font(.subheadline)
+            .font(.gotham(.subheadline))
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -509,7 +509,7 @@ private struct SEODetailView: View {
                 .fontWeight(isOver ? .semibold : .regular)
                 .foregroundStyle(isOver ? Color.primary : Color.secondary)
         }
-        .font(.caption2.monospacedDigit())
+        .font(.gotham(.caption2).monospacedDigit())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isOver ? "\(value.count) von \(limit) Zeichen – zu lang"
                                    : "\(value.count) von \(limit) Zeichen")

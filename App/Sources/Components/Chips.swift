@@ -74,12 +74,12 @@ struct StreamingIndicator: View {
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
             Text(text.isEmpty ? "Schreibt gerade…" : text)
-                .font(.footnote.weight(.medium))
+                .font(.gotham(.footnote, weight: .medium))
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
             if let onStop {
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
-                        .font(.footnote)
+                        .font(.gotham(.footnote))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -111,7 +111,7 @@ struct AttachmentThumb: View {
                     .scaledToFill()
             } else {
                 Image(systemName: attachment.kind == .pdf ? "doc.richtext" : "photo")
-                    .font(.title3)
+                    .font(.gotham(.title3))
                     .foregroundStyle(.secondary)
             }
         }

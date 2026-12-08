@@ -27,7 +27,7 @@ struct ClaudeMarginView: View {
                     .foregroundStyle(Paper.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text("Fragen und Vorschläge erscheinen hier, wenn du in der Leiste unter dem Text „Weiter“ oder „Fragen“ tippst.")
-                    .font(.footnote)
+                    .font(.gotham(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -48,12 +48,12 @@ struct ClaudeMarginView: View {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
                         Text(pipeline.progressText.nonEmpty ?? "Claude arbeitet…")
-                            .font(.subheadline)
+                            .font(.gotham(.subheadline))
                             .foregroundStyle(Paper.inkSecondary)
                         Spacer(minLength: 0)
                         Button("Stopp") { Announcer.stop(pipeline) }
                             .buttonStyle(.plain)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.gotham(.subheadline, weight: .semibold))
                             .foregroundStyle(Paper.accent)
                     }
                     .paperCard(padding: 12)
@@ -64,10 +64,10 @@ struct ClaudeMarginView: View {
                         Text("Vorschlag · \(suggestion.kind.label)").paperLabelStyle()
                         let count = suggestion.review.hunks.count
                         Text(count == 1 ? "1 Änderung im Text markiert." : "\(count) Änderungen im Text markiert.")
-                            .font(.subheadline)
+                            .font(.gotham(.subheadline))
                             .foregroundStyle(Paper.ink)
                         Text("Tipp eine Änderung an, um sie einzeln zu übernehmen oder zu verwerfen.")
-                            .font(.footnote)
+                            .font(.gotham(.footnote))
                             .foregroundStyle(Paper.inkSecondary)
                     }
                     .paperCard(padding: 12)

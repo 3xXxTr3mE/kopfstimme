@@ -70,7 +70,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Deine Stimme")
                             Text("Stil-Dossier lesen, anpassen und neu lernen")
-                                .font(.footnote)
+                                .font(.gotham(.footnote))
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {

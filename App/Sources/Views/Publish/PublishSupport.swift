@@ -42,7 +42,7 @@ struct PublishIssueRow: View {
 
     var body: some View {
         Label {
-            Text(issue.message).font(.footnote)
+            Text(issue.message).font(.gotham(.footnote))
         } icon: {
             Image(systemName: issue.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle")
                 .foregroundStyle(issue.severity == .warning ? Color.orange : Color.secondary)
@@ -106,11 +106,11 @@ struct ReviewChips: View {
         }
         return HStack(spacing: 4) {
             Image(systemName: tone == .good ? "checkmark" : tone == .warn ? "exclamationmark" : "link")
-                .font(.caption2.weight(.bold))
+                .font(.gotham(.caption2, weight: .bold))
                 .accessibilityHidden(true)
             Text(text)
         }
-        .font(.caption)
+        .font(.gotham(.caption))
         .foregroundStyle(ink)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)

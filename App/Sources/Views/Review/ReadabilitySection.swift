@@ -55,7 +55,7 @@ struct ReadabilitySection: View {
                     Text("Lesbarkeit")
                     if let level = analysis.level {
                         Text(level.label.prefix(1).uppercased() + level.label.dropFirst())
-                            .font(.caption)
+                            .font(.gotham(.caption))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -79,7 +79,7 @@ struct ReadabilitySection: View {
                             .lineLimit(4)
                             .textSelection(.enabled)
                         Text("\(sentence.wordCount) Wörter")
-                            .font(.caption)
+                            .font(.gotham(.caption))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)

@@ -237,7 +237,7 @@ struct TextListView: View {
                         TextRow(draft: draft, compact: compact)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
+                            .font(.gotham(.footnote, weight: .semibold))
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                     }
@@ -292,7 +292,7 @@ struct TextListView: View {
                               systemImage: "bubble.left.and.text.bubble.right")
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
+                            .font(.gotham(.footnote, weight: .semibold))
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(Paper.ground)
@@ -317,13 +317,13 @@ struct TextListView: View {
                         } icon: {
                             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
                         }
-                        .font(.footnote)
+                        .font(.gotham(.footnote))
                         Spacer(minLength: 0)
                         Button {
                             app.dismissBackgroundIssue()
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.footnote.weight(.semibold))
+                                .font(.gotham(.footnote, weight: .semibold))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -658,19 +658,19 @@ struct TextRow: View {
                     .lineLimit(isLarge ? 6 : 2)
                 if !compact, !preview.isEmpty {
                     Text(preview)
-                        .font(.subheadline)
+                        .font(.gotham(.subheadline))
                         .foregroundStyle(.secondary)
                         .lineLimit(isLarge ? 6 : 2)
                 }
                 metaLine
-                    .font(.caption)
+                    .font(.gotham(.caption))
                     .foregroundStyle(.secondary)
                     .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let chip = scheduleChip {
                 Text(chip)
-                    .font(.caption.weight(.medium))
+                    .font(.gotham(.caption, weight: .medium))
                     .foregroundStyle(Paper.accentDeep)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)

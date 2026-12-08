@@ -41,7 +41,7 @@ struct AttachToDraftSheet: View {
                                         if draft.wpPostID != nil {
                                             Label("In WordPress – die Änderung bleibt erst mal nur hier",
                                                   systemImage: "exclamationmark.triangle")
-                                                .font(.caption)
+                                                .font(.gotham(.caption))
                                                 .foregroundStyle(.orange)
                                         }
                                     }

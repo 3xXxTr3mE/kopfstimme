@@ -94,7 +94,7 @@ struct MaterialSection: View {
                 .overlay(alignment: .topLeading) {
                     if isFeatured {
                         Image(systemName: "star.fill")
-                            .font(.caption2)
+                            .font(.gotham(.caption2))
                             .foregroundStyle(.white)
                             .padding(4)
                             .background(.tint, in: Circle())
@@ -108,13 +108,13 @@ struct MaterialSection: View {
                         Image(systemName: "star.fill")
                         Text("Beitragsbild")
                     }
-                        .font(.caption.weight(.semibold))
+                        .font(.gotham(.caption, weight: .semibold))
                         .foregroundStyle(.tint)
                         .accessibilityElement(children: .combine)
                 }
                 if attachment.kind == .pdf {
                     Text(attachment.filename.nonEmpty ?? "PDF")
-                        .font(.subheadline.weight(.medium))
+                        .font(.gotham(.subheadline, weight: .medium))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 TextField(attachment.kind == .pdf ? "Worum geht's im PDF?" : "Bildunterschrift",
@@ -130,7 +130,7 @@ struct MaterialSection: View {
                     if attachment.altText.nonEmpty == nil {
                         Label("Ohne Alt-Text nimmt Kopfstimme den aus dem Text – besser, du beschreibst das Foto selbst.",
                               systemImage: "info.circle")
-                            .font(.footnote)
+                            .font(.gotham(.footnote))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -139,7 +139,7 @@ struct MaterialSection: View {
                             insertIntoText(attachment)
                         } label: {
                             Label("Steht noch nicht im Text – ans Ende einfügen", systemImage: "text.badge.plus")
-                                .font(.footnote)
+                                .font(.gotham(.footnote))
                         }
                         .buttonStyle(.borderless)
                     }
