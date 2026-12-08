@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import KopfstimmeKit
 
 /// Redaktionsplan: Monatsansicht mit Punkten pro Tag oder Agenda der nächsten 30 Tage.
 /// Mit `selection` für die Split-Ansicht, ohne für den NavigationStack auf dem iPhone.
@@ -314,20 +315,21 @@ struct EditorialCalendarView: View {
 
     @ViewBuilder
     private var unplannedIdeas: some View {
-        let ideas = drafts.filter { $0.isIdea && $0.plannedDate == nil }
+        // Texte in Arbeit ohne Termin (nichts, was schon in WordPress geplant oder online ist).
+        let ideas = drafts.filter { !$0.phase.isLiveOrScheduled && $0.plannedDate == nil && !$0.isUntouchedEmpty }
         if !ideas.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Ideen ohne Termin")
+                Text("Texte ohne Termin")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Group {
                     if PlanCalendar.isPast(selectedDay) {
-                        Text("Wähl im Kalender einen Tag ab heute, um eine Idee vorzumerken.")
+                        Text("Wähl im Kalender einen Tag ab heute, um einen Text vorzumerken.")
                     } else {
                         #if os(macOS)
-                        Text("Zieh eine Idee auf einen Tag – oder klick sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        Text("Zieh einen Text auf einen Tag – oder klick ihn an, um ihn für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
                         #else
-                        Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        Text("Zieh einen Text auf einen Tag – oder tipp ihn an, um ihn für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
                         #endif
                     }
                 }
@@ -616,7 +618,7 @@ struct PlanEntryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.isIdea ? Phase.idea.symbol : entry.kind.symbol)
+            Image(systemName: entry.isIdea ? Maturity.note.symbol : entry.kind.symbol)
                 .foregroundStyle(entry.kind.tint)
                 .frame(width: 24)
                 .accessibilityHidden(true)
@@ -656,12 +658,12 @@ struct PlanEntryRow: View {
         case .published:
             entry.draftID == nil ? "\(entry.kind.label) · nur in WordPress" : entry.kind.label
         case .planned:
-            entry.isIdea ? "\(entry.kind.label) · Idee" : "\(entry.kind.label) · Entwurf"
+            entry.isIdea ? "\(entry.kind.label) · Notiz" : "\(entry.kind.label) · Text"
         }
     }
 }
 
-/// Ziehbarer Chip für eine Idee ohne Termin.
+/// Ziehbarer Chip für einen Text ohne Termin.
 private struct IdeaChip: View {
     let draft: Draft
     /// Der Tag, für den ein Tipp die Idee vormerkt.
@@ -691,8 +693,8 @@ private struct IdeaChip: View {
         Button(action: { if isEnabled { onTap() } else { onChooseDay() } }) {
             // HStack statt Label: In Listen bekäme das Symbol sonst die breite Symbolspalte der Liste.
             HStack(spacing: 6) {
-                Image(systemName: Phase.idea.symbol)
-                Text(draft.displayTitle)
+                Image(systemName: draft.maturity.symbol)
+                Text(draft.listTitle)
                     .lineLimit(isLarge ? 4 : 1)
                     .frame(maxWidth: maxTitleWidth, alignment: .leading)
             }
@@ -710,8 +712,8 @@ private struct IdeaChip: View {
         .accessibilityActions {
             Button("Anderen Tag wählen", action: onChooseDay)
         }
-        .accessibilityLabel("Idee: \(draft.displayTitle)")
-        .accessibilityHint(isEnabled ? "Merkt die Idee für \(PlanCalendar.dayTitle(day)) vor" : "Wählt einen Tag aus")
+        .accessibilityLabel("Text: \(draft.listTitle)")
+        .accessibilityHint(isEnabled ? "Merkt den Text für \(PlanCalendar.dayTitle(day)) vor" : "Wählt einen Tag aus")
     }
 }
 

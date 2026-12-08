@@ -103,8 +103,9 @@ struct PlanEntry: Identifiable, Hashable {
     let kind: Kind
     let date: Date
     let title: String
-    /// Lokaler Entwurf (oder Idee) – `nil` bei Posts, die nur in WordPress existieren.
+    /// Lokaler Text – `nil` bei Posts, die nur in WordPress existieren.
     let draftID: UUID?
+    /// Noch kein Text, nur Notizen.
     let isIdea: Bool
     let link: URL?
 }
@@ -138,22 +139,22 @@ struct PlanSchedule {
             case .scheduled:
                 // WordPress hat den Post schon veröffentlicht (Korpus weiß es, lokal steht noch „geplant“).
                 if let postID = draft.wpPostID, let date = publishedDates[postID] {
-                    result.append(PlanEntry(id: key, kind: .published, date: date, title: draft.displayTitle,
+                    result.append(PlanEntry(id: key, kind: .published, date: date, title: draft.listTitle,
                                             draftID: draft.id, isIdea: false,
                                             link: draft.wpLink.flatMap { URL(string: $0) }))
                 } else if let date = draft.scheduledAt ?? draft.plannedDate {
-                    result.append(PlanEntry(id: key, kind: .scheduled, date: date, title: draft.displayTitle,
+                    result.append(PlanEntry(id: key, kind: .scheduled, date: date, title: draft.listTitle,
                                             draftID: draft.id, isIdea: false, link: nil))
                 }
             case .published:
                 let date = draft.wpPostID.flatMap { publishedDates[$0] } ?? draft.scheduledAt ?? draft.updatedAt
-                result.append(PlanEntry(id: key, kind: .published, date: date, title: draft.displayTitle,
+                result.append(PlanEntry(id: key, kind: .published, date: date, title: draft.listTitle,
                                         draftID: draft.id, isIdea: false,
                                         link: draft.wpLink.flatMap { URL(string: $0) }))
             default:
                 if let date = draft.plannedDate {
-                    result.append(PlanEntry(id: key, kind: .planned, date: date, title: draft.displayTitle,
-                                            draftID: draft.id, isIdea: draft.isIdea, link: nil))
+                    result.append(PlanEntry(id: key, kind: .planned, date: date, title: draft.listTitle,
+                                            draftID: draft.id, isIdea: draft.markdown.nonEmpty == nil, link: nil))
                 }
             }
         }

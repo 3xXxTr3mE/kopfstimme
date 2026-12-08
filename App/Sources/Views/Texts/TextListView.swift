@@ -1,0 +1,646 @@
+import SwiftUI
+import SwiftData
+import KopfstimmeKit
+
+/// Die eine Liste „Texte“: Notizen, Entwürfe, Geplantes und Veröffentlichtes, gruppiert nach Reifestufe.
+/// Mit `selection` als Seitenleiste (iPad, Mac, Duo aufgeklappt), ohne als Wurzel des NavigationStack (iPhone).
+/// Auf dem iPhone zeigt sie auf Wunsch den Redaktionsplan an ihrer Stelle (Umschalter Liste ⇄ Kalender);
+/// auf iPad und Mac belegt der Kalender die Detailspalte (siehe `SplitRootView`).
+struct TextListView: View {
+    var selection: Binding<UUID?>?
+    /// iPhone: beim Start gleich in den zuletzt bearbeiteten Text (oder ein leeres Blatt) springen.
+    var opensLastTextOnLaunch = false
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
+    @Environment(RootSelection.self) private var rootSelection
+    @Environment(QuickCaptureRouter.self) private var quickCapture
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Query(sort: \Draft.updatedAt, order: .reverse) private var allDrafts: [Draft]
+    @State private var searchText = ""
+    @State private var pushedDraft: Draft?
+    /// Frisch angelegter Text, zu dem die Liste nach dem Einfügen scrollt.
+    @State private var scrollTarget: UUID?
+    /// Erzwingt einen frischen Aufbau der Mac-Liste nach „Neuer Text“ (siehe `createText`).
+    @State private var listGeneration = 0
+    @State private var picksTemplate = false
+    @State private var planningDraft: Draft?
+    @State private var attachingDraft: Draft?
+    /// Kurz hervorgehobener Text (gerade per Schnellerfassung angelegt).
+    @State private var highlightedID: UUID?
+    /// „Online“ ist eingeklappt – Veröffentlichtes ist Archiv, nicht Arbeit.
+    @SceneStorage("texts.showsOnline") private var showsOnline = false
+    private let inbox = CommentInbox.shared
+
+    /// Auf dem iPhone steht der Kalender an Stelle der Liste.
+    private var showsCalendarHere: Bool { selection == nil && rootSelection.showsCalendar }
+
+    var body: some View {
+        Group {
+            if showsCalendarHere {
+                EditorialCalendarView(selection: pushSelection)
+                    // Neben vier Knöpfen passt „Redaktionsplan“ nicht groß in die Zeile.
+                    .toolbarTitleDisplayMode(.inline)
+            } else {
+                list
+                    .navigationTitle("Texte")
+                    .modifier(TextSearchModifier(text: $searchText))
+            }
+        }
+        // Herunterziehen: Status aus WordPress abgleichen (direkt dort veröffentlicht/geplant?).
+        .refreshable { await app.syncRemoteStatus(in: context, force: true) }
+        .toolbar { toolbarContent }
+        .sheet(isPresented: $picksTemplate) {
+            TemplatePickerSheet { createText(template: $0) }
+        }
+        .sheet(item: $planningDraft) { draft in
+            PlanDateSheet(title: draft.listTitle, initialDate: draft.plannedDate) { date in
+                draft.planAnnouncing(on: date)
+            }
+            .measuresDisplayFold()
+        }
+        .sheet(item: $attachingDraft) { source in
+            AttachToDraftSheet(idea: source) { target in
+                attach(source, to: target)
+            }
+            .measuresDisplayFold()
+        }
+        // Nur im NavigationStack (iPhone) – in der Split-Ansicht wählt die Auswahl.
+        .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
+        .task(id: app.wordpress == nil) { await inbox.refreshPendingCount(using: app) }
+        .onChange(of: app.pendingNewDraft, initial: true) {
+            guard app.pendingNewDraft else { return }
+            app.pendingNewDraft = false
+            createText()
+        }
+        .onChange(of: quickCapture.createdDraftID) { _, id in
+            guard let id else { return }
+            open(id: id, highlight: true)
+            Announcer.announce("Gedanke gespeichert – er steht oben bei den Notizen.")
+        }
+        // Liegengelassene leere Blätter aufräumen, sobald sie nicht mehr offen sind – sonst sammeln sie sich
+        // per iCloud auf allen Geräten.
+        .onChange(of: selection?.wrappedValue) { old, new in
+            if let old { removeUntouchedTexts(keeping: new, only: old) }
+        }
+        .onChange(of: pushedDraft?.id) { old, new in
+            if selection == nil { rootSelection.openDraftID = new }
+            if let old { removeUntouchedTexts(keeping: new, only: old) }
+        }
+        .onAppear(perform: appeared)
+        .task(id: highlightedID) {
+            guard highlightedID != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { highlightedID = nil }
+        }
+    }
+
+    // MARK: Liste
+
+    private var groups: [(Maturity, [Draft])] {
+        let query = searchText.trimmed.lowercased()
+        var byMaturity: [Maturity: [Draft]] = [:]
+        for draft in allDrafts {
+            if !query.isEmpty, !draft.matches(query) { continue }
+            byMaturity[draft.maturity, default: []].append(draft)
+        }
+        // Arbeit zuerst: Notiz → In Arbeit → Bereit → Geplant; Online zum Schluss.
+        return Maturity.allCases.compactMap { maturity in
+            guard let drafts = byMaturity[maturity], !drafts.isEmpty else { return nil }
+            if maturity == .scheduled {
+                return (maturity, drafts.sorted { ($0.scheduledAt ?? $0.plannedDate ?? .distantFuture)
+                    < ($1.scheduledAt ?? $1.plannedDate ?? .distantFuture) })
+            }
+            return (maturity, drafts)
+        }
+    }
+
+    @ViewBuilder
+    private var list: some View {
+        let groups = groups
+        Group {
+            if let selection {
+                ScrollViewReader { proxy in
+                    List(selection: selection) {
+                        listBody(groups, tagged: true)
+                    }
+                    .id(listGeneration)
+                    .onChange(of: scrollTarget) { _, target in
+                        guard let target else { return }
+                        proxy.scrollTo(target, anchor: .top)
+                        scrollTarget = nil
+                    }
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    List {
+                        listBody(groups, tagged: false)
+                    }
+                    .onChange(of: scrollTarget) { _, target in
+                        guard let target else { return }
+                        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(target, anchor: .center) }
+                        scrollTarget = nil
+                    }
+                }
+            }
+        }
+        .overlay {
+            if groups.isEmpty { emptyState.centeredClearOfFold() }
+        }
+    }
+
+    @ViewBuilder
+    private func listBody(_ groups: [(Maturity, [Draft])], tagged: Bool) -> some View {
+        storageSection
+        commentsHint
+        ForEach(groups, id: \.0) { maturity, drafts in
+            let isCollapsed = maturity == .online && !showsOnline && searchText.trimmed.isEmpty
+            Section {
+                if !isCollapsed {
+                    ForEach(drafts) { draft in
+                        row(for: draft, tagged: tagged)
+                    }
+                }
+            } header: {
+                sectionHeader(maturity, count: drafts.count, collapsible: maturity == .online)
+            }
+        }
+    }
+
+    private func sectionHeader(_ maturity: Maturity, count: Int, collapsible: Bool) -> some View {
+        HStack(spacing: 6) {
+            Label(maturity.label, systemImage: maturity.symbol)
+            Text("\(count)")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            if collapsible {
+                Spacer(minLength: 8)
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) { showsOnline.toggle() }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(showsOnline || !searchText.trimmed.isEmpty ? 90 : 0))
+                        .frame(minWidth: 44, minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsOnline ? "Online einklappen" : "Online aufklappen")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func row(for draft: Draft, tagged: Bool) -> some View {
+        Group {
+            if tagged {
+                TextRow(draft: draft)
+            } else {
+                // Über `pushedDraft` statt `NavigationLink(value:)`: So weiß die App, welcher Text offen ist,
+                // und öffnet ihn nach dem Auf-/Zuklappen des Duo in der anderen Ansicht wieder.
+                Button {
+                    pushedDraft = draft
+                } label: {
+                    HStack(spacing: 8) {
+                        TextRow(draft: draft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .modifier(DraggableUnlessLive(draft: draft))
+        .listRowBackground(highlightedID == draft.id ? Color.accentColor.opacity(0.18) : nil)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                delete(draft)
+            } label: {
+                Label("Löschen", systemImage: "trash")
+            }
+            if !draft.phase.isLiveOrScheduled {
+                Button {
+                    planningDraft = draft
+                } label: {
+                    Label("Einplanen", systemImage: "calendar.badge.plus")
+                }
+                .tint(PlanEntry.Kind.planned.tint)
+            }
+        }
+        .contextMenu {
+            if !draft.phase.isLiveOrScheduled {
+                Button("Einplanen…", systemImage: "calendar.badge.plus") { planningDraft = draft }
+                if draft.plannedDate != nil {
+                    Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.planAnnouncing(on: nil) }
+                }
+            }
+            if draft.canBeAttached {
+                Button("An anderen Text anhängen…", systemImage: "arrow.turn.down.right") { attachingDraft = draft }
+            }
+            Divider()
+            Button("Löschen", systemImage: "trash", role: .destructive) { delete(draft) }
+        }
+        .tag(draft.id)
+        .id(draft.id)
+    }
+
+    @ViewBuilder
+    private var commentsHint: some View {
+        if let count = inbox.pendingCount, count > 0 {
+            Section {
+                Button {
+                    rootSelection.showsComments = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Label(count == 1 ? "1 Kommentar wartet" : "\(count) Kommentare warten",
+                              systemImage: "bubble.left.and.text.bubble.right")
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Öffnet die Kommentare")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var storageSection: some View {
+        if app.storageMode.bannerText != nil || app.backgroundIssue != nil {
+            Section {
+                StorageBanner()
+                if let issue = app.backgroundIssue {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label {
+                            Text(issue).foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                        }
+                        .font(.footnote)
+                        Spacer(minLength: 0)
+                        Button {
+                            app.dismissBackgroundIssue()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.footnote.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Hinweis ausblenden")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if !searchText.trimmed.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+        } else {
+            ContentUnavailableView {
+                Label("Was geht dir durch den Kopf?", systemImage: "brain.head.profile")
+            } description: {
+                Text("Fang einfach an – tippen oder sprechen. Ordnen und Feinschliff machen wir zusammen.")
+            } actions: {
+                Button("Neuer Text") { createText() }
+                    .buttonStyle(.borderedProminent)
+                Button("Aus Vorlage …") { picksTemplate = true }
+            }
+        }
+    }
+
+    // MARK: Symbolleiste
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                rootSelection.openSettings()
+            } label: {
+                Label("Einstellungen", systemImage: "gearshape")
+            }
+        }
+        #endif
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { rootSelection.showsCalendar.toggle() }
+            } label: {
+                Label(rootSelection.showsCalendar ? "Liste zeigen" : "Kalender zeigen",
+                      systemImage: rootSelection.showsCalendar ? "doc.text" : "calendar")
+            }
+            .help(rootSelection.showsCalendar ? "Zurück zur Liste" : "Redaktionsplan als Kalender")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            // Tippen = leeres Blatt, gedrückt halten bzw. Pfeil = aus Vorlage.
+            Menu {
+                Button("Leeres Blatt", systemImage: "square.and.pencil") { createText() }
+                Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
+            } label: {
+                Label("Neuer Text", systemImage: "square.and.pencil")
+            } primaryAction: {
+                createText()
+            }
+            .help("Neuer Text (⌘N) – gedrückt halten für Vorlagen")
+        }
+    }
+
+    // MARK: Öffnen & Anlegen
+
+    /// Kalender auf dem iPhone: Auswahl eines Termins öffnet den Text im Stapel.
+    private var pushSelection: Binding<UUID?> {
+        Binding(get: { pushedDraft?.id },
+                set: { id in pushedDraft = id.flatMap { id in allDrafts.first { $0.id == id } } })
+    }
+
+    private func appeared() {
+        // Aus der Split-Ansicht kommend (Duo zugeklappt): den dort offenen Text wieder öffnen.
+        if selection == nil, pushedDraft == nil, let id = rootSelection.openDraftID,
+           let draft = allDrafts.first(where: { $0.id == id }) {
+            pushedDraft = draft
+            rootSelection.didOpenOnLaunch = true
+            return
+        }
+        guard selection == nil else {
+            removeUntouchedTexts(keeping: selection?.wrappedValue, only: nil, olderThan: 10 * 60)
+            return
+        }
+        if pushedDraft == nil { removeUntouchedTexts(keeping: nil, only: nil, olderThan: 10 * 60) }
+        guard opensLastTextOnLaunch, !rootSelection.didOpenOnLaunch else { return }
+        rootSelection.didOpenOnLaunch = true
+        if DemoData.opensDraft {
+            pushedDraft = allDrafts.first { DemoData.isOpenTarget($0) }
+            return
+        }
+        // Demo mit gewünschtem Startbereich (Liste, Kalender, Kommentare …): in der Liste bleiben.
+        if DemoData.section != nil { return }
+        if let last = Self.lastWorkedOn(in: allDrafts) {
+            pushedDraft = last
+        } else {
+            createText()
+        }
+    }
+
+    /// Zuletzt bearbeiteter, nicht veröffentlichter Text (leere Blätter zählen nicht).
+    static func lastWorkedOn(in drafts: [Draft]) -> Draft? {
+        drafts.first { $0.phase != .published && !$0.isUntouchedEmpty }
+    }
+
+    /// Öffnet einen (evtl. gerade erst eingefügten) Text – Split: auswählen, iPhone: in den Stapel.
+    private func open(id: UUID, highlight: Bool = false) {
+        rootSelection.showsCalendar = false
+        Task { @MainActor in
+            // Kurz warten, bis @Query den frisch gespeicherten Text liefert.
+            for _ in 0..<20 where !allDrafts.contains(where: { $0.id == id }) {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            if highlight { highlightedID = id }
+            if let selection {
+                #if os(macOS)
+                listGeneration += 1
+                #endif
+                selection.wrappedValue = id
+                scrollTarget = id
+            } else if let draft = allDrafts.first(where: { $0.id == id }) {
+                pushedDraft = draft
+            }
+        }
+    }
+
+    private func createText(template: BriefingTemplate? = nil) {
+        let draft = Draft(phase: .editing)
+        if let template { draft.apply(template: template) }
+        context.insert(draft)
+        if selection != nil {
+            // Auswahl erst einen Lauf nach dem Einfügen: In derselben Transaktion zeichnete die Mac-Liste die neue
+            // Zeile nur gut 20 pt hoch und oben abgeschnitten.
+            open(id: draft.id)
+        } else {
+            rootSelection.showsCalendar = false
+            pushedDraft = draft
+        }
+    }
+
+    // MARK: Löschen & Anhängen
+
+    /// Löscht unberührte leere Blätter (nicht das gerade offene). `only`: nur dieses eine prüfen.
+    /// `olderThan`: nur Blätter, die mindestens so viele Sekunden alt sind.
+    private func removeUntouchedTexts(keeping openID: UUID?, only candidateID: UUID?, olderThan age: TimeInterval = 0) {
+        let cutoff = Date.now.addingTimeInterval(-age)
+        let candidates = allDrafts.filter { draft in
+            draft.id != openID
+                && draft.createdAt <= cutoff
+                && (candidateID == nil || draft.id == candidateID)
+                && draft.isUntouchedEmpty
+                && app.activePipeline?.draft.id != draft.id
+        }
+        guard !candidates.isEmpty else { return }
+        Task {
+            for draft in candidates where draft.isUntouchedEmpty {
+                await TextRemoval.delete(draft, app: app, context: context)
+            }
+        }
+    }
+
+    private func delete(_ draft: Draft) {
+        if selection?.wrappedValue == draft.id { selection?.wrappedValue = nil }
+        Task { await TextRemoval.delete(draft, app: app, context: context) }
+    }
+
+    /// Text, Gedanken, Notizen, Links und Fotos wandern in den anderen Text; der angehängte verschwindet danach.
+    /// Zwei getrennte Speichervorgänge: erst das Übernehmen (Anhänge sind dann Kopien am Ziel), dann das Löschen –
+    /// so kann ein anderes Gerät beim iCloud-Abgleich nie per Cascade Anhänge mitlöschen.
+    private func attach(_ source: Draft, to target: Draft) {
+        if selection?.wrappedValue == source.id { selection?.wrappedValue = nil }
+        Task {
+            // Erst eine laufende Pipeline beenden, dann übernehmen – sonst schriebe sie hinterher hinein.
+            await app.discardPipeline(for: source.id)
+            guard source.modelContext != nil, !source.isDeleted,
+                  target.modelContext != nil, !target.isDeleted else { return }
+            target.absorb(source)
+            do {
+                try context.save()
+            } catch {
+                // Übernahme nicht gespeichert → den angehängten Text auf keinen Fall löschen.
+                Announcer.announce("Anhängen hat nicht geklappt – der Text bleibt erhalten.")
+                return
+            }
+            await TextRemoval.delete(source, app: app, context: context)
+            try? context.save()
+            Announcer.announce("Angehängt an „\(target.listTitle)“")
+        }
+    }
+}
+
+/// Löschen eines Textes samt seiner lokalen Begleiter (Verlauf, Teaser) – nach dem Stoppen seiner Pipeline.
+@MainActor
+enum TextRemoval {
+    static func delete(_ draft: Draft, app: AppModel, context: ModelContext) async {
+        // Erst laufende Schritte abbrechen und abwarten – sonst schreibt eine Task in ein gelöschtes Objekt.
+        await app.discardPipeline(for: draft.id)
+        guard draft.modelContext != nil, !draft.isDeleted else { return }
+        let draftID = draft.id
+        context.delete(draft)
+        DraftHistoryStore.shared.remove(draftID: draftID)
+        SocialTeaserStore.remove(for: draftID)
+    }
+}
+
+/// Ziehen auf Kalendertage – nur für Texte, die noch nicht in WordPress geplant oder online sind.
+private struct DraggableUnlessLive: ViewModifier {
+    let draft: Draft
+
+    func body(content: Content) -> some View {
+        if draft.phase.isLiveOrScheduled {
+            content
+        } else {
+            content.draggable(draft.id.uuidString)
+        }
+    }
+}
+
+/// Suche über der Liste (Mac: in der Seitenleiste).
+private struct TextSearchModifier: ViewModifier {
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.searchable(text: $text, placement: .sidebar, prompt: "Texte durchsuchen")
+        #else
+        content.searchable(text: $text, prompt: "Texte durchsuchen")
+        #endif
+    }
+}
+
+extension Draft {
+    /// Titel für Listen und Fenster: Titel, sonst Thema, sonst der Anfang der Gedanken bzw. des Textes.
+    var listTitle: String {
+        if title.nonEmpty != nil || topic.nonEmpty != nil { return displayTitle }
+        if let start = Draft.topic(from: thoughts).nonEmpty { return start }
+        let text = Draft.plainPreview(of: MarkdownTools.strippingLeadingTitle(markdown), limit: 400)
+        if let start = Draft.topic(from: text).nonEmpty { return start }
+        return "Neuer Text"
+    }
+
+    /// Frisch per „Neuer Text“ angelegt und nie angefasst – darf weg.
+    var isUntouchedEmpty: Bool {
+        (phase == .briefing || phase == .editing)
+            && topic.trimmed.isEmpty && notes.trimmed.isEmpty && personalMoment.trimmed.isEmpty
+            && thoughts.trimmed.isEmpty
+            && linksText.trimmed.isEmpty && markdown.trimmed.isEmpty && title.trimmed.isEmpty
+            && outlineData == nil && wpPostID == nil && plannedDate == nil
+            && (attachments ?? []).isEmpty
+    }
+
+    /// Darf in einen anderen Text wandern (und danach verschwinden)? Nie, was schon in WordPress liegt.
+    var canBeAttached: Bool {
+        wpPostID == nil && !phase.isLiveOrScheduled && phase != .writing
+    }
+
+    /// Suche: Titel, Thema, Gedanken, Text, Schlagwörter (Suchbegriff schon kleingeschrieben).
+    func matches(_ query: String) -> Bool {
+        listTitle.lowercased().contains(query)
+            || topic.lowercased().contains(query)
+            || thoughts.lowercased().contains(query)
+            || markdown.lowercased().contains(query)
+            || tagsText.lowercased().contains(query)
+    }
+}
+
+/// Eine Zeile: ggf. Foto, Titel, Ausschnitt und das passende Datum (geändert, vorgemerkt, erscheint, erschienen).
+struct TextRow: View {
+    let draft: Draft
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        // Bei Bedienungshilfen-Größen untereinander statt nebeneinander – sonst bleibt für den Titel kaum Platz.
+        let rowLayout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let preview = draft.listPreview
+        rowLayout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(draft.listTitle)
+                    .font(.headline)
+                    .lineLimit(isLarge ? 6 : 2)
+                if !preview.isEmpty {
+                    Text(preview)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(isLarge ? 6 : 2)
+                }
+                metaLine
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Nur ein echtes Foto als Vorschau – ein Platzhaltersymbol trug keine Information.
+            if let image = draft.firstImage {
+                AttachmentThumb(attachment: image, size: 48)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 4)
+        // Mindesthöhe: Eine frisch eingefügte Zeile darf nie als schmaler Streifen erscheinen.
+        .frame(minHeight: 44)
+        // Eine Zeile = ein VoiceOver-Element: „Titel, Ausschnitt, vor 2 Stunden“.
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var metaLine: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            dateText.lineLimit(isLarge ? nil : 1)
+            if let planned = draft.plannedDate, !draft.phase.isLiveOrScheduled {
+                Label {
+                    Text(PlanCalendar.shortDay(planned))
+                } icon: {
+                    Image(systemName: "calendar")
+                        .foregroundStyle(PlanEntry.Kind.planned.tint)
+                }
+                .accessibilityLabel("Vorgemerkt für \(PlanCalendar.dayTitle(planned))")
+            }
+            if draft.phase == .inWordPress {
+                Label("In WordPress", systemImage: "tray.and.arrow.up")
+            }
+        }
+    }
+
+    /// Geplant: wann er erscheint. Veröffentlicht: wann er erschienen ist. Sonst: zuletzt geändert.
+    @ViewBuilder
+    private var dateText: some View {
+        switch draft.phase {
+        case .scheduled:
+            if let date = draft.scheduledAt {
+                Text("Erscheint \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))")
+            } else {
+                Text("Geplant")
+            }
+        case .published:
+            if let date = draft.scheduledAt {
+                Text("Erschienen \(date.formatted(.dateTime.day().month(.abbreviated).year()))")
+            } else {
+                Text(draft.updatedAt, format: .relative(presentation: .named, unitsStyle: .wide))
+            }
+        default:
+            Text(draft.updatedAt, format: .relative(presentation: .named, unitsStyle: .wide))
+        }
+    }
+}

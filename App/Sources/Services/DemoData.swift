@@ -6,14 +6,16 @@ import KopfstimmeKit
 ///
 /// Startargumente (UserDefaults-Argumentdomäne):
 /// - `-demo YES` – Speicher nur im Arbeitsspeicher mit Beispielentwürfen, Onboarding übersprungen.
-/// - `-demoSection drafts|ideas|plan|comments|style|settings` – Startbereich (`comments`: Beispielkommentare, siehe `DemoComments`).
-/// - `-demoOpen YES` – öffnet direkt den Beispielentwurf im Feinschliff.
-/// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Entwurf mit diesem Titel bzw. Thema öffnen.
+/// - `-demoSection texts|calendar|comments|settings|voice` – Start in der Liste „Texte“ statt im zuletzt bearbeiteten
+///   Text; `calendar`: Redaktionsplan, `comments`: Kommentar-Blatt mit Beispielkommentaren (siehe `DemoComments`),
+///   `settings`: Einstellungen, `voice`: Einstellungen → Deine Stimme.
+/// - `-demoOpen YES` – öffnet direkt den Beispieltext im Feinschliff.
+/// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Text mit diesem Titel bzw. Thema öffnen.
 /// - `-demoInspector YES` – mit `-demoOpen`: Details (Inspector) gleich offen.
-/// - `-demoPlan calendar|ideas|live` – Bereich im Plan-Tab (iPhone).
+/// - `-demoNotes YES` – „Notizen zum Text“ in jedem Text aufgeklappt.
 /// - `-demoCalendar month|agenda` – Ansicht des Redaktionsplans.
-/// - `-demoDump YES` – „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und
-///   zwei offenen Rückfragen; dazu ein zweiter Entwurf nur mit unsortierten Gedanken
+/// - `-demoDump YES` – „Kopf ausleeren“: öffnet einen Text mit diktierten Gedanken, sortierten Angaben und
+///   zwei offenen Rückfragen; dazu ein zweiter Text nur mit unsortierten Gedanken
 ///   (öffnen mit `-demoOpenTitle "Okay, also das mit"`).
 /// - `-demoConnected YES` – tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier,
 ///   Beispiel-Posts und Kategorien kommen aus dem Speicher, Schlüsselbund und Post-Cache bleiben unberührt, beim Start
@@ -29,7 +31,7 @@ enum DemoData {
         isActive && (UserDefaults.standard.bool(forKey: "demoOpen") || UserDefaults.standard.bool(forKey: "demoDump"))
     }
     static var showsInspector: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoInspector") }
-    static var planSegment: String? { isActive ? UserDefaults.standard.string(forKey: "demoPlan") : nil }
+    static var showsNotes: Bool { isActive && UserDefaults.standard.bool(forKey: "demoNotes") }
     static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
     static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
     static var fakesConnection: Bool { isActive && UserDefaults.standard.bool(forKey: "demoConnected") }
@@ -41,7 +43,7 @@ enum DemoData {
     static let section: String? = nil
     static let opensDraft = false
     static let showsInspector = false
-    static let planSegment: String? = nil
+    static let showsNotes = false
     static let calendarMode: String? = nil
     static let showsThoughtsDump = false
     static let fakesConnection = false
@@ -176,6 +178,28 @@ enum DemoData {
             if offset == 2 { idea.plannedDate = Calendar.current.date(byAdding: .day, value: 10, to: .now).map(PlanCalendar.anchor(for:)) }
             context.insert(idea)
         }
+
+        // Eingesprochen per Schnellerfassung: Notiz direkt im Text.
+        let spoken = Draft.text(fromTranscript: "Mir ist heute aufgefallen, dass ich seit Wochen keine Musik mehr beim Arbeiten höre. Vielleicht ein Post über Stille?")
+        spoken.updatedAt = .now.addingTimeInterval(-1_800)
+        spoken.createdAt = spoken.updatedAt
+        context.insert(spoken)
+
+        // „In Arbeit“: schon ein paar Absätze, aber noch ohne Titel.
+        let working = Draft(phase: .editing)
+        working.markdown = """
+        Seit zwei Monaten fahre ich jeden Morgen mit dem Rad zur Arbeit, auch bei Regen. Am Anfang war das reine Sturheit, \
+        inzwischen ist es der beste Teil des Tages. Zwanzig Minuten, in denen niemand etwas von mir will.
+
+        Was ich nicht erwartet hätte: Ich komme wacher an als mit dem Auto, und abends ist der Kopf schneller leer. \
+        Die Strecke am Kanal entlang kenne ich jetzt in jeder Jahreszeit, und ich freue mich auf den Moment, wenn \
+        hinter der Brücke die Sonne über das Wasser kommt.
+
+        Was noch fehlt: die Sache mit dem Regenzeug, und warum ich mir am Ende doch Schutzbleche gekauft habe.
+        """
+        working.updatedAt = .now.addingTimeInterval(-5 * 3_600)
+        working.createdAt = .now.addingTimeInterval(-4 * day)
+        context.insert(working)
 
         let inWordPress = Draft(phase: .inWordPress, topic: "Passwortmanager")
         inWordPress.title = "Der Geheimschlüssel und ich: 1Password macht die Zwei-Faktor-Einrichtung einfacher"

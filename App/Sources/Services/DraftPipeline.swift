@@ -83,10 +83,23 @@ final class DraftPipeline {
 
     /// „Gedanken sortieren“: macht aus `thoughts` ein Briefing plus Rückfragen (Idee → Briefing).
     func sortThoughts() { launch(.extract, step: .extracting, text: Self.extractingText) }
-    /// Sortieren, „Los, schreib!“ und „Erst Gliederung“ gibt es nur, solange der Entwurf noch Idee/Briefing ist.
-    var isInBriefingStage: Bool { draft.phase == .idea || draft.phase == .briefing }
+    /// Sortieren und „Ganz schreiben“ aus den Notizen gibt es nur, solange es noch keinen Text gibt: bei Idee und
+    /// Briefing immer, bei Gliederung und Feinschliff nur mit leerem Text und ohne WordPress-Post. So überschreiben
+    /// beide nie Geschriebenes, und nichts, was schon in WordPress liegt.
+    var isInBriefingStage: Bool { Self.isBriefingStage(draft.phase, markdown: draft.markdown, wpPostID: draft.wpPostID) }
 
-    /// „Los, schreib!“: ggf. erst sortieren, dann Gliederung (ohne Wechsel in die Gliederungsansicht), dann Text.
+    nonisolated static func isBriefingStage(_ phase: Phase, markdown: String, wpPostID: Int?) -> Bool {
+        switch phase {
+        case .idea, .briefing:
+            return true
+        case .outline, .editing:
+            return wpPostID == nil && markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .writing, .inWordPress, .scheduled, .published:
+            return false
+        }
+    }
+
+    /// „Ganz schreiben“: ggf. erst sortieren, dann Gliederung (ohne Wechsel in die Gliederungsansicht), dann Text.
     func writeDirectly() {
         let sortsFirst = needsSortingBeforeWriting
         launch(.quickWrite, step: sortsFirst ? .extracting : .outlining,
@@ -94,7 +107,7 @@ final class DraftPipeline {
     }
     func makeOutline() { launch(.outline, step: .outlining, text: Self.outliningText) }
 
-    /// „Los, schreib!“ sortiert vorher, wenn neue Gedanken da sind oder noch kein Thema feststeht.
+    /// „Ganz schreiben“ sortiert vorher, wenn neue Gedanken da sind oder noch kein Thema feststeht.
     var needsSortingBeforeWriting: Bool { draft.hasUnsortedThoughts || draft.topic.nonEmpty == nil }
 
     static let extractingText = "Ich sortiere deine Gedanken…"
@@ -316,10 +329,10 @@ final class DraftPipeline {
         return chosen
     }
 
-    /// `showsOutline == false`: Gliederung nur speichern, Phase bleibt (für „Los, schreib!“).
+    /// `showsOutline == false`: Gliederung nur speichern, Phase bleibt (für „Ganz schreiben“).
     private func runOutline(showsOutline: Bool = true) async throws {
         // Schutz: Eine neue Gliederung gehört vor den Text – nie für geschriebene, geplante oder live Posts.
-        guard [.idea, .briefing, .outline].contains(draft.phase) else { throw AppError.notInBriefing }
+        guard isInBriefingStage || draft.phase == .outline && draft.wpPostID == nil else { throw AppError.notInBriefing }
         let engine = try engine()
         cachedExamples = nil   // neues Briefing → frische Beispiele
         let chosen = await examples(engine: engine)
@@ -354,7 +367,7 @@ final class DraftPipeline {
         if draft.phase == .idea { draft.phase = .briefing }
     }
 
-    /// „Los, schreib!“: Sortieren (falls nötig) → Gliederung im Hintergrund → Text. Bei Fehler/Abbruch bleiben
+    /// „Ganz schreiben“: Sortieren (falls nötig) → Gliederung im Hintergrund → Text. Bei Fehler/Abbruch bleiben
     /// Briefing und Gliederung erhalten; der alte Text ebenso (siehe `runWriteAll`).
     private func runQuickWrite() async throws {
         guard isInBriefingStage else { throw AppError.notInBriefing }

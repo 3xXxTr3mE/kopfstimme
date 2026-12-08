@@ -77,11 +77,11 @@ struct ThoughtDumpSection: View {
                 }
             }
 
-            if canUseClaude, draft.hasUnsortedThoughts, !pipeline.isRunning {
+            if canUseClaude, draft.hasUnsortedThoughts, !pipeline.isRunning, pipeline.isInBriefingStage {
                 unsortedHint
             }
         } header: {
-            Text("Kopf ausleeren")
+            Text("Gedanken")
         }
         .onAppear { draft.adoptThoughtsSeedIfNeeded() }
         .onChange(of: draft.id) { draft.adoptThoughtsSeedIfNeeded() }
@@ -116,14 +116,14 @@ struct ThoughtDumpSection: View {
     @ViewBuilder
     private var unsortedHint: some View {
         let text = Text(draft.extraction == nil
-                        ? "Soll ich das erst sortieren und kurz nachfragen? „Los, schreib!“ geht auch direkt."
-                        : "Da ist Neues dazugekommen, das noch nicht im Briefing steht.")
+                        ? "Soll ich das erst sortieren und kurz nachfragen? „Ganz schreiben“ geht auch direkt."
+                        : "Da ist Neues dazugekommen, das noch nicht in den Angaben steht.")
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
         let button = Button("Sortieren") { pipeline.sortThoughts() }
             .buttonStyle(.bordered)
             .lineLimit(1)
-            .help("Gedanken neu ins Briefing sortieren (⇧⌘K)")
+            .help("Gedanken neu in die Angaben sortieren (⇧⌘K)")
         if dynamicTypeSize.isAccessibilitySize {
             // Große Schrift: Knopf unter den Text, sonst wird beides zu schmal.
             VStack(alignment: .leading, spacing: 10) {

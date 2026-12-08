@@ -175,9 +175,9 @@ final class PlanReminders: NSObject {
                 guard let fireDate = calendar.date(from: components), fireDate > now, fireDate <= horizon else { continue }
                 entries.append(Entry(identifier: "\(Self.identifierPrefix)day-\(key)",
                                      title: "Heute vorgemerkt: \(name)",
-                                     body: draft.isIdea
-                                        ? "Deine Idee wartet – Lust, sie heute auszuarbeiten?"
-                                        : "Dein Entwurf ist für heute eingeplant. Leg los, wenn's passt.",
+                                     body: draft.markdown.nonEmpty == nil
+                                        ? "Deine Notizen warten – Lust, heute daraus einen Text zu machen?"
+                                        : "Dein Text ist für heute eingeplant. Leg los, wenn's passt.",
                                      fireDate: fireDate, components: components))
             }
         }

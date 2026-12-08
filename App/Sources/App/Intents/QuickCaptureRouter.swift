@@ -16,11 +16,9 @@ final class QuickCaptureRouter {
     var presentingSceneID: UUID?
     /// Fehlermeldung, falls ein eingesprochener Gedanke nicht gespeichert werden konnte.
     var saveError: String?
-    /// Der zuletzt per Schnellerfassung angelegte Entwurf (als Idee) – die Wurzel navigiert dorthin.
+    /// Der zuletzt per Schnellerfassung angelegte Text – die Liste „Texte“ öffnet ihn.
     /// Jede Erfassung liefert eine neue ID, `onChange` feuert also zuverlässig.
     private(set) var createdDraftID: UUID?
-    /// Noch nicht angezeigte Hervorhebung in der Ideen-Inbox (iPhone). Wird vom Plan-Tab eingelöst.
-    private(set) var pendingIdeaHighlight: UUID?
 
     /// Solange `false` (Start, Onboarding läuft), wird das Sheet nur vorgemerkt – zwei Sheets auf einmal
     /// würden sich gegenseitig blockieren.
@@ -82,13 +80,6 @@ final class QuickCaptureRouter {
 
     func didCreateDraft(_ id: UUID) {
         createdDraftID = id
-        pendingIdeaHighlight = id
-    }
-
-    /// Liefert die anstehende Hervorhebung genau einmal.
-    func consumeIdeaHighlight() -> UUID? {
-        defer { pendingIdeaHighlight = nil }
-        return pendingIdeaHighlight
     }
 }
 
@@ -136,8 +127,8 @@ struct QuickCaptureSheetModifier: ViewModifier {
 
     private func createDraft(from transcript: String) {
         guard !transcript.trimmed.isEmpty else { return }
-        // Landet als Idee in der Inbox – ausarbeiten oder einplanen kannst du später.
-        let draft = Draft.idea(fromTranscript: transcript)
+        // Das Gesagte ist der Anfang eines neuen Textes – ordnen und ausformulieren kannst du später.
+        let draft = Draft.text(fromTranscript: transcript)
         context.insert(draft)
         do {
             try context.save()

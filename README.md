@@ -25,16 +25,23 @@ Beim ersten Start:
 
 ## Ablauf
 
-1. Briefing – Thema, Stichpunkte, Stimmung, „Was hat das mit dir gemacht?“
-2. Material – Links, Fotos, PDFs
-3. Gliederung – Vorschlag prüfen und anpassen
-4. Schreiben – Text entsteht live in deinem Stil, danach Stil- und Faktencheck
-5. Feinschliff – Absätze umschreiben, Titel, Tags, SEO
-6. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
+Es gibt nur **Texte**. Die Liste „Texte“ ordnet sie nach Reife (`Maturity` im Kit, abgeleitet, nicht gespeichert):
+*Notiz* → *In Arbeit* (ab 80 Wörtern) → *Bereit* (Titel und ab 300 Wörtern oder schon in WordPress) → *Geplant* →
+*Online* (eingeklappt). Suche, „N Kommentare warten“, Einplanen, An anderen Text anhängen, Löschen per Kontextmenü/Wischen.
+
+1. Schreiben – jeder Text öffnet sofort in der Schreibfläche. Am iPhone startet die App im zuletzt bearbeiteten Text
+   (oder einem leeren Blatt); „Texte“ ist der Zurück-Knopf. iPad/Mac: Liste links, Text rechts.
+2. Notizen zum Text (einklappbar über dem Text) – Gedanken tippen oder einsprechen, Links, Fotos, PDFs, Angaben.
+   Solange es noch keinen Text gibt: „Gedanken sortieren“ oder „Ganz schreiben“ – Claude schreibt in deinem Stil.
+3. Feinschliff – Absätze umschreiben, Titel, Tags, SEO (Details)
+4. Ab nach WordPress – Entwurf inkl. Fotos; veröffentlichen oder planen nur auf deinen Tipp
+
+Der Redaktionsplan ist ein Umschalter in der Liste (Kalender-Knopf), die Stil-Einstellungen stehen unter
+Einstellungen → „Deine Stimme“.
 
 ## Teilen, Erinnerungen, Kurzbefehle
 
-- **Teilen/Exportieren** (Symbolleiste eines Entwurfs): *Als Markdown teilen* (YAML-Front-Matter mit Titel, Slug, Tags,
+- **Teilen/Exportieren** (Mehr-Menü „…“ eines Textes): *Als Markdown teilen* (YAML-Front-Matter mit Titel, Slug, Tags,
   Auszug, Meta-Beschreibung, Datum; Fotos verweisen auf ihre WordPress-URL, noch nicht hochgeladene erscheinen als Hinweis),
   *Als HTML teilen* (eigenständige Datei, Fotos eingebettet) und *Gutenberg-HTML kopieren* (für den Code-Editor in WordPress).
   Dateiname = Slug. Code: `App/Sources/Services/DraftExport.swift`.
@@ -42,8 +49,9 @@ Beim ersten Start:
   vorgemerkten Tagen zur gewählten Uhrzeit (Standard 9:00), optional auch, wenn ein in WordPress geplanter Post erscheinen
   sollte. Geplant werden die nächsten 30 Tage, neu berechnet bei Start, Rückkehr in die App, jedem Speichern und iCloud-Importen.
   Code: `App/Sources/Services/PlanReminders.swift`.
-- **„Idee speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt eine Idee in der
-  Inbox an, ohne die App zu öffnen. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
+- **„Gedanke speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt einen neuen
+  Text (Notiz) an, ohne die App zu öffnen; der Link landet auch in den Notizen. Schnellerfassung (Aktionstaste, ⌥⌘D)
+  legt ebenfalls einen Text an und öffnet ihn. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
 
 ## Reichweite: Social-Teaser und interne Links
 
@@ -131,13 +139,14 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 
 | Argument | Wirkung |
 | --- | --- |
-| `-demo YES` | Beispielentwürfe im Arbeitsspeicher, Onboarding/Einwilligung übersprungen |
-| `-demoSection drafts\|ideas\|plan\|comments\|style\|settings` | Startbereich (`comments`: Kommentar-Inbox mit Beispielkommentaren, ohne Netz) |
-| `-demoOpen YES` | öffnet den Beispielentwurf im Feinschliff |
+| `-demo YES` | Beispieltexte aller Reifestufen im Arbeitsspeicher, Onboarding/Einwilligung übersprungen; startet im zuletzt bearbeiteten Text |
+| `-demoSection texts\|calendar\|comments\|settings\|voice` | Start in der Liste „Texte“ bzw. im Redaktionsplan, Kommentar-Blatt (Beispielkommentare, ohne Netz), Einstellungen oder Einstellungen → Deine Stimme |
+| `-demoOpen YES` | öffnet den Beispieltext im Feinschliff |
+| `-demoOpenTitle "…"` | mit `-demoOpen`: Text mit diesem Titel bzw. Thema öffnen |
 | `-demoInspector YES` | mit `-demoOpen`: Details gleich offen |
-| `-demoPlan calendar\|ideas\|live` | Bereich im Plan-Tab (iPhone) |
+| `-demoNotes YES` | „Notizen zum Text“ aufgeklappt |
 | `-demoCalendar month\|agenda` | Ansicht des Redaktionsplans |
-| `-demoDump YES` | „Kopf ausleeren“: öffnet einen Entwurf mit diktierten Gedanken, sortiertem Briefing und zwei offenen Rückfragen; dazu ein Entwurf nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
+| `-demoDump YES` | „Kopf ausleeren“: öffnet einen Text mit diktierten Gedanken, sortierten Angaben und zwei offenen Rückfragen; dazu ein Text nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
 | `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
 | `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
 | `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |

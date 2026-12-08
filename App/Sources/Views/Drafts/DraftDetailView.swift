@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import KopfstimmeKit
 
-/// Ein Entwurf – die Ansicht folgt der Phase: Briefing → Gliederung → Editor. Inspector für Metadaten.
+/// Ein Text – immer die Schreibfläche, darüber die einklappbaren „Notizen zum Text“. Inspector für Metadaten.
 struct DraftDetailView: View {
     @Bindable var draft: Draft
     @Environment(AppModel.self) private var app
@@ -12,11 +12,15 @@ struct DraftDetailView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
     @State private var touchTask: Task<Void, Never>?
-    /// „Los, schreib!“, obwohl schon Text da ist – erst nachfragen.
+    /// „Ganz schreiben“, obwohl schon Text da ist – erst nachfragen.
     @State private var confirmsRewrite = false
-    /// Was „Neu schreiben“ im Bestätigungsdialog startet: aus dem Briefing (Los, schreib!) oder aus der Gliederung.
-    @State private var rewritesFromOutline = false
+    /// „Löschen“ aus dem Mehr-Menü – erst nachfragen.
+    @State private var confirmsDelete = false
+    /// Höhe der Schreibfläche – die aufgeklappten Notizen nehmen höchstens gut die Hälfte davon.
+    @State private var availableHeight: CGFloat = 600
     /// Social-Teaser (Mastodon, Bluesky, Instagram, Newsletter) als Blatt.
     @State private var showsSocialTeasers = false
     /// Versionsverlauf (lokal, siehe `DraftHistoryStore`).
@@ -46,27 +50,11 @@ struct DraftDetailView: View {
             .navigationTitle(draft.listTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            // iPhone: Im Entwurf keine Tab-Leiste samt „Neuer Gedanke“ – sonst stapeln sich unten bis zu drei
-            // schwebende Ebenen über dem Text (Tab-Leiste, Zubehör, Hauptknopf des Schritts).
-            .toolbarVisibility(isCompact ? .hidden : .automatic, for: .tabBar)
             #endif
             .toolbar {
-                // Teilen erst, wenn es Text gibt – ein ausgegrauter Knopf ohne Erklärung hilft niemandem.
-                if draft.markdown.nonEmpty != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        exportMenu
-                    }
-                }
                 ToolbarItem(placement: .primaryAction) {
-                    phaseMenu
+                    moreMenu
                 }
-                #if os(macOS)
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Verlauf", systemImage: "clock.arrow.circlepath") { showHistory = true }
-                        .help("Frühere Fassungen vergleichen und wiederherstellen")
-                        .disabled(draft.markdown.nonEmpty == nil && !DraftHistoryStore.shared.hasVersions(for: draft.id))
-                }
-                #endif
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showInspector.toggle()
@@ -116,28 +104,29 @@ struct DraftDetailView: View {
                 stop: { Announcer.stop(pipeline) },
                 isInspectorShown: showInspector,
                 toggleInspector: { showInspector.toggle() },
-                // Sortieren und „Erst Gliederung“ nur vor der Gliederung – danach würden sie Bearbeitetes überschreiben.
+                // Sortieren und „Ganz schreiben“ nur, solange es noch keinen Text gibt – danach überschrieben sie
+                // Geschriebenes (siehe `DraftPipeline.isInBriefingStage`).
                 canSortThoughts: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
                     && draft.effectiveThoughts.nonEmpty != nil,
                 sortThoughts: { pipeline.sortThoughts() },
-                // ⌘↩: im Briefing „Los, schreib!“, in der Gliederung „Text schreiben“ aus der vorhandenen Gliederung.
-                canWriteDirectly: !pipeline.isRunning && app.claude != nil
-                    && (pipeline.isInBriefingStage
-                        ? (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil)
-                        : draft.phase == .outline && draft.outline != nil),
+                canWriteDirectly: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
+                    && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
                 writeDirectly: { requestWrite(pipeline) },
-                canOutlineFirst: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
-                    && draft.topic.nonEmpty != nil,
-                outlineFirst: { pipeline.makeOutline() },
                 showHistory: { showHistory = true }
             ))
             .confirmationDialog("Text neu schreiben?", isPresented: $confirmsRewrite, titleVisibility: .visible) {
-                Button("Neu schreiben", role: .destructive) {
-                    if rewritesFromOutline { pipeline.writeDraft() } else { pipeline.writeDirectly() }
-                }
+                Button("Neu schreiben", role: .destructive) { pipeline.writeDirectly() }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
-                Text("Es gibt schon einen Text zu diesem Entwurf. Ich ersetze ihn durch eine neue Fassung.")
+                Text("Es gibt schon einen Text. Ich ersetze ihn durch eine neue Fassung aus deinen Notizen.")
+            }
+            .confirmationDialog("„\(draft.listTitle)“ löschen?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) { deleteText() }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text(draft.wpPostID != nil
+                     ? "Der Text verschwindet aus Kopfstimme auf all deinen Geräten. Der Post in WordPress bleibt, wo er ist."
+                     : "Der Text verschwindet auf all deinen Geräten.")
             }
             .sheet(isPresented: $savesAsTemplate) {
                 TemplateEditorView(template: .custom(from: draft)) { TemplateStore.shared.save($0) }
@@ -145,6 +134,11 @@ struct DraftDetailView: View {
             // VoiceOver: Beginn, Schrittwechsel, Ende und „Neue Fassung – Rückgängig möglich“ ansagen.
             .announcesProgress(of: pipeline)
             .onChange(of: draft.markdown) {
+                // Getippt in einer alten Idee, einem Briefing oder einer Gliederung: Das ist jetzt ein Text.
+                if !pipeline.isRunning {
+                    let next = Draft.phaseAfterTyping(draft.phase, hasText: draft.markdown.nonEmpty != nil)
+                    if next != draft.phase { draft.phase = next }
+                }
                 // Entprellt: nicht bei jedem Tastendruck/Stream-Häppchen alle Listen neu sortieren.
                 touchTask?.cancel()
                 touchTask = Task {
@@ -171,16 +165,11 @@ struct DraftDetailView: View {
             }
     }
 
-    /// „Los, schreib!“ – mit Rückfrage, wenn dabei ein vorhandener Text ersetzt würde.
-    /// In der Gliederung schreibt ⌘↩ aus der vorhandenen Gliederung (keine neue), sonst „Los, schreib!“.
+    /// „Ganz schreiben“ aus den Notizen – mit Rückfrage, wenn dabei ein vorhandener Text ersetzt würde.
     private func requestWrite(_ pipeline: DraftPipeline) {
-        let fromOutline = draft.phase == .outline
-        guard fromOutline || pipeline.isInBriefingStage else { return }
+        guard pipeline.isInBriefingStage else { return }
         if pipeline.hasExistingText {
-            rewritesFromOutline = fromOutline
             confirmsRewrite = true
-        } else if fromOutline {
-            pipeline.writeDraft()
         } else {
             pipeline.writeDirectly()
         }
@@ -192,104 +181,72 @@ struct DraftDetailView: View {
         draft.updatedAt = .now
     }
 
-    @ViewBuilder
-    private func content(_ pipeline: DraftPipeline) -> some View {
-        switch draft.phase {
-        case .idea, .briefing:
-            // „Kopf ausleeren“: Gedanken einkippen, sortieren lassen, Rückfragen beantworten, losschreiben.
-            BriefingView(draft: draft, pipeline: pipeline) { requestWrite(pipeline) }
-        case .outline:
-            OutlineEditorView(draft: draft, pipeline: pipeline)
-        case .writing, .editing, .inWordPress, .scheduled, .published:
-            EditorView(draft: draft, pipeline: pipeline)
-        }
+    private func deleteText() {
+        touchTask?.cancel()
+        touchTask = nil
+        if rootSelection.openDraftID == draft.id { rootSelection.openDraftID = nil }
+        #if os(iOS)
+        // iPhone: erst zurück zur Liste, dann löschen. In der Split-Ansicht verschwindet der Text von selbst.
+        if isCompact { dismiss() }
+        #endif
+        let doomed = draft
+        Task { await TextRemoval.delete(doomed, app: app, context: context) }
     }
 
-    /// Teilen/Exportieren: Markdown, eigenständiges HTML oder Gutenberg-HTML für die Zwischenablage.
-    private var exportMenu: some View {
-        Menu {
-            ShareLink(item: DraftExportItem(draft: draft, format: .markdown),
-                      preview: SharePreview(draft.displayTitle)) {
-                Label("Als Markdown teilen", systemImage: "doc.plaintext")
-            }
-            ShareLink(item: DraftExportItem(draft: draft, format: .html),
-                      preview: SharePreview(draft.displayTitle)) {
-                Label("Als HTML teilen", systemImage: "doc.richtext")
-            }
-            Button("Gutenberg-HTML kopieren", systemImage: "doc.on.clipboard") {
-                DraftExport.copyGutenberg(for: draft)
-                Announcer.announce("Gutenberg-HTML kopiert")
-            }
+    /// Schreibfläche mit den einklappbaren Notizen darüber – für jede Phase dieselbe.
+    private func content(_ pipeline: DraftPipeline) -> some View {
+        VStack(spacing: 0) {
+            NotesPanel(draft: draft, pipeline: pipeline,
+                       maxExpandedHeight: max(220, availableHeight * 0.55)) { requestWrite(pipeline) }
             Divider()
-            Button("Social-Teaser schreiben…", systemImage: "megaphone") { showsSocialTeasers = true }
-            #if os(iOS)
-            // Auf dem iPhone ist in der Symbolleiste kein Platz für einen eigenen Knopf (sonst Überlauf „…“,
-            // der die Umschaltung Text/Vorschau verdeckt) – der Verlauf hängt deshalb hier.
-            Divider()
-            Button("Versionsverlauf…", systemImage: "clock.arrow.circlepath") { showHistory = true }
-            #endif
-        } label: {
-            Label("Teilen", systemImage: "square.and.arrow.up")
+            EditorView(draft: draft, pipeline: pipeline)
         }
-        .accessibilityLabel("Teilen oder exportieren")
-        .help("Als Markdown oder HTML teilen, Gutenberg-HTML kopieren, Social-Teaser schreiben")
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
+    }
+
+    /// Mehr-Menü „…“: Verlauf, Teilen, Social-Teaser, Als Vorlage speichern, Löschen.
+    private var moreMenu: some View {
+        let hasText = draft.markdown.nonEmpty != nil
+        return Menu {
+            Button("Versionsverlauf…", systemImage: "clock.arrow.circlepath") { showHistory = true }
+                .disabled(!hasText && !DraftHistoryStore.shared.hasVersions(for: draft.id))
+            if hasText {
+                Menu {
+                    ShareLink(item: DraftExportItem(draft: draft, format: .markdown),
+                              preview: SharePreview(draft.displayTitle)) {
+                        Label("Als Markdown teilen", systemImage: "doc.plaintext")
+                    }
+                    ShareLink(item: DraftExportItem(draft: draft, format: .html),
+                              preview: SharePreview(draft.displayTitle)) {
+                        Label("Als HTML teilen", systemImage: "doc.richtext")
+                    }
+                    Button("Gutenberg-HTML kopieren", systemImage: "doc.on.clipboard") {
+                        DraftExport.copyGutenberg(for: draft)
+                        Announcer.announce("Gutenberg-HTML kopiert")
+                    }
+                } label: {
+                    Label("Teilen", systemImage: "square.and.arrow.up")
+                }
+                Button("Social-Teaser schreiben…", systemImage: "megaphone") { showsSocialTeasers = true }
+            }
+            Button("Als Vorlage speichern …", systemImage: "doc.on.doc") { savesAsTemplate = true }
+            Divider()
+            Button("Löschen…", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                .disabled(app.pipeline(for: draft).isRunning)
+        } label: {
+            Label("Mehr", systemImage: "ellipsis")
+        }
+        .accessibilityLabel("Mehr zum Text")
+        .help("Verlauf, Teilen, Social-Teaser, als Vorlage speichern, löschen")
         .sheet(isPresented: $showsSocialTeasers) {
             SocialTeaserSheet(draft: draft)
                 .measuresDisplayFold()
         }
     }
-
-    /// Zurückspringen zu früheren Schritten, ohne etwas zu verlieren. Fester Name und festes Symbol – der aktuelle
-    /// Schritt ist im Menü abgehakt.
-    private var phaseMenu: some View {
-        let current = currentStep
-        return Menu {
-            Button {
-                draft.phase = .briefing
-            } label: {
-                stepLabel("Gedanken", symbol: Phase.briefing.symbol, isCurrent: current == 0)
-            }
-            Button {
-                draft.phase = .outline
-            } label: {
-                stepLabel("Gliederung", symbol: Phase.outline.symbol, isCurrent: current == 1)
-            }
-            .disabled(draft.outline == nil)
-            Button {
-                draft.phase = draft.wpPostID == nil ? .editing : .inWordPress
-            } label: {
-                stepLabel("Text", symbol: Phase.editing.symbol, isCurrent: current == 2)
-            }
-            .disabled(draft.markdown.nonEmpty == nil || draft.phase.hasText)
-            Divider()
-            Button("Als Vorlage speichern …", systemImage: "doc.on.doc") { savesAsTemplate = true }
-        } label: {
-            Label("Schritt", systemImage: "arrow.triangle.branch")
-                #if os(macOS)
-                .labelStyle(.titleAndIcon)
-                #endif
-        }
-        .disabled(app.pipeline(for: draft).isRunning || draft.phase.isLiveOrScheduled)
-        .help("Zu einem früheren Schritt zurück – es geht nichts verloren")
-        .accessibilityLabel("Schritt wechseln, aktuell \(draft.phase.label)")
-    }
-
-    /// 0 = Gedanken/Briefing, 1 = Gliederung, 2 = Text.
-    private var currentStep: Int {
-        switch draft.phase {
-        case .idea, .briefing: 0
-        case .outline: 1
-        default: 2
-        }
-    }
-
-    private func stepLabel(_ title: String, symbol: String, isCurrent: Bool) -> some View {
-        Label(title, systemImage: isCurrent ? "checkmark" : symbol)
-    }
 }
 
 #if os(iOS)
-/// iPhone: Details eines Entwurfs als Sheet, präsentiert von der Wurzel (siehe `DraftDetailView.isCompact`).
+/// iPhone: Details eines Textes als Sheet, präsentiert von der Wurzel (siehe `DraftDetailView.isCompact`).
 struct CompactInspectorSheet: View {
     let draftID: UUID
     @Environment(AppModel.self) private var app
