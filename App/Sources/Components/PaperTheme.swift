@@ -27,12 +27,12 @@ enum Paper {
     static let removed = dynamic(light: 0xB5523B, dark: 0xE08A72)
 
     // MARK: Schrift
-    /// Fließtext/Titel: Serifenschrift des Systems (New York).
-    static func body(_ style: Font.TextStyle = .body) -> Font { .system(style, design: .serif) }
-    static let title = Font.system(.title, design: .serif).weight(.semibold)
-    static let largeTitle = Font.system(.largeTitle, design: .serif).weight(.semibold)
-    /// Kleine Kapitälchen-Überschrift über Gruppen und Karten.
-    static let label = Font.caption.weight(.semibold)
+    /// Hausschrift Gotham (siehe `Gotham.swift`): Fließtext in Book, Titel in Bold.
+    static func body(_ style: Font.TextStyle = .body) -> Font { .gotham(style) }
+    static let title = Font.gotham(.title, weight: .bold)
+    static let largeTitle = Font.gotham(.largeTitle, weight: .bold)
+    /// Kleine Überschrift über Gruppen und Karten.
+    static let label = Font.gotham(.caption, weight: .medium)
 
     /// Radius von Karten und Zeilen.
     static let cornerRadius: CGFloat = 14

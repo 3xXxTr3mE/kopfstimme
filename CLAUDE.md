@@ -9,7 +9,8 @@ Team NDR7H3272X); Store-Texte per fastlane (`fastlane/STORE.md`). Nie automatisc
 - `Packages/KopfstimmeKit` – plattformunabhängige Logik (nur Foundation): Claude-Client, WordPress-Client,
   Markdown→Gutenberg, Stil-Engine. Öffentliche API ist in `docs/CONTRACT.md` festgelegt.
 - `App/Sources` – SwiftUI-App (Liquid Glass, SwiftData + CloudKit, Keychain).
-- `Design/Icon` – Quell-Ebenen des App-Icons (SVG), `scripts/render-icon.sh` rendert PNGs.
+- `App/Icon/AppIcon.icon` – App-Icon (Icon Composer), Doku und Konzepte in `Design/Icon`, `make icon` rendert PNGs.
+- Schrift: Gotham (20 Schnitte in `App/Resources/Fonts`, `Components/Gotham.swift`); neue UI mit `.font(.gotham(...))`.
 
 ## Regeln
 - iPhone Duo: Layouts über `DuoLayout.swift` (Falz messen, nie nach Gerätemodell); Demo-Startargumente siehe README.

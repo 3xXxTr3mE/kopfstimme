@@ -13,6 +13,10 @@ struct KopfstimmeApp: App {
 
     init() {
         // Ein Container für den ganzen Prozess – auch App Intents (z. B. „Idee speichern“) nutzen ihn.
+        Gotham.register()
+        #if canImport(UIKit)
+        Gotham.applyUIKitAppearance()
+        #endif
         container = ModelContainerFactory.shared
         PlanReminders.shared.start(container: container)
     }
@@ -20,6 +24,7 @@ struct KopfstimmeApp: App {
     var body: some Scene {
         WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
+                .font(.gotham())
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
@@ -53,6 +58,7 @@ struct KopfstimmeApp: App {
         Settings {
             // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
+                .font(.gotham())
                 .environment(appModel)
                 .modelContainer(container)
         }
