@@ -235,6 +235,7 @@ struct IdeasInboxView: View {
             let draftID = draft.id
             context.delete(draft)
             DraftHistoryStore.shared.remove(draftID: draftID)
+            SocialTeaserStore.remove(for: draftID)
         }
     }
 }

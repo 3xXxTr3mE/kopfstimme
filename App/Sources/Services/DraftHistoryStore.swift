@@ -42,8 +42,15 @@ final class DraftHistoryStore {
     /// So viele Wörter müssen sich seit der letzten Fassung geändert haben, damit Tippen eine neue auslöst.
     static let typingMinimumChangedWords = 15
 
+    /// Anlass der Tipp-Fassungen – die räumt das Kürzen zuerst weg.
+    nonisolated static let typingLabel = "Beim Schreiben"
+
     /// Geladene Verläufe (älteste zuerst).
     private var cache: [UUID: [DraftVersion]] = [:]
+    /// Entwürfe, deren Datei sich nicht lesen ließ: Hier wird nichts geschrieben, sonst wäre der alte Verlauf weg.
+    @ObservationIgnored private var unwritable: Set<UUID> = []
+    /// Letzter Schreib-/Löschvorgang – jeder neue wartet auf den vorigen, damit die Reihenfolge stimmt.
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
     /// Demo/Tests: nichts auf die Platte schreiben.
     @ObservationIgnored private let persists: Bool
     @ObservationIgnored private let directory: URL
@@ -71,7 +78,7 @@ final class DraftHistoryStore {
         if list.last?.markdown == markdown { return }
         list.append(DraftVersion(date: date, kind: kind, label: label, markdown: markdown,
                                  wordCount: PublishCheck.wordCount(markdown)))
-        if list.count > Self.limit { list.removeFirst(list.count - Self.limit) }
+        list = Self.trimmed(list, limit: Self.limit)
         cache[draftID] = list
         save(list, for: draftID)
     }
@@ -80,21 +87,57 @@ final class DraftHistoryStore {
     func recordTyping(_ markdown: String, for draftID: UUID, at date: Date = .now) {
         let list = loaded(draftID)
         guard let last = list.last else {
-            record(markdown, for: draftID, kind: .own, label: "Beim Schreiben", at: date)
+            record(markdown, for: draftID, kind: .own, label: Self.typingLabel, at: date)
             return
         }
         guard date.timeIntervalSince(last.date) >= Self.typingInterval, last.markdown != markdown else { return }
-        let summary = TextDiff.summary(of: TextDiff.diff(from: last.markdown, to: markdown))
-        guard summary.insertedWords + summary.removedWords >= Self.typingMinimumChangedWords else { return }
-        record(markdown, for: draftID, kind: .own, label: "Beim Schreiben", at: date)
+        // Günstige Schätzung statt Diff (läuft auf dem Main-Actor bei jeder Tipp-Pause).
+        guard Self.changedWordEstimate(last.markdown, markdown) >= Self.typingMinimumChangedWords else { return }
+        record(markdown, for: draftID, kind: .own, label: Self.typingLabel, at: date)
+    }
+
+    /// Unterschied der Wort-Häufigkeiten (Summe |a − b| je Wort): O(n), erfasst Einfügen, Löschen und Ersetzen.
+    /// Umstellen ohne neue Wörter zählt nicht – für die Schwelle „spürbar geändert“ reicht das.
+    nonisolated static func changedWordEstimate(_ old: String, _ new: String) -> Int {
+        func bag(_ text: String) -> [Substring: Int] {
+            var counts: [Substring: Int] = [:]
+            for word in text.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }) { counts[word, default: 0] += 1 }
+            return counts
+        }
+        let a = bag(old), b = bag(new)
+        var total = 0
+        for (word, count) in a { total += abs(count - (b[word] ?? 0)) }
+        for (word, count) in b where a[word] == nil { total += count }
+        return total
+    }
+
+    /// Kürzt auf `limit`: zuerst die ältesten Tipp-Fassungen, KI-Fassungen und „Vor …“-Sicherungen erst,
+    /// wenn sonst nichts mehr geht. Die neueste Fassung bleibt immer.
+    nonisolated static func trimmed(_ list: [DraftVersion], limit: Int) -> [DraftVersion] {
+        guard list.count > limit else { return list }
+        var result = list
+        var excess = result.count - limit
+        var index = 0
+        while excess > 0, index < result.count - 1 {
+            if result[index].kind == .own, result[index].label == typingLabel {
+                result.remove(at: index)
+                excess -= 1
+            } else {
+                index += 1
+            }
+        }
+        if excess > 0 { result.removeFirst(excess) }
+        return result
     }
 
     // MARK: Aufräumen
 
     func remove(draftID: UUID) {
         cache[draftID] = nil
+        unwritable.remove(draftID)
         guard persists else { return }
-        try? FileManager.default.removeItem(at: fileURL(draftID))
+        let url = fileURL(draftID)
+        enqueue { try? FileManager.default.removeItem(at: url) }
     }
 
     /// Entfernt Verläufe gelöschter Entwürfe (auch per iCloud auf anderen Geräten gelöscht). Vorsichtig:
@@ -139,24 +182,83 @@ final class DraftHistoryStore {
     private func loaded(_ draftID: UUID) -> [DraftVersion] {
         if let cached = cache[draftID] { return cached }
         var list: [DraftVersion] = []
-        if persists, let data = try? Data(contentsOf: fileURL(draftID)),
-           let decoded = try? JSONDecoder().decode([DraftVersion].self, from: data) {
-            list = decoded
+        if persists {
+            let url = fileURL(draftID)
+            switch Self.read(url) {
+            case .missing:
+                break
+            case .intact(let versions):
+                list = versions
+            case .damaged(let recovered):
+                // Was sich retten ließ, bleibt; das Original wandert beiseite statt überschrieben zu werden.
+                list = recovered
+                if !Self.moveAside(url) { unwritable.insert(draftID) }
+            case .unreadable:
+                unwritable.insert(draftID)
+            }
         }
         cache[draftID] = list
         return list
     }
 
+    enum ReadResult: Equatable {
+        case missing, intact([DraftVersion]), damaged([DraftVersion]), unreadable
+    }
+
+    /// Liest einen Verlauf; einzelne kaputte Einträge fallen weg (lossy), statt alles zu verwerfen.
+    nonisolated static func read(_ url: URL) -> ReadResult {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return .missing }
+        guard let data = try? Data(contentsOf: url) else { return .unreadable }
+        return decode(data)
+    }
+
+    nonisolated static func decode(_ data: Data) -> ReadResult {
+        struct Lossy: Decodable {
+            let value: DraftVersion?
+            init(from decoder: any Decoder) throws { value = try? DraftVersion(from: decoder) }
+        }
+        guard let items = try? JSONDecoder().decode([Lossy].self, from: data) else { return .damaged([]) }
+        let decoded = items.compactMap(\.value)
+        // Doppelte IDs (alte/kaputte Datei) würden Listen in SwiftUI durcheinanderbringen – erste gewinnt.
+        var seen = Set<UUID>()
+        let versions = decoded.filter { seen.insert($0.id).inserted }
+        return decoded.count == items.count ? .intact(versions) : .damaged(versions)
+    }
+
+    /// Benennt eine beschädigte Datei in `<id>.corrupt-<Zeitstempel>.json` um. `false`, wenn das scheitert.
+    nonisolated static func moveAside(_ url: URL, now: Date = .now) -> Bool {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let target = url.deletingLastPathComponent()
+            .appending(path: "\(stem).corrupt-\(Int(now.timeIntervalSince1970)).json")
+        return (try? FileManager.default.moveItem(at: url, to: target)) != nil
+    }
+
     private func save(_ list: [DraftVersion], for draftID: UUID) {
-        guard persists else { return }
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(list)
-            try data.write(to: fileURL(draftID), options: .atomic)
-        } catch {
-            // Verlauf ist ein Sicherheitsnetz – ein Schreibfehler darf das Schreiben nicht stören.
+        guard persists, !unwritable.contains(draftID) else { return }
+        let directory = directory
+        let url = fileURL(draftID)
+        enqueue {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(list)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                // Verlauf ist ein Sicherheitsnetz – ein Schreibfehler darf das Schreiben nicht stören.
+            }
         }
     }
+
+    /// Datei-Arbeit im Hintergrund, streng nacheinander.
+    private func enqueue(_ work: @escaping @Sendable () -> Void) {
+        let previous = lastWrite
+        lastWrite = Task.detached(priority: .utility) {
+            await previous?.value
+            work()
+        }
+    }
+
+    /// Tests: wartet, bis alle Datei-Arbeiten erledigt sind.
+    func flush() async { await lastWrite?.value }
 
     private func fileURL(_ draftID: UUID) -> URL {
         directory.appending(path: "\(draftID.uuidString).json")

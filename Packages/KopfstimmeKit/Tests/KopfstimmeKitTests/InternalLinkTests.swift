@@ -138,4 +138,37 @@ struct InternalLinkTests {
         let result = InternalLinkSuggester.suggestions(for: text, title: nil, corpus: corpus)
         #expect(result.isEmpty, "\(result.map(\.anchor))")
     }
+
+    // MARK: Review-Befunde
+
+    @Test func handlesCRLFText() throws {
+        let crlf = markdown.replacingOccurrences(of: "\n", with: "\r\n")
+        let lf = InternalLinkSuggester.suggestions(for: markdown, title: nil, corpus: corpus)
+        #expect(InternalLinkSuggester.normalizeNewlines(crlf) == markdown)
+        #expect(!lf.isEmpty)
+        let result = InternalLinkSuggester.suggestions(for: crlf, title: nil, corpus: corpus)
+        let first = try #require(result.first, "CRLF darf den Text nicht zur geschützten Überschriftzeile machen")
+        #expect(first.postID == 1)
+        let inserted = try #require(InternalLinkSuggester.insert(first, into: crlf))
+        #expect(inserted.contains("[\(first.anchor)](https://blog.test/1/)"))
+        #expect(!inserted.contains("## [") && !inserted.contains("# ["), "nicht in Überschriften")
+    }
+
+    @Test func anchorDoesNotCrossEmphasis() {
+        let text = "Ich liebe meine **neue Siebträgermaschine** Espresso jeden Morgen."
+        let result = InternalLinkSuggester.suggestions(for: text, title: nil, corpus: corpus)
+        for s in result {
+            #expect(!s.anchor.contains("*"), "Anker darf keine Markdown-Zeichen enthalten: \(s.anchor)")
+            if let out = InternalLinkSuggester.insert(s, into: text) {
+                #expect(!out.contains("*]") && !out.contains("[*"))
+            }
+        }
+    }
+
+    @Test func escapesParenthesesAndSpacesInURL() throws {
+        let s = InternalLinkSuggestion(postID: 9, postTitle: "Klammer", url: URL(string: "https://blog.test/a_(b)/")!,
+                                       anchor: "Espresso", score: 1)
+        let out = try #require(InternalLinkSuggester.insert(s, into: "Mehr Espresso bitte."))
+        #expect(out == "Mehr [Espresso](https://blog.test/a_%28b%29/) bitte.")
+    }
 }

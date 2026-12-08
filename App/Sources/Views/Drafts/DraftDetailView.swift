@@ -60,11 +60,13 @@ struct DraftDetailView: View {
                 ToolbarItem(placement: .primaryAction) {
                     phaseMenu
                 }
+                #if os(macOS)
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Verlauf", systemImage: "clock.arrow.circlepath") { showHistory = true }
                         .help("Frühere Fassungen vergleichen und wiederherstellen")
                         .disabled(draft.markdown.nonEmpty == nil && !DraftHistoryStore.shared.hasVersions(for: draft.id))
                 }
+                #endif
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showInspector.toggle()
@@ -158,6 +160,10 @@ struct DraftDetailView: View {
                 guard let pending = touchTask else { return }
                 pending.cancel()
                 touch()
+                // Letzte Tipp-Pause nicht verlieren (gleiche Drosselung wie beim Tippen).
+                if !pipeline.isRunning, draft.modelContext != nil, !draft.isDeleted {
+                    DraftHistoryStore.shared.recordTyping(draft.markdown, for: draft.id)
+                }
             }
             .onChange(of: pipeline.step) { oldStep, newStep in
                 // Nach dem Schreiben die Details zeigen – Titel & Tags sind jetzt da.
@@ -216,6 +222,12 @@ struct DraftDetailView: View {
             }
             Divider()
             Button("Social-Teaser schreiben…", systemImage: "megaphone") { showsSocialTeasers = true }
+            #if os(iOS)
+            // Auf dem iPhone ist in der Symbolleiste kein Platz für einen eigenen Knopf (sonst Überlauf „…“,
+            // der die Umschaltung Text/Vorschau verdeckt) – der Verlauf hängt deshalb hier.
+            Divider()
+            Button("Versionsverlauf…", systemImage: "clock.arrow.circlepath") { showHistory = true }
+            #endif
         } label: {
             Label("Teilen", systemImage: "square.and.arrow.up")
         }

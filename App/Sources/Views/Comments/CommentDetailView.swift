@@ -101,7 +101,14 @@ struct CommentDetailView: View {
         } message: {
             Text(errorMessage ?? "")
         }
-        .onDisappear { suggestionTask?.cancel() }
+        .onAppear {
+            inbox.beginViewing(comment.id)
+            if let fresh = inbox.current(comment.id) { comment.status = fresh.status }
+        }
+        .onDisappear {
+            suggestionTask?.cancel()
+            inbox.endViewing(comment.id)
+        }
     }
 
     /// Bestätigung mit Vorschau des Sendetexts – und einer Warnung, falls fremde Links drinstehen

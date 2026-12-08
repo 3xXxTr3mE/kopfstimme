@@ -84,12 +84,15 @@ public enum SocialLimits {
     /// Mastodon zählt jeden Link pauschal mit 23 Zeichen.
     public static let mastodonURLLength = 23
 
-    /// Länge in Graphemen (wie Mastodon und Bluesky); bei Mastodon zählen Links (und der Platzhalter) 23.
+    /// Länge so, wie die Plattform zählt: Bluesky (und die übrigen Kanäle) in Graphemen; Mastodon in
+    /// Unicode-Codepoints, wie der Zähler im Mastodon-Webclient – ein Familien-Emoji zählt dort 7, nicht 1.
+    /// Das ist die strengere Zählung und hält den Teaser sicher unter dem Limit. Links (und der Platzhalter)
+    /// zählen bei Mastodon pauschal 23.
     public static func length(of text: String, for channel: SocialChannel) -> Int {
         guard channel == .mastodon else { return text.count }
-        var total = text.count
+        var total = text.unicodeScalars.count
         for range in linkRanges(in: text) {
-            total += mastodonURLLength - text[range].count
+            total += mastodonURLLength - text[range].unicodeScalars.count
         }
         return total
     }
@@ -105,6 +108,21 @@ public enum SocialLimits {
 
     /// Kürzt auf höchstens `limit` Zeichen: am liebsten an einem Satzende (wenn dabei mindestens
     /// die Hälfte übrig bleibt), sonst an einer Wortgrenze mit „…“.
+    /// Wie `shorten(_:toFit:)`, aber gemessen wie der Kanal zählt (Mastodon: Codepoints). Kürzt so lange
+    /// nach, bis die Kanal-Länge passt.
+    public static func shorten(_ text: String, toFit limit: Int, for channel: SocialChannel) -> String {
+        var budget = limit
+        var result = shorten(text, toFit: budget)
+        var measured = length(of: result, for: channel)
+        while budget > 0, measured > limit {
+            // Grapheme-Budget im Verhältnis verkleinern (ein Emoji kann viele Codepoints haben), mindestens um 1.
+            budget = min(budget - 1, budget * limit / measured)
+            result = shorten(text, toFit: budget)
+            measured = length(of: result, for: channel)
+        }
+        return budget > 0 ? result : ""
+    }
+
     public static func shorten(_ text: String, toFit limit: Int) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > limit else { return trimmed }
@@ -175,7 +193,7 @@ struct SocialTeasersWire: Decodable, Sendable, Equatable {
         let mastoTags = tags.prefix(4).joined(separator: " ")
         let mastoTail = "\n\n" + link + (mastoTags.isEmpty ? "" : "\n\n" + mastoTags)
         let mastoReserve = SocialLimits.length(of: mastoTail, for: .mastodon)
-        let mastoBody = SocialLimits.shorten(trim(mastodon), toFit: 500 - mastoReserve)
+        let mastoBody = SocialLimits.shorten(trim(mastodon), toFit: 500 - mastoReserve, for: .mastodon)
 
         // Bluesky: Text und Link (der Link zählt voll).
         let blueTail = "\n\n" + link

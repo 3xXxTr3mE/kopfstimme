@@ -66,16 +66,22 @@ struct HistoryView: View {
         }
     }
 
+    /// Je Fassung einzeln im Hintergrund – die Zeilen füllen sich nach und nach, statt alle auf die
+    /// langsamste zu warten.
     private func computeSummaries() async {
         let current = draft.markdown
-        let input = versions.map { ($0.id, $0.markdown) }
-        let result = await Task.detached(priority: .utility) {
-            Dictionary(uniqueKeysWithValues: input.map { id, text in
-                (id, TextDiff.summary(of: TextDiff.diff(from: current, to: text)))
-            })
-        }.value
-        guard !Task.isCancelled else { return }
-        summaries = result
+        var result: [UUID: TextDiff.Summary] = [:]
+        for version in versions {
+            if Task.isCancelled { return }
+            guard result[version.id] == nil else { continue }   // doppelte IDs aus einer alten Datei
+            let text = version.markdown
+            let summary = await Task.detached(priority: .utility) {
+                TextDiff.summary(of: TextDiff.diff(from: current, to: text))
+            }.value
+            if Task.isCancelled { return }
+            result[version.id] = summary
+            summaries[version.id] = summary
+        }
     }
 }
 

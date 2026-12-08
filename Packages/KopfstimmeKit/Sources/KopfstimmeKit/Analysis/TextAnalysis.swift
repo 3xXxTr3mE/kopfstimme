@@ -101,6 +101,9 @@ public struct TextAnalysis: Sendable, Hashable {
 
         var sentences: [String] = []
         for paragraph in paragraphs {
+            // Läuft im Task eines Aufrufers: Abgebrochen (z. B. weitergetippt) lohnt kein Weiterrechnen –
+            // das Ergebnis wird dann ohnehin verworfen.
+            if Task.isCancelled { return .empty }
             for unit in paragraph { sentences += self.sentences(in: unit) }
         }
         let sentenceWords = sentences.map(words(in:))
@@ -210,7 +213,18 @@ public struct TextAnalysis: Sendable, Hashable {
 
     private static let abbreviations: Set<String> = [
         "z", "b", "bzw", "usw", "ca", "etc", "nr", "dr", "prof", "vgl", "evtl", "ggf", "inkl", "max", "min",
-        "bspw", "sog", "u", "a", "d", "h", "s", "st", "str", "mio", "mrd", "jh", "zb", "dh", "ua", "uvm", "o"
+        "bspw", "sog", "st", "str", "mio", "mrd", "jh", "zb", "dh", "ua", "uvm", "uu", "va", "oä"
+    ]
+
+    /// Mehrteilige Abkürzungen aus Einzelbuchstaben („z. B.“) – ein einzelner Buchstabe allein („Vitamin C.“)
+    /// beendet dagegen den Satz.
+    private static let letterAbbreviations: Set<String> = [
+        "z b", "d h", "u a", "s o", "s u", "u u", "v a", "o ä", "u ä", "i d", "d r", "i a", "m e", "o g", "s a"
+    ]
+
+    private static let months: Set<String> = [
+        "januar", "jänner", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober",
+        "november", "dezember", "jan", "feb", "mär", "apr", "jun", "jul", "aug", "sep", "sept", "okt", "nov", "dez"
     ]
 
     /// Sätze eines Absatzes; Abkürzungen („z. B.“) und Ordnungszahlen („3. Dezember“) trennen nicht.
@@ -252,16 +266,49 @@ public struct TextAnalysis: Sendable, Hashable {
         while begin > 0, !chars[begin - 1].isWhitespace { begin -= 1 }
         let token = String(chars[begin..<index])
         guard !token.isEmpty else { return false }
-        if token.allSatisfy(\.isNumber) { return true }   // Ordnungszahl
+        let next = word(in: chars, from: index + 1)
+        // Ordnungszahl („3. Dezember“, „am 24. dachte“) – eine Jahreszahl oder Großschreibung danach beendet den Satz.
+        if token.allSatisfy(\.isNumber) {
+            guard token.count <= 2, let next, let first = next.first else { return false }
+            return first.isLowercase || months.contains(next.lowercased())
+        }
+        if token.count == 1, let letter = token.first, letter.isLetter {
+            let key = letter.lowercased()
+            if let next, next.count == 1, letterAbbreviations.contains(key + " " + next.lowercased()) { return true }
+            if let previous = letterBefore(chars, tokenStart: begin),
+               letterAbbreviations.contains(previous + " " + key) { return true }
+            return false
+        }
         let key = token.lowercased().replacingOccurrences(of: ".", with: "")
-        if token.count == 1, token.first?.isLetter == true { return true }
         return abbreviations.contains(key)
     }
+
+    /// Nächstes Wort ab `start` (ohne Satzzeichen am Ende), `nil` am Textende.
+    private static func word(in chars: [Character], from start: Int) -> String? {
+        var i = start
+        while i < chars.count, chars[i].isWhitespace { i += 1 }
+        var word = ""
+        while i < chars.count, chars[i].isLetter || chars[i].isNumber { word.append(chars[i]); i += 1 }
+        return word.isEmpty ? nil : word
+    }
+
+    /// Ein Einzelbuchstabe mit Punkt direkt vor dem Token („z.“ vor „B.“), klein geschrieben.
+    private static func letterBefore(_ chars: [Character], tokenStart: Int) -> String? {
+        var i = tokenStart - 1
+        while i >= 0, chars[i].isWhitespace { i -= 1 }
+        guard i >= 1, chars[i] == ".", chars[i - 1].isLetter else { return nil }
+        if i >= 2, !chars[i - 2].isWhitespace { return nil }
+        return chars[i - 1].lowercased()
+    }
+
+    /// Einmal gebaut statt je Wort (heißer Pfad: läuft bei jeder Tipp-Pause über den ganzen Text).
+    private static let wordTrimSet = CharacterSet.letters.union(.decimalDigits)
+        .union(CharacterSet(charactersIn: "-")).inverted
 
     /// Wörter = Buchstaben-/Ziffernfolgen (Bindestrich-Wörter zählen als eins).
     static func words(in sentence: String) -> [String] {
         sentence.split(whereSeparator: { $0.isWhitespace || $0 == "/" })
-            .map { $0.trimmingCharacters(in: CharacterSet.letters.union(.decimalDigits).union(CharacterSet(charactersIn: "-")).inverted) }
+            .map { $0.trimmingCharacters(in: wordTrimSet) }
             .filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }
     }
 

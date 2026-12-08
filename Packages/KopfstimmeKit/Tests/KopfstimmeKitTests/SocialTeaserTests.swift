@@ -14,6 +14,22 @@ struct SocialTeaserTests {
         #expect(SocialLimits.length(of: "👨‍👩‍👧 a\u{0308}", for: .bluesky) == 3)
     }
 
+    @Test func mastodonCountsCodepoints() {
+        // Familien-Emoji: ein Graphem, aber 7 Codepoints (4 Personen + 3 ZWJ) – Mastodons Zähler sieht 7.
+        let family = "👨‍👩‍👧‍👦"
+        #expect(SocialLimits.length(of: family, for: .bluesky) == 1)
+        #expect(SocialLimits.length(of: family, for: .mastodon) == 7)
+        #expect(SocialLimits.length(of: "\(family) \(url.absoluteString)", for: .mastodon) == 7 + 1 + 23)
+    }
+
+    @Test func shortenRespectsMastodonCodepoints() {
+        let family = "👨‍👩‍👧‍👦"
+        let text = String(repeating: "\(family) ", count: 100)   // 100 Grapheme-Paare, 800 Codepoints
+        let short = SocialLimits.shorten(text, toFit: 100, for: .mastodon)
+        #expect(SocialLimits.length(of: short, for: .mastodon) <= 100)
+        #expect(!short.isEmpty)
+    }
+
     @Test func mastodonCountsEveryURLAsTwentyThree() {
         let text = "Neu im Blog: \(url.absoluteString)"
         #expect(SocialLimits.length(of: text, for: .mastodon) == "Neu im Blog: ".count + 23)

@@ -68,6 +68,20 @@ struct TextAnalysisTests {
 
     // MARK: Sätze
 
+    @Test("Satzende nach Jahreszahl und Einzelbuchstabe trennt, Ordnungszahl und z. B. nicht")
+    func sentenceEndsAfterNumbersAndLetters() {
+        #expect(TextAnalysis.sentences(in: "Das war 2024. Dann kam der Winter.").count == 2)
+        #expect(TextAnalysis.sentences(in: "Ich nehme Vitamin C. Dann geht es los.").count == 2)
+        #expect(TextAnalysis.sentences(in: "Ich mag Vitamin A. Das hilft.").count == 2)
+        #expect(TextAnalysis.sentences(in: "Es war am 3. Dezember so kalt.").count == 1)
+        #expect(TextAnalysis.sentences(in: "Am 24. dachte ich daran.").count == 1)
+        #expect(TextAnalysis.sentences(in: "Nimm z. B. hier die Kamera.").count == 1)
+        #expect(TextAnalysis.sentences(in: "Das heißt d. h. alles und u. a. mehr, s. o. steht es.").count == 1)
+        #expect(TextAnalysis.sentences(in: "Nimm z.B. hier die Kamera.").count == 1)
+        #expect(TextAnalysis.sentences(in: "Es waren 12. Danach kamen mehr.").count == 2)
+        #expect(TextAnalysis.sentences(in: "Das war so. Dann ging es weiter.").count == 2)
+    }
+
     @Test("Sätze werden an Satzzeichen getrennt, Abkürzungen nicht")
     func sentenceSplitting() {
         let text = "Das ist z. B. ein Satz. Und noch einer! Wirklich? Am 3. Dezember ging es los … Ende"

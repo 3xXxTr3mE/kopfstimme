@@ -30,6 +30,7 @@ public enum InternalLinkSuggester {
     public static func suggestions(for markdown: String, title: String?, corpus: [WPPost],
                                    excludingPostID: Int? = nil, limit: Int = 5,
                                    minimumSimilarity: Double = 0.04) -> [InternalLinkSuggestion] {
+        let markdown = normalizeNewlines(markdown)
         guard limit > 0, !corpus.isEmpty,
               !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
 
@@ -70,7 +71,9 @@ public enum InternalLinkSuggester {
     }
 
     /// Setzt `[anchor](url)` an der ersten erlaubten Fundstelle (ganze Wörter). nil, wenn keine gefunden.
+    /// Zeilenenden im Ergebnis sind auf `\n` vereinheitlicht.
     public static func insert(_ suggestion: InternalLinkSuggestion, into markdown: String) -> String? {
+        let markdown = normalizeNewlines(markdown)
         let anchor = suggestion.anchor
         guard !anchor.isEmpty else { return nil }
         for segment in eligibleSegments(in: markdown) {
@@ -79,13 +82,27 @@ public enum InternalLinkSuggester {
                   let hit = markdown.range(of: anchor, range: start..<segment.upperBound) {
                 if isWordBoundary(markdown, before: hit.lowerBound), isWordBoundary(markdown, after: hit.upperBound) {
                     var result = markdown
-                    result.replaceSubrange(hit, with: "[\(anchor)](\(suggestion.url.absoluteString))")
+                    result.replaceSubrange(hit, with: "[\(anchor)](\(markdownDestination(suggestion.url)))")
                     return result
                 }
                 start = markdown.index(after: hit.lowerBound)
             }
         }
         return nil
+    }
+
+    /// CRLF und einzelnes CR → LF. In Swift ist „\r\n“ *ein* Character – `firstIndex(of: "\n")` fände es nicht.
+    static func normalizeNewlines(_ text: String) -> String {
+        guard text.unicodeScalars.contains("\r") else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    /// URL als Markdown-Linkziel: Klammern und Leerzeichen prozent-kodiert, damit der Link nicht abbricht.
+    static func markdownDestination(_ url: URL) -> String {
+        url.absoluteString
+            .replacingOccurrences(of: " ", with: "%20")
+            .replacingOccurrences(of: "(", with: "%28")
+            .replacingOccurrences(of: ")", with: "%29")
     }
 
     /// Normalisierte Schlüssel (Host ohne www + Pfad ohne Schrägstrich am Ende) aller URLs im Text.
@@ -191,7 +208,9 @@ public enum InternalLinkSuggester {
                 guard let substring else { return }
                 if let previousEnd {
                     let gap = text[previousEnd..<range.lowerBound]
-                    if gap.contains(where: { ".!?;:()\"„“–—".contains($0) }) {
+                    // Satzzeichen und Markdown-Zeichen trennen: Ein Anker über „**“, „_“, „`“ oder Klammern
+                    // hinweg ergäbe kaputtes Markdown.
+                    if gap.contains(where: { ".!?;:()\"„“–—*_`[]~".contains($0) }) {
                         if !current.isEmpty { runs.append(current) }
                         current = []
                     }

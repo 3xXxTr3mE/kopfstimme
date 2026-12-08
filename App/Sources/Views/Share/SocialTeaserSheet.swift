@@ -11,6 +11,8 @@ import AppKit
 struct SavedSocialTeasers: Codable, Equatable {
     var teasers: SocialTeasers
     var generatedAt: Date
+    /// So, wie Claude sie geliefert hat – um Handarbeit vor „Neu erzeugen“ zu erkennen (fehlt in alten Daten).
+    var original: SocialTeasers?
 }
 
 enum SocialTeaserStore {
@@ -44,6 +46,13 @@ struct SocialTeaserSheet: View {
     @State private var errorMessage: String?
     @State private var copiedChannel: SocialChannel?
     @State private var task: Task<Void, Never>?
+    /// Claudes letzte Fassung; weicht `teasers` davon ab, hast du von Hand nachgebessert.
+    @State private var original: SocialTeasers?
+    @State private var confirmsRegenerate = false
+    /// Entprelltes Speichern – nicht bei jedem Tastendruck in die UserDefaults schreiben.
+    @State private var persistTask: Task<Void, Never>?
+
+    private var hasManualEdits: Bool { teasers != nil && original != nil && teasers != original }
 
     /// Öffentlicher Link: erst, wenn der Post erschienen oder geplant ist – Entwurfs-Links sehen Leser nicht.
     private var publicLink: URL? {
@@ -74,7 +83,9 @@ struct SocialTeaserSheet: View {
                 }
                 if teasers != nil {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Neu erzeugen", systemImage: "arrow.clockwise") { generate() }
+                        Button("Neu erzeugen", systemImage: "arrow.clockwise") {
+                            if hasManualEdits { confirmsRegenerate = true } else { generate() }
+                        }
                             .disabled(isGenerating || !canGenerate)
                             .help("Alle Teaser neu schreiben lassen")
                     }
@@ -85,8 +96,19 @@ struct SocialTeaserSheet: View {
         .frame(minWidth: 520, idealWidth: 600, minHeight: 560, idealHeight: 720)
         #endif
         .onAppear(perform: load)
-        .onDisappear { task?.cancel() }
-        .onChange(of: teasers) { persist() }
+        .onDisappear {
+            task?.cancel()
+            persistTask?.cancel()
+            persist()
+        }
+        .onChange(of: teasers) { schedulePersist() }
+        .confirmationDialog("Teaser neu schreiben lassen?", isPresented: $confirmsRegenerate,
+                            titleVisibility: .visible) {
+            Button("Neu erzeugen", role: .destructive) { generate() }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Du hast die Teaser bearbeitet. Neu erzeugen ersetzt deine Änderungen.")
+        }
     }
 
     // MARK: Leerzustand
@@ -151,6 +173,7 @@ struct SocialTeaserSheet: View {
                 if let publicLink {
                     Button("Link zum Beitrag einsetzen", systemImage: "link") {
                         teasers = current.fillingLink(publicLink)
+                        original = original?.fillingLink(publicLink)
                         Announcer.announce("Link eingesetzt")
                     }
                 } else {
@@ -214,11 +237,22 @@ struct SocialTeaserSheet: View {
         guard teasers == nil, let saved = SocialTeaserStore.load(for: draft.id) else { return }
         teasers = saved.teasers
         generatedAt = saved.generatedAt
+        original = saved.original
+    }
+
+    private func schedulePersist() {
+        persistTask?.cancel()
+        persistTask = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            persist()
+        }
     }
 
     private func persist() {
         guard let teasers else { return }
-        SocialTeaserStore.save(SavedSocialTeasers(teasers: teasers, generatedAt: generatedAt ?? .now), for: draft.id)
+        SocialTeaserStore.save(SavedSocialTeasers(teasers: teasers, generatedAt: generatedAt ?? .now,
+                                                  original: original), for: draft.id)
     }
 
     private func generate() {
@@ -260,6 +294,7 @@ struct SocialTeaserSheet: View {
     private func finish(with result: SocialTeasers, cost: Double) {
         if cost > 0 { draft.costUSD += cost }
         generatedAt = .now
+        original = result
         teasers = result
         isGenerating = false
         Announcer.announce("Teaser fertig")

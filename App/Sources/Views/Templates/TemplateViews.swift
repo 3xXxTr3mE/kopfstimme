@@ -121,12 +121,12 @@ struct TemplateManagerView: View {
                     TemplateRow(template: template)
                         .contextMenu {
                             Button("Als eigene Vorlage kopieren", systemImage: "plus.square.on.square") {
-                                editing = store.duplicate(template)
+                                editing = store.makeCopy(of: template)
                             }
                         }
                         .swipeActions {
                             Button("Kopieren", systemImage: "plus.square.on.square") {
-                                editing = store.duplicate(template)
+                                editing = store.makeCopy(of: template)
                             }
                             .tint(.accentColor)
                         }
@@ -232,7 +232,7 @@ struct TemplateEditorView: View {
                 } header: {
                     Text("Thema")
                 } footer: {
-                    Text("Steht als Hinweis im leeren Thema-Feld.")
+                    Text("Steht in der Vorlagen-Auswahl unter dem Namen – als Erinnerung, worum es in so einem Post geht.")
                 }
                 Section {
                     TextEditor(text: $template.notesScaffold)

@@ -18,8 +18,14 @@ final class CommentInbox {
     private(set) var errorMessage: String?
     /// Der letzte Fehler war ein Rechteproblem (z. B. Rolle „Autor“).
     private(set) var lacksPermission = false
+    /// Zuletzt erfolgreich geladene Seite.
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var lastCountRefresh: Date?
+    /// Jede Abfrage bekommt eine Nummer; nur die jüngste darf Liste, Seite und `isLoading` setzen.
+    @ObservationIgnored private var generation = 0
+    /// Kommentare, deren Detail gerade offen ist: Sie bleiben in der Liste, auch wenn sie nach einer
+    /// Moderation nicht mehr zum Filter passen – sonst springt das Detail weg und ein Antworttext ginge verloren.
+    @ObservationIgnored private var viewingIDs: Set<Int> = []
 
     /// Demo-Modus: Beispielkommentare ohne Netz.
     private var isDemo: Bool { DemoData.isActive }
@@ -27,43 +33,48 @@ final class CommentInbox {
     // MARK: Laden
 
     func reload(using app: AppModel) async {
-        page = 1
-        await load(using: app, append: false)
+        await load(using: app, page: 1, append: false)
     }
 
     func loadMore(using app: AppModel) async {
         guard hasMore, !isLoading else { return }
-        page += 1
-        await load(using: app, append: true)
+        await load(using: app, page: page + 1, append: true)
     }
 
-    private func load(using app: AppModel, append: Bool) async {
+    private func load(using app: AppModel, page requestedPage: Int, append: Bool) async {
+        generation += 1
+        let token = generation
         if isDemo {
             comments = DemoComments.all.filter { filter == .all || $0.status == (filter == .pending ? .hold : .approved) }
             pendingCount = DemoComments.all.filter { $0.status == .hold }.count
             hasMore = false
             errorMessage = nil
+            page = 1
+            isLoading = false
             return
         }
         guard let wordpress = app.wordpress else {
             comments = []
             pendingCount = nil
+            isLoading = false
             return
         }
         isLoading = true
-        defer { isLoading = false }
+        defer { if token == generation { isLoading = false } }
         let requested = filter
         do {
-            let result = try await wordpress.fetchComments(filter: requested, page: page, perPage: 30)
-            guard requested == filter else { return }
+            let result = try await wordpress.fetchComments(filter: requested, page: requestedPage, perPage: 30)
+            // Eine neuere Abfrage (Neu laden, anderer Filter) hat übernommen – dieses Ergebnis verwerfen.
+            guard token == generation, requested == filter else { return }
             comments = append ? comments + result.comments.filter { new in !comments.contains { $0.id == new.id } }
                               : result.comments
-            hasMore = page < result.totalPages
+            page = requestedPage
+            hasMore = requestedPage < result.totalPages
             if requested == .pending { pendingCount = result.total }
             errorMessage = nil
             lacksPermission = false
         } catch {
-            guard !(error is CancellationError) else { return }
+            guard token == generation, !(error is CancellationError) else { return }
             lacksPermission = WPComment.isPermissionError(error)
             errorMessage = lacksPermission
                 ? "WordPress lässt dein Konto keine Kommentare verwalten. Dafür braucht der verbundene Benutzer die Rolle „Redakteur“ oder „Administrator“."
@@ -118,19 +129,53 @@ final class CommentInbox {
         applyLocally(comment, status: .trash)
     }
 
-    /// Nach einer Moderation: aus der Liste nehmen, wenn er nicht mehr zum Filter passt, Plakette anpassen.
+    /// Nach einer Moderation: Status übernehmen, Plakette anpassen und – außer das Detail ist offen – aus der
+    /// Liste nehmen, wenn er nicht mehr zum Filter passt.
     private func applyLocally(_ comment: WPComment, status: WPCommentStatus) {
-        let wasPending = comment.status == .hold
-        if let index = comments.firstIndex(where: { $0.id == comment.id }) {
-            let stays: Bool = switch filter {
-            case .pending: status == .hold
-            case .approved: status == .approved
-            case .all: status == .hold || status == .approved
+        let index = comments.firstIndex { $0.id == comment.id }
+        let oldStatus = index.map { comments[$0].status } ?? comment.status
+        if let index {
+            if Self.matches(status, filter) || viewingIDs.contains(comment.id) {
+                comments[index].status = status
+            } else {
+                comments.remove(at: index)
             }
-            if stays { comments[index].status = status } else { comments.remove(at: index) }
         }
-        if wasPending, status != .hold, let count = pendingCount { pendingCount = max(count - 1, 0) }
+        if let count = pendingCount {
+            pendingCount = max(count + Self.pendingDelta(from: oldStatus, to: status), 0)
+        }
     }
+
+    /// Wie sich die Zahl ausstehender Kommentare durch einen Statuswechsel ändert.
+    nonisolated static func pendingDelta(from old: WPCommentStatus, to new: WPCommentStatus) -> Int {
+        switch (old == .hold, new == .hold) {
+        case (true, false): -1
+        case (false, true): 1
+        default: 0
+        }
+    }
+
+    nonisolated static func matches(_ status: WPCommentStatus, _ filter: WPCommentFilter) -> Bool {
+        switch filter {
+        case .pending: status == .hold
+        case .approved: status == .approved
+        case .all: status == .hold || status == .approved
+        }
+    }
+
+    /// Detail geöffnet: Zeile bleibt stehen, bis es wieder zu ist.
+    func beginViewing(_ id: Int) { viewingIDs.insert(id) }
+
+    /// Detail geschlossen: Passt der Kommentar nicht mehr zum Filter, verschwindet er jetzt aus der Liste.
+    func endViewing(_ id: Int) {
+        viewingIDs.remove(id)
+        if let index = comments.firstIndex(where: { $0.id == id }), !Self.matches(comments[index].status, filter) {
+            comments.remove(at: index)
+        }
+    }
+
+    /// Aktueller Stand eines Kommentars aus der Liste (nach Moderationen).
+    func current(_ id: Int) -> WPComment? { comments.first { $0.id == id } }
 
     /// Eltern-Kommentar aus der geladenen Liste (für den Gesprächskontext).
     func parent(of comment: WPComment) -> WPComment? {
@@ -146,6 +191,9 @@ final class CommentInbox {
         lacksPermission = false
         hasMore = false
         page = 1
+        generation += 1
+        isLoading = false
+        viewingIDs = []
     }
 }
 

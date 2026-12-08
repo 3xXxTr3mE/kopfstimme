@@ -30,10 +30,15 @@ struct ReadabilitySection: View {
                 guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
             }
             let text = markdown
-            let result = await Task.detached(priority: .utility) { TextAnalysis.analyze(markdown: text) }.value
+            // Strukturiert statt `Task.detached`: Ein Abbruch (neuer Text) erreicht die Analyse und stoppt sie.
+            let result = await Self.analyze(text)
             guard !Task.isCancelled else { return }
             analysis = result
         }
+    }
+
+    @concurrent nonisolated private static func analyze(_ text: String) async -> TextAnalysis {
+        TextAnalysis.analyze(markdown: text)
     }
 
     // MARK: Zeilen

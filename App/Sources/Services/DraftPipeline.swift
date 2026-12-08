@@ -179,16 +179,18 @@ final class DraftPipeline {
     /// also mit „Rückgängig“.
     func applyEdit(_ markdown: String) {
         guard !isRunning, isDraftAlive, markdown != draft.markdown else { return }
-        rememberForUndo()
+        rememberForUndo(label: "Vor dem Verlinken")
         draft.markdown = markdown
         draft.updatedAt = .now
         programmaticMarkdown = markdown
     }
 
     /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
-    private func rememberForUndo() {
+    /// `label`: Anlass im Versionsverlauf – ohne Angabe passend zum laufenden Schritt.
+    private func rememberForUndo(label: String? = nil) {
         // Zusätzlich in den Versionsverlauf (lokal, siehe `DraftHistoryStore`).
-        DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .own, label: Self.historyLabel(before: step))
+        DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .own,
+                                        label: label ?? Self.historyLabel(before: step))
         draft.previousMarkdown = draft.markdown
         undoAIMarkdown = draft.aiMarkdown
         isRedoAvailable = false
@@ -219,13 +221,11 @@ final class DraftPipeline {
         }
     }
 
-    nonisolated static func historyLabel(after step: Step) -> String? {
-        switch step {
-        case .writing: "Claude hat geschrieben"
-        case .critiquing: "Nach dem Stil-Check"
-        case .rewriting: "Umgeschrieben"
-        default: nil
-        }
+    /// Sichert eine **vollständige** KI-Fassung im Verlauf. Abbrüche, Fehler und abgeschnittene Texte nie –
+    /// die gelten nicht als „Claude hat geschrieben“.
+    private func recordAIVersion(_ label: String) {
+        guard isDraftAlive else { return }
+        DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .ai, label: label)
     }
 
     // MARK: Ablauf
@@ -259,9 +259,6 @@ final class DraftPipeline {
     }
 
     private func finish() {
-        if isDraftAlive, let label = Self.historyLabel(after: step) {
-            DraftHistoryStore.shared.record(draft.markdown, for: draft.id, kind: .ai, label: label)
-        }
         step = .idle
         progressText = ""
         task = nil
@@ -464,6 +461,8 @@ final class DraftPipeline {
         settleWriting(text: text, previousPhase: previousPhase)
         // Abgeschnitten: Text behalten, aber nicht als fertig behandeln (kein Stil-Check auf einem Torso).
         if stopReason == StopReason.maxTokens { throw AppError.draftTruncated }
+        // Claudes Rohfassung – bleibt im Verlauf, auch wenn der Stil-Check sie gleich überarbeitet.
+        recordAIVersion("Claude hat geschrieben")
 
         // Der Stil-Check ist eine Kür: Scheitert er, ist der Text trotzdem fertig – Metadaten kommen trotzdem.
         var styleCheckWarning: String?
@@ -529,6 +528,7 @@ final class DraftPipeline {
             draft.markdown = revised
             // Neue KI-Fassung = neue Lern-Basis; sonst hielte das Lernen Claudes Änderungen für deine.
             draft.aiMarkdown = revised
+            recordAIVersion("Nach dem Stil-Check")
         }
     }
 
@@ -580,6 +580,7 @@ final class DraftPipeline {
                 draft.aiMarkdown = draft.markdown
             }
         }
+        recordAIVersion("Umgeschrieben")
     }
 
     /// „Als Entwurf an WordPress“ – darf nie einen inzwischen veröffentlichten/geplanten Post zurückholen.

@@ -64,7 +64,7 @@ Beim ersten Start:
 - **Lesbarkeit** (Details → „Lesbarkeit“): Amstad-Index mit Ampel, Sätze und Ø-Satzlänge, Absätze; aufklappbar lange
   Sätze (> 25 Wörter), Füllwörter, nahe Wortwiederholungen und Passiv. Rechnet entprellt im Hintergrund.
   Kit: `Analysis/TextAnalysis.swift`, App: `App/Sources/Views/Inspector/ReadabilitySection.swift`.
-- **Verlauf** (Symbolleiste „…“ → Verlauf, Mac: Post → Versionsverlauf… ⌥⌘Y): Kopfstimme sichert den Text vor und
+- **Verlauf** (iPhone/iPad: Teilen-Menü → Versionsverlauf…, Mac: Symbolleiste „Verlauf“ bzw. Post → Versionsverlauf… ⌥⌘Y): Kopfstimme sichert den Text vor und
   nach jedem Schreiben, Stil-Check und Umschreiben, vor dem Wiederherstellen und beim Tippen höchstens alle 10 Minuten
   (ab 15 geänderten Wörtern). Je Fassung farbiger Wort-Vergleich mit dem aktuellen Text, „Wiederherstellen“ sichert
   vorher den aktuellen Stand, „Rückgängig“ holt ihn zurück. Gespeichert nur auf dem Gerät
