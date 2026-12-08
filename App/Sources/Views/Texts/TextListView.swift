@@ -41,9 +41,15 @@ struct TextListView: View {
                 EditorialCalendarView(selection: pushSelection)
                     // Neben vier Knöpfen passt „Redaktionsplan“ nicht groß in die Zeile.
                     .toolbarTitleDisplayMode(.inline)
+                    .background(Paper.ground)
             } else {
                 list
                     .navigationTitle("Texte")
+                    #if os(iOS)
+                    // Großer Titel steht als Serifen-Zeile in der Liste (Papier-Look); oben bleibt Platz für den
+                    // Umschalter Liste ⇄ Kalender. Der Zurück-Knopf im Text heißt trotzdem „Texte“.
+                    .toolbarTitleDisplayMode(selection == nil ? .inline : .automatic)
+                    #endif
                     .modifier(TextSearchModifier(text: $searchText))
             }
         }
@@ -145,13 +151,29 @@ struct TextListView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(selection == nil ? Paper.ground : Paper.margin)
         .overlay {
             if groups.isEmpty { emptyState.centeredClearOfFold() }
         }
     }
 
+    /// iPhone: Zeilen als Papierkarten. In der Seitenleiste (iPad/Mac) bleibt die System-Auswahl sichtbar.
+    private var usesCards: Bool { selection == nil }
+
     @ViewBuilder
     private func listBody(_ groups: [(Maturity, [Draft])], tagged: Bool) -> some View {
+        #if os(iOS)
+        if usesCards {
+            Text("Texte")
+                .font(Paper.largeTitle)
+                .foregroundStyle(Paper.ink)
+                .accessibilityAddTraits(.isHeader)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+                .listRowSeparator(.hidden)
+        }
+        #endif
         storageSection
         commentsHint
         ForEach(groups, id: \.0) { maturity, drafts in
@@ -159,7 +181,7 @@ struct TextListView: View {
             Section {
                 if !isCollapsed {
                     ForEach(drafts) { draft in
-                        row(for: draft, tagged: tagged)
+                        row(for: draft, tagged: tagged, compact: maturity == .note)
                     }
                 }
             } header: {
@@ -170,9 +192,11 @@ struct TextListView: View {
 
     private func sectionHeader(_ maturity: Maturity, count: Int, collapsible: Bool) -> some View {
         HStack(spacing: 6) {
-            Label(maturity.label, systemImage: maturity.symbol)
+            Text(maturity.label)
+                .paperLabelStyle()
             Text("\(count)")
-                .foregroundStyle(.secondary)
+                .font(Paper.label)
+                .foregroundStyle(Paper.inkSecondary)
                 .monospacedDigit()
             if collapsible {
                 Spacer(minLength: 8)
@@ -180,6 +204,7 @@ struct TextListView: View {
                     withAnimation(reduceMotion ? nil : .snappy) { showsOnline.toggle() }
                 } label: {
                     Image(systemName: "chevron.right")
+                        .foregroundStyle(Paper.accent)
                         .rotationEffect(.degrees(showsOnline || !searchText.trimmed.isEmpty ? 90 : 0))
                         .frame(minWidth: 44, minHeight: 32)
                         .contentShape(Rectangle())
@@ -193,10 +218,10 @@ struct TextListView: View {
     }
 
     @ViewBuilder
-    private func row(for draft: Draft, tagged: Bool) -> some View {
+    private func row(for draft: Draft, tagged: Bool, compact: Bool) -> some View {
         Group {
             if tagged {
-                TextRow(draft: draft)
+                TextRow(draft: draft, compact: compact)
             } else {
                 // Über `pushedDraft` statt `NavigationLink(value:)`: So weiß die App, welcher Text offen ist,
                 // und öffnet ihn nach dem Auf-/Zuklappen des Duo in der anderen Ansicht wieder.
@@ -204,7 +229,7 @@ struct TextListView: View {
                     pushedDraft = draft
                 } label: {
                     HStack(spacing: 8) {
-                        TextRow(draft: draft)
+                        TextRow(draft: draft, compact: compact)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.forward")
                             .font(.footnote.weight(.semibold))
@@ -217,7 +242,7 @@ struct TextListView: View {
             }
         }
         .modifier(DraggableUnlessLive(draft: draft))
-        .listRowBackground(highlightedID == draft.id ? Color.accentColor.opacity(0.18) : nil)
+        .listRowBackground(highlightedID == draft.id ? Paper.inserted : (usesCards ? Paper.card : nil))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 delete(draft)
@@ -260,17 +285,17 @@ struct TextListView: View {
                     HStack(spacing: 10) {
                         Label(count == 1 ? "1 Kommentar wartet" : "\(count) Kommentare warten",
                               systemImage: "bubble.left.and.text.bubble.right")
-                            .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                     }
+                    .foregroundStyle(Paper.ground)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Öffnet die Kommentare")
+                .listRowBackground(Paper.ink)
             }
         }
     }
@@ -334,7 +359,39 @@ struct TextListView: View {
                 Label("Einstellungen", systemImage: "gearshape")
             }
         }
+        if selection == nil {
+            // iPhone: Umschalter in der Mitte wie im Entwurf „Mischung · Texte“.
+            ToolbarItem(placement: .principal) {
+                Picker("Ansicht", selection: calendarBinding) {
+                    Text("Liste").tag(false)
+                    Text("Kalender").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+        } else {
+            calendarToggle
+        }
+        #else
+        calendarToggle
         #endif
+        ToolbarItem(placement: .primaryAction) {
+            // Tippen = leeres Blatt, gedrückt halten bzw. Pfeil = aus Vorlage.
+            Menu {
+                Button("Leeres Blatt", systemImage: "square.and.pencil") { createText() }
+                Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
+            } label: {
+                Label("Neuer Text", systemImage: "plus")
+            } primaryAction: {
+                createText()
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Paper.accent)
+            .help("Neuer Text (⌘N) – gedrückt halten für Vorlagen")
+        }
+    }
+
+    private var calendarToggle: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
                 withAnimation(reduceMotion ? nil : .snappy) { rootSelection.showsCalendar.toggle() }
@@ -344,18 +401,11 @@ struct TextListView: View {
             }
             .help(rootSelection.showsCalendar ? "Zurück zur Liste" : "Redaktionsplan als Kalender")
         }
-        ToolbarItem(placement: .primaryAction) {
-            // Tippen = leeres Blatt, gedrückt halten bzw. Pfeil = aus Vorlage.
-            Menu {
-                Button("Leeres Blatt", systemImage: "square.and.pencil") { createText() }
-                Button("Aus Vorlage …", systemImage: "doc.on.doc") { picksTemplate = true }
-            } label: {
-                Label("Neuer Text", systemImage: "square.and.pencil")
-            } primaryAction: {
-                createText()
-            }
-            .help("Neuer Text (⌘N) – gedrückt halten für Vorlagen")
-        }
+    }
+
+    private var calendarBinding: Binding<Bool> {
+        Binding(get: { rootSelection.showsCalendar },
+                set: { value in withAnimation(reduceMotion ? nil : .snappy) { rootSelection.showsCalendar = value } })
     }
 
     // MARK: Öffnen & Anlegen
@@ -563,6 +613,8 @@ extension Draft {
 /// Eine Zeile: ggf. Foto, Titel, Ausschnitt und das passende Datum (geändert, vorgemerkt, erscheint, erschienen).
 struct TextRow: View {
     let draft: Draft
+    /// Notizen: kompakter, ohne Vorschau.
+    var compact = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -574,9 +626,10 @@ struct TextRow: View {
         rowLayout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
-                    .font(.headline)
+                    .font(compact ? .body : Paper.body(.headline).weight(.semibold))
+                    .foregroundStyle(Paper.ink)
                     .lineLimit(isLarge ? 6 : 2)
-                if !preview.isEmpty {
+                if !compact, !preview.isEmpty {
                     Text(preview)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -588,13 +641,22 @@ struct TextRow: View {
                     .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let chip = scheduleChip {
+                Text(chip)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Paper.accentDeep)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Paper.inserted, in: .rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
             // Nur ein echtes Foto als Vorschau – ein Platzhaltersymbol trug keine Information.
             if let image = draft.firstImage {
                 AttachmentThumb(attachment: image, size: 48)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, compact ? 2 : 4)
         // Mindesthöhe: Eine frisch eingefügte Zeile darf nie als schmaler Streifen erscheinen.
         .frame(minHeight: 44)
         // Eine Zeile = ein VoiceOver-Element: „Titel, Ausschnitt, vor 2 Stunden“.
@@ -621,6 +683,14 @@ struct TextRow: View {
                 Label("In WordPress", systemImage: "tray.and.arrow.up")
             }
         }
+    }
+
+    /// Datums-Chip für in WordPress Geplantes: „Fr., 09:00“.
+    private var scheduleChip: String? {
+        if draft.phase == .scheduled, let date = draft.scheduledAt {
+            return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        }
+        return nil
     }
 
     /// Geplant: wann er erscheint. Veröffentlicht: wann er erschienen ist. Sonst: zuletzt geändert.
