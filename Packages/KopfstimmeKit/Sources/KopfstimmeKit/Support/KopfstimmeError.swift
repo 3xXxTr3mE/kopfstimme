@@ -19,6 +19,10 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
     case siteMismatch(expected: String, actual: String)
     /// „Kopf ausleeren“ ohne Gedanken (leer oder nur Leerzeichen) – es wurde nichts an Claude geschickt.
     case noThoughts
+    /// Co-Autor: Die markierte Stelle steht nicht (mehr) im Text – es wurde nichts ersetzt.
+    case passageNotFound
+    /// Co-Autor: Die Antwort ist leer oder passt nicht zum Auftrag (z. B. viel kürzer als der Text) – nichts ersetzt.
+    case implausibleResult(String)
 
     public var errorDescription: String? {
         switch self {
@@ -78,6 +82,10 @@ public enum KopfstimmeError: Error, LocalizedError, Sendable, Equatable {
             return "Die Freigabe kam von „\(actual)“, angefragt war aber „\(expected)“. Aus Sicherheitsgründen hab ich nichts gespeichert."
         case .noThoughts:
             return "Da steht noch nichts. Tipp oder sprich erst ein paar Gedanken ein."
+        case .passageNotFound:
+            return "Die markierte Stelle hat sich inzwischen geändert. Markier sie bitte noch mal."
+        case .implausibleResult(let detail):
+            return "Claudes Vorschlag sah nicht vollständig aus, deshalb hab ich nichts geändert. \(detail)"
         }
     }
 }

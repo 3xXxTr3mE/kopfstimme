@@ -33,8 +33,11 @@ public enum TextDiff {
     public static let maxEditDistance = 1500
 
     public static func diff(from old: String, to new: String) -> [Segment] {
-        let a = tokens(old)
-        let b = tokens(new)
+        diff(tokens: tokens(old), tokens(new))
+    }
+
+    /// Vergleich vorgefertigter Einheiten (z. B. exakte Wort-/Leerraum-Einheiten für `SuggestionReview`).
+    static func diff(tokens a: [Token], _ b: [Token]) -> [Segment] {
         var prefix = 0
         while prefix < a.count, prefix < b.count, a[prefix].key == b[prefix].key { prefix += 1 }
         var suffix = 0
