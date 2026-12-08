@@ -150,7 +150,7 @@ macOS, iOS Release → Commit, Push, TestFlight iOS + Mac. Nie zur Prüfung einr
    Vorschlags-Ansicht mit absatzweisem Übernehmen.
 3. **Diktat und Nachfragen** – Mikrofon in der Leiste, Einbauen des Gesprochenen, Fragekarten.
 4. **Prüfen und Veröffentlichen** – die beiden Blätter, Teaser danach, alter Inspector entfällt.
-5. **Formatierter Editor** – Markdown formatiert anzeigen; Rückfall: Umschalter Text/Vorschau.
+5. **Formatierter Editor** – Markdown formatiert anzeigen; Rückfall: Umschalter Text/Vorschau. **Umgesetzt (08.12.):** Editor formatiert live (`MarkdownSpans` im Kit), Markdown-Zeichen bleiben gedämpft sichtbar; Umschalter entfernt, Vorschau über „…“ bzw. ⌥⌘P mit „Zurück zum Text“.
 
 ## Design (entschieden 08.12.2026)
 

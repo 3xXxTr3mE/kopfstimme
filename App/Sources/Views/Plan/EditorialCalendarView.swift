@@ -497,10 +497,9 @@ private struct MonthGrid: View {
         LazyVGrid(columns: columns, spacing: 4) {
             ForEach(PlanCalendar.weekdaySymbols.indices, id: \.self) { index in
                 Text(PlanCalendar.weekdaySymbols[index])
-                    .font(.gotham(.caption, weight: .semibold))
                     // Wochenende per Farbe *und* Gewicht etwas zurückgenommen – aber nie unter `.secondary`.
+                    .font(.gotham(.caption, weight: index >= 5 ? .regular : .medium))
                     .foregroundStyle(.secondary)
-                    .fontWeight(index >= 5 ? .regular : .semibold)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel(PlanCalendar.weekdayNames[index])
             }

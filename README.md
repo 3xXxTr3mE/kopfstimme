@@ -189,7 +189,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoDump YES` | „Kopf ausleeren“: öffnet einen Text mit diktierten Gedanken, sortierten Angaben und zwei offenen Rückfragen; dazu ein Text nur mit unsortierten Gedanken (`-demoOpenTitle "Okay, also das mit"`) |
 | `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
 | `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
-| `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |
+| `-demoPreview YES` | mit `-demoOpen`: startet in der Vorschau (sonst über „…“ → Vorschau bzw. ⌥⌘P) |
 | `-demoSuggestion organize\|polish` | mit `-demoOpen`: Claudes Vorschlag (Ordnen bzw. Polieren) als Bleistift im Text |
 | `-demoQuestions YES` | mit `-demoOpen`: drei Fragen von Claude als Karten im Text (iPad/Mac mit offener Spalte: am Rand) |
 | `-demoContinue YES` | mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende |

@@ -653,7 +653,7 @@ struct TextRow: View {
         rowLayout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
-                    .font(compact ? .body : Paper.body(.headline).weight(.semibold))
+                    .font(compact ? .gotham(.body) : .gotham(.headline, weight: .medium))
                     .foregroundStyle(Paper.ink)
                     .lineLimit(isLarge ? 6 : 2)
                 if !compact, !preview.isEmpty {

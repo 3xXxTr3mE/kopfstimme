@@ -18,16 +18,11 @@ struct EditorView: View {
     /// „Ganz schreiben“ (mit Rückfrage beim Aufrufer).
     var onWriteWhole: () -> Void = {}
     var canWriteWhole = false
+    /// Vorschau statt Schreibfläche (aus dem „…“-Menü bzw. ⌥⌘P). Der Editor selbst ist bereits formatiert,
+    /// die Vorschau zeigt den Post so, wie er im Blog aussieht.
+    @Binding var showsPreview: Bool
 
     @Environment(AppModel.self) private var app
-
-    enum Mode: String, CaseIterable, Identifiable {
-        case text = "Text"
-        case preview = "Vorschau"
-        var id: String { rawValue }
-    }
-
-    @State private var mode: Mode = DemoData.showsPreview ? .preview : .text
     @Environment(\.displayFold) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frame: CGRect = .zero
@@ -73,9 +68,11 @@ struct EditorView: View {
         } second: {
             textPane
         } single: {
-            switch mode {
-            case .text: textPane
-            case .preview: LivePreview(draft: draft)
+            if showsPreview {
+                LivePreview(draft: draft)
+                    .overlay(alignment: .bottom) { backToTextButton }
+            } else {
+                textPane
             }
         }
         .background {
@@ -125,22 +122,24 @@ struct EditorView: View {
             dictate: { onDictate(nil, coAuthorFocus) }
         ))
         .focusedSceneValue(\.editorModeActions, isFoldSplit ? nil : EditorModeActions(
-            isPreview: mode == .preview,
-            toggle: { mode = mode == .text ? .preview : .text }
+            isPreview: showsPreview,
+            toggle: { showsPreview.toggle() }
         ))
-        .toolbar {
-            if !isFoldSplit {
-                ToolbarItem(placement: .principal) {
-                    Picker("Ansicht", selection: $mode) {
-                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                }
-                // Der Picker bringt sein eigenes Glas mit – sonst doppelter Rand.
-                .sharedBackgroundVisibility(.hidden)
-            }
+    }
+
+    /// Zurück aus der Vorschau – schwebend unten, wo sonst die Claude-Leiste sitzt.
+    private var backToTextButton: some View {
+        Button {
+            showsPreview = false
+        } label: {
+            Label("Zurück zum Text", systemImage: "pencil.line")
+                .font(.gotham(.callout, weight: .medium))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
         }
+        .buttonStyle(.glass)
+        .padding(.bottom, 20)
+        .keyboardShortcut(.escape, modifiers: [])
     }
 
     /// Ein anderes Gerät schreibt gerade an diesem Entwurf (per iCloud) – hier nur lesen.

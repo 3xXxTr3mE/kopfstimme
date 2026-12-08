@@ -26,6 +26,8 @@ struct DraftDetailView: View {
     @State private var showsSocialTeasers = false
     /// Versionsverlauf (lokal, siehe `DraftHistoryStore`).
     @State private var showHistory = false
+    /// Vorschau statt Schreibfläche (aus dem „…“-Menü).
+    @State private var showsPreview = DemoData.showsPreview
     /// „Als Vorlage speichern“ offen.
     @State private var savesAsTemplate = false
     /// Diktat in den Text (optional als Antwort auf eine Frage).
@@ -262,7 +264,8 @@ struct DraftDetailView: View {
                        onType: { typedAnswer = $0 },
                        onWriteWhole: { requestWrite(pipeline) },
                        canWriteWhole: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
-                           && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil))
+                           && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
+                       showsPreview: $showsPreview)
         }
         .background(Paper.ground)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
@@ -311,10 +314,14 @@ struct DraftDetailView: View {
     }
     #endif
 
-    /// Mehr-Menü „…“: Verlauf, Teilen, Social-Teaser, Als Vorlage speichern, Löschen.
+    /// Mehr-Menü „…“: Vorschau, Verlauf, Teilen, Social-Teaser, Als Vorlage speichern, Löschen.
     private var moreMenu: some View {
         let hasText = draft.markdown.nonEmpty != nil
         return Menu {
+            Button(showsPreview ? "Zurück zum Text" : "Vorschau", systemImage: showsPreview ? "pencil.line" : "eye") {
+                showsPreview.toggle()
+            }
+            .disabled(!hasText && !showsPreview)
             Button("Versionsverlauf…", systemImage: "clock.arrow.circlepath") { showHistory = true }
                 .disabled(!hasText && !DraftHistoryStore.shared.hasVersions(for: draft.id))
             if hasText {
@@ -344,7 +351,7 @@ struct DraftDetailView: View {
             Label("Mehr", systemImage: "ellipsis")
         }
         .accessibilityLabel("Mehr zum Text")
-        .help("Verlauf, Teilen, Social-Teaser, als Vorlage speichern, löschen")
+        .help("Vorschau, Verlauf, Teilen, Social-Teaser, als Vorlage speichern, löschen")
         .sheet(isPresented: $showsSocialTeasers) {
             SocialTeaserSheet(draft: draft)
                 .measuresDisplayFold()

@@ -102,7 +102,7 @@ struct SuggestionReviewView: View {
 
     private static func font(for paragraph: Paragraph) -> Font {
         switch paragraph.headingLevel {
-        case 1?, 2?: Paper.body(.title3).weight(.semibold)
+        case 1?, 2?: .gotham(.title3, weight: .bold)
         case .some: Paper.body(.headline)
         case nil: Paper.body()
         }
