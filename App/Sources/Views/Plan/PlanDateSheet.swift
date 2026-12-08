@@ -14,7 +14,9 @@ struct PlanDateSheet: View {
         self.initialDate = initialDate
         self.onConfirm = onConfirm
         let fallback = PlanCalendar.calendar.date(byAdding: .day, value: 1, to: .now) ?? .now
-        _date = State(initialValue: initialDate ?? fallback)
+        // Ein alter Termin in der Vergangenheit startet auf morgen – der Picker erlaubt nur Tage ab heute.
+        let start = initialDate.flatMap { PlanCalendar.isPast($0) ? nil : $0 } ?? fallback
+        _date = State(initialValue: start)
     }
 
     var body: some View {
@@ -26,10 +28,16 @@ struct PlanDateSheet: View {
                         .lineLimit(3)
                 }
                 Section {
-                    DatePicker("Erscheinen am", selection: $date, displayedComponents: [.date])
+                    DatePicker("Erscheinen am", selection: $date, in: PlanCalendar.calendar.startOfDay(for: .now)...,
+                               displayedComponents: [.date])
                         .datePickerStyle(.graphical)
+                        // Der Abschnittstitel ist das Label – sonst schiebt es auf dem Mac den Kalender zur Seite.
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
                         .environment(\.locale, PlanCalendar.locale)
                         .environment(\.calendar, PlanCalendar.calendar)
+                } header: {
+                    Text("Erscheinen am")
                 } footer: {
                     Text("Nur für deinen Redaktionsplan – in WordPress ändert sich dadurch nichts.")
                 }
@@ -63,6 +71,7 @@ struct PlanDateSheet: View {
         .presentationDetents([.large])
         #else
         .frame(minWidth: 380, minHeight: 520)
+        .presentationSizing(.form)
         #endif
     }
 }

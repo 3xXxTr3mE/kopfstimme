@@ -15,6 +15,9 @@ struct IdeasInboxView: View {
     @State private var planningDraft: Draft?
     @State private var pushedDraft: Draft?
     @FocusState private var captureFocused: Bool
+    @State private var isDictating = false
+    /// Idee, die gerade an einen Entwurf angehängt wird.
+    @State private var attachingIdea: Draft?
 
     private var ideas: [Draft] {
         allDrafts.filter(\.isIdea)
@@ -49,9 +52,20 @@ struct IdeasInboxView: View {
         .navigationTitle("Ideen")
         .sheet(item: $planningDraft) { draft in
             PlanDateSheet(title: draft.displayTitle, initialDate: draft.plannedDate) { date in
-                draft.plan(on: date)
+                draft.planAnnouncing(on: date)
             }
+            .measuresDisplayFold()
         }
+        .sheet(item: $attachingIdea) { idea in
+            AttachToDraftSheet(idea: idea) { target in
+                attach(idea, to: target)
+            }
+            .measuresDisplayFold()
+        }
+        .focusedSceneValue(\.ideaActions, IdeaActions(
+            newIdea: { captureFocused = true },
+            dictate: { isDictating = true }
+        ))
     }
 
     // MARK: Erfassen
@@ -59,7 +73,9 @@ struct IdeasInboxView: View {
     private var captureSection: some View {
         Section {
             HStack(spacing: 10) {
-                TextField("Was geht dir durch den Kopf?", text: $newIdea)
+                // Kurzer Platzhalter: Der lange wurde auf dem iPad abgeschnitten. Einzeilig, damit ↩ speichert.
+                TextField("Neue Idee", text: $newIdea, prompt: Text("Neue Idee…"))
+                    .labelsHidden()
                     .focused($captureFocused)
                     .submitLabel(.done)
                     .onSubmit(addFromField)
@@ -71,8 +87,8 @@ struct IdeasInboxView: View {
                 .disabled(newIdea.trimmed.isEmpty)
                 .accessibilityLabel("Idee speichern")
             }
-            VoiceCaptureButton(title: "Einsprechen") { transcript in
-                addIdea(transcript)
+            VoiceCaptureButton(title: "Einsprechen", isPresented: $isDictating) { transcript in
+                addIdea(transcript, spoken: true)
             }
         } footer: {
             Text("Ein Satz reicht. Ausarbeiten kannst du später.")
@@ -139,12 +155,19 @@ struct IdeasInboxView: View {
                 Label("Einplanen", systemImage: "calendar.badge.plus")
             }
             .tint(PlanEntry.Kind.planned.tint)
+            Button {
+                attachingIdea = draft
+            } label: {
+                Label("An Entwurf anhängen", systemImage: "arrow.turn.down.right")
+            }
+            .tint(.indigo)
         }
         .contextMenu {
             Button("Ausarbeiten", systemImage: "arrow.right.circle") { elaborate(draft) }
+            Button("An Entwurf anhängen…", systemImage: "arrow.turn.down.right") { attachingIdea = draft }
             Button("Einplanen", systemImage: "calendar.badge.plus") { planningDraft = draft }
             if draft.plannedDate != nil {
-                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.plan(on: nil) }
+                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.planAnnouncing(on: nil) }
             }
             Divider()
             Button("Löschen", systemImage: "trash", role: .destructive) { delete(draft) }
@@ -161,10 +184,12 @@ struct IdeasInboxView: View {
         captureFocused = true
     }
 
-    private func addIdea(_ text: String) {
-        guard let topic = text.trimmed.nonEmpty else { return }
-        let draft = Draft(phase: .idea, topic: topic)
+    private func addIdea(_ text: String, spoken: Bool = false) {
+        guard let full = text.trimmed.nonEmpty else { return }
+        // Lange Diktate nicht komplett ins Thema: kurzes Thema, der volle Text in die Stichpunkte.
+        let draft = spoken ? Draft.idea(fromTranscript: full) : Draft(phase: .idea, topic: full)
         context.insert(draft)
+        Announcer.announce("Idee gespeichert: \(draft.topic)")
     }
 
     /// Aus der Idee wird ein Briefing – und es geht direkt auf.
@@ -178,12 +203,39 @@ struct IdeasInboxView: View {
         }
     }
 
+    /// Gedanken, Notizen, Links und Fotos der Idee wandern in den Entwurf; die Idee verschwindet danach.
+    /// Zwei getrennte Speichervorgänge: erst das Übernehmen (Anhänge sind dann Kopien am Ziel), dann das Löschen –
+    /// so kann ein anderes Gerät beim iCloud-Abgleich nie per Cascade Anhänge mitlöschen.
+    private func attach(_ idea: Draft, to target: Draft) {
+        if selection?.wrappedValue == idea.id { selection?.wrappedValue = nil }
+        Task {
+            // Erst eine laufende Pipeline der Idee beenden, dann übernehmen – sonst schriebe sie hinterher hinein.
+            await app.discardPipeline(for: idea.id)
+            guard idea.modelContext != nil, !idea.isDeleted,
+                  target.modelContext != nil, !target.isDeleted else { return }
+            target.absorb(idea)
+            do {
+                try context.save()
+            } catch {
+                // Übernahme nicht gespeichert → Idee auf keinen Fall löschen.
+                Announcer.announce("Anhängen hat nicht geklappt – die Idee bleibt erhalten.")
+                return
+            }
+            context.delete(idea)
+            try? context.save()
+            Announcer.announce("Angehängt an „\(target.listTitle)“")
+        }
+    }
+
     private func delete(_ draft: Draft) {
         if selection?.wrappedValue == draft.id { selection?.wrappedValue = nil }
         Task {
             await app.discardPipeline(for: draft.id)
             guard draft.modelContext != nil, !draft.isDeleted else { return }
+            let draftID = draft.id
             context.delete(draft)
+            DraftHistoryStore.shared.remove(draftID: draftID)
+            SocialTeaserStore.remove(for: draftID)
         }
     }
 }
@@ -191,22 +243,31 @@ struct IdeasInboxView: View {
 /// Eine Idee: Text, wann sie kam und ggf. der vorgemerkte Tag.
 struct IdeaRow: View {
     let draft: Draft
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let metaLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: Phase.idea.symbol)
                 .foregroundStyle(Phase.idea.tint)
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(draft.displayTitle)
+                Text(draft.listTitle)
                     .font(.body)
-                    .lineLimit(3)
-                HStack(spacing: 8) {
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 8 : 3)
+                metaLayout {
                     Text(draft.createdAt, format: .relative(presentation: .named, unitsStyle: .wide))
                     if let planned = draft.plannedDate {
-                        Label(PlanCalendar.shortDay(planned), systemImage: "calendar")
-                            .foregroundStyle(PlanEntry.Kind.planned.tint)
+                        Label {
+                            Text(PlanCalendar.shortDay(planned))
+                                .foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: "calendar")
+                                .foregroundStyle(PlanEntry.Kind.planned.tint)
+                        }
                             .accessibilityLabel("Vorgemerkt für \(PlanCalendar.dayTitle(planned))")
                     }
                 }

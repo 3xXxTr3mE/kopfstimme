@@ -28,17 +28,35 @@ struct EditorialCalendarView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
-    @State private var mode: Mode = .month
+    /// Bleibt je Fenster erhalten – auch über Drehen, Zuklappen und Neustart hinweg.
+    @SceneStorage("plan.calendarMode") private var mode: Mode = .month
     @State private var month = PlanCalendar.startOfMonth(for: .now)
     @State private var selectedDay = PlanCalendar.calendar.startOfDay(for: .now)
     @State private var pushedDraft: Draft?
     @State private var planningDraft: Draft?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    /// Breite des Kalenders – ab `wideLayoutWidth` stehen Tagesliste und Ideen rechts neben dem Raster.
+    /// Mit Abstand zwischen Ein- und Ausschalten, damit das Umschalten nicht hin- und herpendelt.
+    @State private var isWide = false
+    /// Sichtbare Höhe der Monatsansicht (für die Zellenhöhe auf breiten Flächen).
+    @State private var viewportHeight: CGFloat = 0
+    private static let wideLayoutWidth: CGFloat = 760
+    private static let sideColumnWidth: CGFloat = 320
+
+    /// Bei Bedienungshilfen-Schriftgrößen passt kein Monatsraster – dann immer die Agenda.
+    private var usesAgendaOnly: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var effectiveMode: Mode { usesAgendaOnly ? .agenda : mode }
 
     var body: some View {
         let schedule = PlanSchedule(drafts: drafts, corpus: app.corpus)
         Group {
-            switch mode {
+            switch effectiveMode {
             case .month:
                 monthView(schedule)
             case .agenda:
@@ -47,74 +65,199 @@ struct EditorialCalendarView: View {
         }
         .navigationTitle("Redaktionsplan")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Picker("Ansicht", selection: $mode) {
-                    ForEach(Mode.allCases) { item in
-                        Image(systemName: item.symbol)
-                            .accessibilityLabel(item.title)
-                            .tag(item)
-                    }
+            if !usesAgendaOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    modeControl
                 }
-                .pickerStyle(.segmented)
-                .help("Monat oder Agenda")
             }
+        }
+        // Überfällige „geplante“ Posts in WordPress nachfragen, alten Post-Cache auffrischen.
+        .task { await app.refreshPlan(in: context) }
+        // Per .task statt onAppear: Beim Wechsel der Spaltenstruktur erscheint die Ansicht ggf. mehrfach.
+        .task {
+            if let demo = DemoData.calendarMode.flatMap(Mode.init(rawValue:)) { mode = demo }
         }
         .modifier(DraftPushDestination(isEnabled: selection == nil, item: $pushedDraft))
         .sheet(item: $planningDraft) { draft in
             PlanDateSheet(title: draft.displayTitle, initialDate: draft.plannedDate) { date in
-                draft.plan(on: date)
+                draft.planAnnouncing(on: date)
+            }
+            .measuresDisplayFold()
+        }
+    }
+
+    /// iPhone: ein Knopf, der umschaltet – ein segmentierter Picker bekäme in der Glas-Symbolleiste einen
+    /// doppelten Rand und drängt auf dem schmalen Außendisplay des Duo den Bereichs-Picker zusammen.
+    /// Mac/iPad behalten den Picker (dort ist Platz, und beide Optionen sind sichtbar).
+    @ViewBuilder
+    private var modeControl: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .compact {
+            let next: Mode = mode == .month ? .agenda : .month
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { mode = next }
+            } label: {
+                Label(next == .agenda ? "Als Agenda zeigen" : "Als Monat zeigen", systemImage: next.symbol)
+            }
+            .help(next == .agenda ? "Als Agenda zeigen" : "Als Monat zeigen")
+        } else {
+            modePicker
+        }
+        #else
+        modePicker
+        #endif
+    }
+
+    private var modePicker: some View {
+        Picker("Ansicht", selection: $mode) {
+            ForEach(Mode.allCases) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .labelStyle(.iconOnly)
+                    .tag(item)
             }
         }
+        .pickerStyle(.segmented)
+        // Sonst zieht sich der Picker in der breiten Detail-Symbolleiste (iPad) über die ganze Breite.
+        .fixedSize()
+        .help("Monat oder Agenda")
     }
 
     // MARK: Monat
 
     private func monthView(_ schedule: PlanSchedule) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                monthHeader
-                weekHint(schedule)
-                MonthGrid(month: month, schedule: schedule, selectedDay: selectedDay,
-                          onSelect: { selectedDay = $0 },
-                          onDrop: planDrop)
-                legend
-                dayAgenda(schedule)
-                unplannedIdeas
+            Group {
+                if isWide {
+                    // Breite Fläche (Mac, iPad quer): Raster links, gewählter Tag und Ideen als Spalte rechts –
+                    // wie in Kalender-Apps, statt alles untereinander in eine schmale Spalte zu stapeln.
+                    HStack(alignment: .top, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            monthHeader
+                            weekHint(schedule)
+                            monthGrid(schedule)
+                            legend
+                        }
+                        .frame(maxWidth: .infinity)
+                        Divider()
+                        VStack(alignment: .leading, spacing: 24) {
+                            dayAgenda(schedule)
+                            unplannedIdeas
+                        }
+                        .frame(width: Self.sideColumnWidth)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        monthHeader
+                        weekHint(schedule)
+                        monthGrid(schedule)
+                        legend
+                        dayAgenda(schedule)
+                        unplannedIdeas
+                    }
+                    .padding()
+                }
             }
-            .padding()
+        }
+        // Gemessen wird die ScrollView selbst – ihre Größe hängt nicht vom Inhalt ab, also keine Layout-Schleife.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            let wide = isWide ? size.width >= Self.wideLayoutWidth - 40 : size.width >= Self.wideLayoutWidth
+            if wide != isWide { isWide = wide }
+            if abs(size.height - viewportHeight) > 1 { viewportHeight = size.height }
+        }
+        // ⌘← / ⌘→ / ⌘T nur, solange der Plan den Fokus hat – im Texteditor bleiben die Kürzel beim Text.
+        .focusable()
+        .focusEffectDisabled()
+        .focusedValue(\.calendarActions, CalendarActions(
+            previousMonth: { shiftMonth(by: -1) },
+            nextMonth: { shiftMonth(by: 1) },
+            today: { showMonth(PlanCalendar.startOfMonth(for: .now)) }
+        ))
+    }
+
+    /// Breite Fläche (Mac, iPad quer): Zellen so hoch, dass das Raster die Höhe füllt – ohne Kopf, Hinweis und
+    /// Legende (~230 pt) auf sechs Wochenzeilen verteilt, zwischen 76 und 150 pt.
+    private var wideCellHeight: CGFloat {
+        guard viewportHeight > 0 else { return 76 }
+        return min(150, max(76, ((viewportHeight - 230) / 6).rounded(.down)))
+    }
+
+    private func monthGrid(_ schedule: PlanSchedule) -> some View {
+        MonthGrid(month: month, schedule: schedule, selectedDay: selectedDay,
+                  cellHeight: isWide ? wideCellHeight : 48,
+                  onSelect: { selectedDay = $0 },
+                  onDrop: planDrop)
+    }
+
+    /// Monatstitel mit Blättern. Passt beides nicht nebeneinander (schmale Spalte, große Schrift),
+    /// rutschen die Knöpfe unter den Titel – statt dass „Heute“ buchstabenweise umbricht.
+    private var monthHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                monthTitle
+                Spacer(minLength: 0)
+                monthNavigation
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                monthTitle
+                monthNavigation
+            }
         }
     }
 
-    private var monthHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(month.formatted(.dateTime.month(.wide).year().locale(PlanCalendar.locale)))
-                .font(.title2.bold())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button {
-                        shiftMonth(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .accessibilityLabel("Vorheriger Monat")
-                    Button("Heute") {
-                        showMonth(PlanCalendar.startOfMonth(for: .now))
-                    }
-                    .accessibilityHint("Springt zum aktuellen Monat")
-                    Button {
-                        shiftMonth(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .accessibilityLabel("Nächster Monat")
-                }
-                .buttonStyle(.glass)
-            }
+    private var monthTitle: some View {
+        Text(month.formatted(.dateTime.month(.wide).year().locale(PlanCalendar.locale)))
+            .font(.title2.bold())
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Mac: Steuergruppe wie in Kalender („‹ Heute ›“). iPhone/iPad: Glas-Knöpfe der Steuerebene.
+    private var monthNavigation: some View {
+        #if os(macOS)
+        ControlGroup {
+            monthButtons
         }
+        .controlGroupStyle(.navigation)
+        .fixedSize()
+        #else
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                monthButtons
+            }
+            .buttonStyle(.glass)
+        }
+        .fixedSize()
+        #endif
+    }
+
+    @ViewBuilder
+    private var monthButtons: some View {
+        Button {
+            shiftMonth(by: -1)
+        } label: {
+            Label("Vorheriger Monat", systemImage: "chevron.left")
+                .labelStyle(.iconOnly)
+        }
+        .help("Vorheriger Monat (⌘←)")
+        Button {
+            showMonth(PlanCalendar.startOfMonth(for: .now))
+        } label: {
+            Text("Heute")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityHint("Springt zum aktuellen Monat")
+        .help("Heute (⌘T)")
+        Button {
+            shiftMonth(by: 1)
+        } label: {
+            Label("Nächster Monat", systemImage: "chevron.right")
+                .labelStyle(.iconOnly)
+        }
+        .help("Nächster Monat (⌘→)")
     }
 
     @ViewBuilder
@@ -135,9 +278,7 @@ struct EditorialCalendarView: View {
         FlowLayout(spacing: 14) {
             ForEach(PlanEntry.Kind.allCases, id: \.self) { kind in
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(kind.tint)
-                        .frame(width: 8, height: 8)
+                    PlanKindMarker(kind: kind, size: 8)
                     Text(kind.label)
                 }
                 .font(.caption)
@@ -179,13 +320,24 @@ struct EditorialCalendarView: View {
                 Text("Ideen ohne Termin")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if PlanCalendar.isPast(selectedDay) {
+                        Text("Wähl im Kalender einen Tag ab heute, um eine Idee vorzumerken.")
+                    } else {
+                        #if os(macOS)
+                        Text("Zieh eine Idee auf einen Tag – oder klick sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        #else
+                        Text("Zieh eine Idee auf einen Tag – oder tipp sie an, um sie für \(PlanCalendar.shortDay(selectedDay)) vorzumerken.")
+                        #endif
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 FlowLayout(spacing: 8) {
                     ForEach(ideas.prefix(20)) { idea in
-                        IdeaChip(draft: idea) {
-                            idea.plan(on: selectedDay)
+                        IdeaChip(draft: idea, day: selectedDay, isEnabled: !PlanCalendar.isPast(selectedDay),
+                                 onChooseDay: { planningDraft = idea }) {
+                            idea.planAnnouncing(on: selectedDay)
                         }
                     }
                 }
@@ -213,6 +365,7 @@ struct EditorialCalendarView: View {
                 } description: {
                     Text("Merk dir eine Idee für einen Tag vor oder plan einen Post in WordPress.")
                 }
+                .centeredClearOfFold()
             }
         }
     }
@@ -230,10 +383,20 @@ struct EditorialCalendarView: View {
         .contextMenu {
             if entry.kind == .planned, let draft = linkedDraft(for: entry) {
                 Button("Anderen Tag wählen", systemImage: "calendar") { planningDraft = draft }
-                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.plan(on: nil) }
+                Button("Termin entfernen", systemImage: "calendar.badge.minus") { draft.planAnnouncing(on: nil) }
             }
             if let link = entry.link {
                 Button("Im Browser öffnen", systemImage: "safari") { openURL(link) }
+            }
+        }
+        // Dieselben Aktionen für VoiceOver & Co. – das Kontextmenü allein ist schwer zu finden.
+        .accessibilityActions {
+            if entry.kind == .planned, let draft = linkedDraft(for: entry) {
+                Button("Anderen Tag wählen") { planningDraft = draft }
+                Button("Termin entfernen") { draft.planAnnouncing(on: nil) }
+            }
+            if let link = entry.link {
+                Button("Im Browser öffnen") { openURL(link) }
             }
         }
     }
@@ -265,7 +428,7 @@ struct EditorialCalendarView: View {
     private func showMonth(_ target: Date) {
         let calendar = PlanCalendar.calendar
         let start = PlanCalendar.startOfMonth(for: target)
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             month = start
             if calendar.isDate(start, equalTo: .now, toGranularity: .month) {
                 selectedDay = calendar.startOfDay(for: .now)
@@ -276,13 +439,19 @@ struct EditorialCalendarView: View {
     }
 
     /// Per Drag & Drop abgelegte Ideen bzw. Entwürfe (UUID-Strings) für den Tag vormerken.
-    private func planDrop(_ ids: [String], on day: Date) {
+    /// Meldet nur Erfolg, wenn wirklich etwas vorgemerkt wurde (sonst springt das Ziehen zurück).
+    private func planDrop(_ ids: [String], on day: Date) -> Bool {
         let uuids = Set(ids.compactMap { UUID(uuidString: $0.trimmed) })
-        guard !uuids.isEmpty else { return }
+        guard !uuids.isEmpty, !PlanCalendar.isPast(day) else { return false }
+        var planned = false
         for draft in drafts where uuids.contains(draft.id) {
-            draft.plan(on: day)
+            if draft.plan(on: day) { planned = true }
         }
-        selectedDay = PlanCalendar.calendar.startOfDay(for: day)
+        if planned {
+            selectedDay = PlanCalendar.calendar.startOfDay(for: day)
+            Announcer.announce("Vorgemerkt für \(PlanCalendar.dayTitle(day)).")
+        }
+        return planned
     }
 }
 
@@ -293,8 +462,10 @@ private struct MonthGrid: View {
     let month: Date
     let schedule: PlanSchedule
     let selectedDay: Date
+    /// Mindesthöhe einer Zelle – auf breiten Flächen höher, damit das Raster nicht flachgedrückt wirkt.
+    var cellHeight: CGFloat = 48
     let onSelect: (Date) -> Void
-    let onDrop: ([String], Date) -> Void
+    let onDrop: ([String], Date) -> Bool
 
     private struct Cell: Identifiable {
         let id: Int
@@ -325,31 +496,35 @@ private struct MonthGrid: View {
             ForEach(PlanCalendar.weekdaySymbols.indices, id: \.self) { index in
                 Text(PlanCalendar.weekdaySymbols[index])
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(index >= 5 ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
+                    // Wochenende per Farbe *und* Gewicht etwas zurückgenommen – aber nie unter `.secondary`.
+                    .foregroundStyle(.secondary)
+                    .fontWeight(index >= 5 ? .regular : .semibold)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel(PlanCalendar.weekdayNames[index])
             }
             ForEach(cells) { cell in
                 if let date = cell.date {
                     let entries = schedule.entries(on: date)
-                    let isGap = entries.isEmpty && date >= today && currentWeek.contains(date)
+                    let isToday = calendar.isDate(date, inSameDayAs: today)
+                    // Heute ist schon durch Kreis (und meist Auswahl) markiert – keine dritte Betonung.
+                    let isGap = entries.isEmpty && date > today && currentWeek.contains(date)
                     Button {
                         onSelect(date)
                     } label: {
                         DayCell(date: date,
                                 entries: entries,
-                                isToday: calendar.isDate(date, inSameDayAs: today),
+                                isToday: isToday,
                                 isSelected: calendar.isDate(date, inSameDayAs: selectedDay),
-                                isGap: isGap)
+                                isGap: isGap,
+                                minHeight: cellHeight)
                     }
                     .buttonStyle(.plain)
                     .dropDestination(for: String.self) { ids, _ in
-                        onDrop(ids, date)
-                        return true
+                        _ = onDrop(ids, date)
                     }
                 } else {
                     Color.clear
-                        .frame(minHeight: 44)
+                        .frame(minHeight: cellHeight)
                         .accessibilityHidden(true)
                 }
             }
@@ -364,6 +539,7 @@ private struct DayCell: View {
     let isToday: Bool
     let isSelected: Bool
     let isGap: Bool
+    var minHeight: CGFloat = 48
 
     private var dayNumber: Int { PlanCalendar.calendar.component(.day, from: date) }
 
@@ -372,7 +548,10 @@ private struct DayCell: View {
             Text(dayNumber, format: .number)
                 .font(.callout.weight(isToday ? .bold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(isToday ? Color.white : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                // „OnAccent“: hell weiß, dunkel schwarz – Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,7:1.
+                .foregroundStyle(isToday ? Color("OnAccent") : Color.primary)
                 .frame(minWidth: 28, minHeight: 28)
                 .background {
                     if isToday {
@@ -381,23 +560,25 @@ private struct DayCell: View {
                 }
             HStack(spacing: 3) {
                 ForEach(entries.prefix(3)) { entry in
-                    Circle()
-                        .fill(entry.kind.tint)
-                        .frame(width: 6, height: 6)
+                    PlanKindMarker(kind: entry.kind)
                 }
                 if entries.count > 3 {
                     Text("+")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
             }
-            .frame(height: 6)
+            .frame(minHeight: 8)
         }
-        .frame(maxWidth: .infinity, minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: minHeight)
         .padding(.vertical, 4)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+                // Hohe Zellen (breite Ansicht) bekommen eine zarte Fläche, damit das Raster als Raster lesbar ist.
+                .fill(isSelected ? Color.accentColor.opacity(0.15)
+                      : minHeight > 48 ? Color.secondary.opacity(0.06) : Color.clear)
         }
         .overlay {
             if isGap {
@@ -431,6 +612,7 @@ private struct DayCell: View {
 /// Ein Eintrag in der Tagesliste bzw. Agenda.
 struct PlanEntryRow: View {
     let entry: PlanEntry
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: 12) {
@@ -447,10 +629,20 @@ struct PlanEntryRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            #if os(macOS)
+            // Mac: Nur der Sprung in den Browser bekommt ein Zeichen – Chevrons in Listen sind iOS-Sprache.
+            if entry.draftID == nil {
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            #else
             Image(systemName: entry.draftID == nil ? "arrow.up.right" : "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
+            #endif
         }
         .accessibilityElement(children: .combine)
     }
@@ -458,7 +650,9 @@ struct PlanEntryRow: View {
     private var subtitle: String {
         switch entry.kind {
         case .scheduled:
-            "\(entry.kind.label) · \(entry.date.formatted(date: .omitted, time: .shortened)) Uhr"
+            // Große Schrift: Uhrzeit in eigener Zeile statt mitten im Umbruch.
+            "\(entry.kind.label)\(dynamicTypeSize.isAccessibilitySize ? "\n" : " · ")"
+                + "\(entry.date.formatted(date: .omitted, time: .shortened)) Uhr"
         case .published:
             entry.draftID == nil ? "\(entry.kind.label) · nur in WordPress" : entry.kind.label
         case .planned:
@@ -470,17 +664,37 @@ struct PlanEntryRow: View {
 /// Ziehbarer Chip für eine Idee ohne Termin.
 private struct IdeaChip: View {
     let draft: Draft
+    /// Der Tag, für den ein Tipp die Idee vormerkt.
+    let day: Date
+    /// `false`, solange ein vergangener Tag gewählt ist – Tippen merkt dann nichts vor.
+    var isEnabled = true
+    let onChooseDay: () -> Void
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// Nur auf schmalen Bildschirmen begrenzen – auf iPad/Mac ist Platz für den ganzen Titel.
+    private var maxTitleWidth: CGFloat? {
+        if dynamicTypeSize.isAccessibilitySize { return .infinity }
+        #if os(iOS)
+        return horizontalSizeClass == .compact ? 220 : nil
+        #else
+        return nil
+        #endif
+    }
 
     var body: some View {
         let dragID = draft.id.uuidString
-        Button(action: onTap) {
-            Label {
-                Text(draft.displayTitle)
-                    .lineLimit(1)
-                    .frame(maxWidth: 220, alignment: .leading)
-            } icon: {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        Button(action: { if isEnabled { onTap() } else { onChooseDay() } }) {
+            // HStack statt Label: In Listen bekäme das Symbol sonst die breite Symbolspalte der Liste.
+            HStack(spacing: 6) {
                 Image(systemName: Phase.idea.symbol)
+                Text(draft.displayTitle)
+                    .lineLimit(isLarge ? 4 : 1)
+                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
             }
             .font(.subheadline)
             .padding(.horizontal, 10)
@@ -490,7 +704,14 @@ private struct IdeaChip: View {
         }
         .buttonStyle(.plain)
         .draggable(dragID)
-        .accessibilityHint("Merkt die Idee für den gewählten Tag vor")
+        .contextMenu {
+            Button("Anderen Tag wählen", systemImage: "calendar") { onChooseDay() }
+        }
+        .accessibilityActions {
+            Button("Anderen Tag wählen", action: onChooseDay)
+        }
+        .accessibilityLabel("Idee: \(draft.displayTitle)")
+        .accessibilityHint(isEnabled ? "Merkt die Idee für \(PlanCalendar.dayTitle(day)) vor" : "Wählt einen Tag aus")
     }
 }
 

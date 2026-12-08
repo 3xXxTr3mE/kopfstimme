@@ -9,7 +9,7 @@ enum Phase: String, CaseIterable, Codable, Sendable, Identifiable {
     var label: String {
         switch self {
         case .idea: "Idee"
-        case .briefing: "Briefing"
+        case .briefing: "Gedanken"
         case .outline: "Gliederung"
         case .writing: "Schreibt…"
         case .editing: "Feinschliff"

@@ -31,3 +31,9 @@ build/
 *.pkg
 *.dSYM.zip
 *.p8
+fastlane/asc-stand/
+
+# Von XcodeGen aus project.yml erzeugt
+App/Info.plist
+fastlane/header/
+fastlane/header-macos/

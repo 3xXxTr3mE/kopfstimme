@@ -9,42 +9,77 @@ struct ClaudeKeyFields: View {
     @State private var isChecking = false
     @State private var errorMessage: String?
     var onSuccess: (() -> Void)?
+    @FocusState private var keyFocused: Bool
 
     var body: some View {
         Group {
             if app.claude != nil, let hint = app.claudeKeyHint {
                 LabeledContent("Gespeicherter Key", value: "••••\(hint)")
             }
-            SecureField(app.claude == nil ? "sk-ant-…" : "Neuen Key eintragen", text: $key)
+            // Erster String = Zeilenlabel (Mac-Formular), `prompt` = Platzhalter im Feld.
+            SecureField(app.claude == nil ? "API-Key" : "Neuer Key", text: $key,
+                        prompt: Text(verbatim: app.claude == nil ? "sk-ant-…" : "Neuen Key eintragen"))
                 .autocorrectionDisabled()
                 .textContentType(.password)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-            Button {
-                Task { await save() }
-            } label: {
-                HStack {
-                    Text("Prüfen & speichern")
-                    if isChecking { Spacer(); ProgressView().controlSize(.small) }
+                .onSubmit { if !key.trimmed.isEmpty, !isChecking { Task { await save() } } }
+                .focused($keyFocused)
+                #if os(macOS)
+                // Kein Startfokus: Das Fenster macht sonst das Passwortfeld zum ersten Responder, und das
+                // Passwortmanager-Overlay verdeckt „Prüfen & speichern“.
+                .task {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    keyFocused = false
                 }
+                #endif
+            #if os(macOS)
+            // Mac: Link links, Hauptknopf rechts – wie in Systemeinstellungen.
+            HStack {
+                keyLink
+                Spacer()
+                if isChecking { ProgressView().controlSize(.small) }
+                saveButton
+                    .buttonStyle(.borderedProminent)
             }
-            .disabled(key.trimmed.isEmpty || isChecking)
+            #else
+            saveButton
+            #endif
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                StatusLabel(errorMessage)
             } else if case .connected(let text) = app.claudeState {
-                Label(text, systemImage: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
+                StatusLabel(text, kind: .success)
             }
-            if let url = URL(string: "https://platform.claude.com/settings/keys") {
-                Link(destination: url) {
-                    Label("Key holen auf platform.claude.com", systemImage: "arrow.up.right.square")
-                }
-                .font(.footnote)
+            #if os(iOS)
+            keyLink
+            #endif
+        }
+    }
+
+    private var saveButton: some View {
+        Button {
+            Task { await save() }
+        } label: {
+            #if os(macOS)
+            Text("Prüfen & speichern")
+            #else
+            HStack {
+                Text("Prüfen & speichern")
+                if isChecking { Spacer(); ProgressView().controlSize(.small) }
             }
+            #endif
+        }
+        .disabled(key.trimmed.isEmpty || isChecking)
+    }
+
+    @ViewBuilder
+    private var keyLink: some View {
+        if let url = URL(string: "https://platform.claude.com/settings/keys") {
+            Link(destination: url) {
+                Label("Key holen auf platform.claude.com", systemImage: "arrow.up.right.square")
+            }
+            .font(.footnote)
         }
     }
 
@@ -66,7 +101,7 @@ struct ClaudeKeyFields: View {
 struct WordPressConnectFields: View {
     @Environment(AppModel.self) private var app
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
-    @State private var site = "kopfnotiz.de"
+    @State private var site = ""
     @State private var showManual = false
     @State private var username = ""
     @State private var appPassword = ""
@@ -83,13 +118,30 @@ struct WordPressConnectFields: View {
                     app.disconnectWordPress()
                 }
             } else {
-                TextField("Blog-Adresse", text: $site)
+                // `verbatim`: Als LocalizedStringKey würde die Adresse zum blauen Link.
+                TextField("Blog-Adresse", text: $site, prompt: Text(verbatim: "https://dein-blog.de"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textContentType(.URL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     #endif
+                #if os(macOS)
+                // Erklärung links, Knopf rechts – wie in Systemeinstellungen, statt eines einsamen Knopfs.
+                HStack {
+                    Text("Du meldest dich im Browser an und erlaubst Kopfstimme den Zugriff.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    if isWorking { ProgressView().controlSize(.small) }
+                    Button("Im Browser verbinden") {
+                        Task { await connectViaBrowser() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isWorking || site.trimmed.isEmpty)
+                }
+                #else
                 Button {
                     Task { await connectViaBrowser() }
                 } label: {
@@ -99,28 +151,38 @@ struct WordPressConnectFields: View {
                     }
                 }
                 .disabled(isWorking || site.trimmed.isEmpty)
+                #endif
 
                 DisclosureGroup("Manuell mit Anwendungspasswort", isExpanded: $showManual) {
-                    TextField("Benutzername", text: $username)
+                    TextField("Benutzername", text: $username, prompt: Text("Benutzername"))
                         .autocorrectionDisabled()
                         .textContentType(.username)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
-                    SecureField("Anwendungspasswort", text: $appPassword)
+                    SecureField("Anwendungspasswort", text: $appPassword, prompt: Text(verbatim: "xxxx xxxx xxxx xxxx xxxx xxxx"))
                         .textContentType(.password)
-                    Button("Verbinden") {
-                        Task { await connectManually() }
+                    #if os(macOS)
+                    HStack {
+                        Spacer()
+                        manualConnectButton
                     }
-                    .disabled(isWorking || username.trimmed.isEmpty || appPassword.trimmed.isEmpty)
+                    #else
+                    manualConnectButton
+                    #endif
                 }
             }
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                StatusLabel(errorMessage)
             }
         }
+    }
+
+    private var manualConnectButton: some View {
+        Button("Verbinden") {
+            Task { await connectManually() }
+        }
+        .disabled(isWorking || username.trimmed.isEmpty || appPassword.trimmed.isEmpty)
     }
 
     private var connectedName: String? {
@@ -129,8 +191,12 @@ struct WordPressConnectFields: View {
     }
 
     private func connectViaBrowser() async {
-        guard let siteURL = WordPressAuth.normalizeSiteURL(site) else {
-            errorMessage = AppError.invalidSite.errorDescription
+        // Prüft auch auf https – bei http kommt eine klare deutsche Meldung statt eines späteren Fehlers.
+        let siteURL: URL
+        do {
+            siteURL = try WordPressAuth.validatedSiteURL(site)
+        } catch {
+            errorMessage = userMessage(for: error)
             return
         }
         isWorking = true
@@ -144,10 +210,10 @@ struct WordPressConnectFields: View {
                 preferredBrowserSession: nil,
                 additionalHeaderFields: [:]
             )
-            guard let credentials = WordPressAuth.credentials(fromCallback: callback) else {
+            // Prüft, dass der Rückruf vom angefragten Blog kommt; `false` = im Browser abgelehnt.
+            guard try await app.connectWordPress(callback: callback, requestedSite: siteURL) else {
                 throw AppError.wordpressRejected
             }
-            try await app.connectWordPress(credentials)
             onSuccess?()
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             // Abgebrochen – kein Fehler.
@@ -157,8 +223,12 @@ struct WordPressConnectFields: View {
     }
 
     private func connectManually() async {
-        guard let siteURL = WordPressAuth.normalizeSiteURL(site) else {
-            errorMessage = AppError.invalidSite.errorDescription
+        // Prüft auch auf https – bei http kommt eine klare deutsche Meldung statt eines späteren Fehlers.
+        let siteURL: URL
+        do {
+            siteURL = try WordPressAuth.validatedSiteURL(site)
+        } catch {
+            errorMessage = userMessage(for: error)
             return
         }
         isWorking = true

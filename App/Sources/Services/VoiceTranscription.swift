@@ -14,6 +14,8 @@ protocol VoiceTranscriptionBackend: AnyObject, Sendable {
     var isOnDevice: Bool { get }
     /// Die Erkennung hat von sich aus aufgehört (Fehler, Zeitlimit der Server-Erkennung) – weitere Puffer verpuffen.
     var hasEnded: Bool { get }
+    /// Die Erkennung ist mit einem Fehler ausgestiegen (nicht durch `finish()`/`cancel()`).
+    var endedWithError: Bool { get }
     /// Eingabe beenden und auf die letzten Ergebnisse warten.
     func finish() async
     /// Sofort abbrechen.
@@ -27,7 +29,10 @@ protocol VoiceTranscriptionBackend: AnyObject, Sendable {
 final class AnalyzerTranscriptionBackend: VoiceTranscriptionBackend {
     let isOnDevice = true
     var sink: any VoiceBufferSink { bufferSink }
-    let hasEnded = false
+    private(set) var hasEnded = false
+    private(set) var endedWithError = false
+    /// `finish()`/`cancel()` läuft – ein Ende der Ergebnisse ist dann gewollt.
+    private var isStopping = false
 
     private let bufferSink: AnalyzerBufferSink
     private let analyzer: SpeechAnalyzer
@@ -94,10 +99,18 @@ final class AnalyzerTranscriptionBackend: VoiceTranscriptionBackend {
                     let text = String(result.text.characters)
                     self?.receive(text, isFinal: result.isFinal)
                 }
+                self?.markEnded(failed: false)
             } catch {
-                // Abbruch oder Fehler – was schon da ist, bleibt da.
+                // Abbruch oder Fehler – was schon da ist, bleibt da; die Aufnahme stoppt dann mit Hinweis.
+                self?.markEnded(failed: !(error is CancellationError))
             }
         }
+    }
+
+    private func markEnded(failed: Bool) {
+        guard !isStopping else { return }
+        hasEnded = true
+        endedWithError = failed
     }
 
     private func receive(_ text: String, isFinal: Bool) {
@@ -111,6 +124,7 @@ final class AnalyzerTranscriptionBackend: VoiceTranscriptionBackend {
     }
 
     func finish() async {
+        isStopping = true
         bufferSink.finishInput()
         do {
             try await analyzer.finalizeAndFinishThroughEndOfInput()
@@ -130,6 +144,8 @@ final class AnalyzerTranscriptionBackend: VoiceTranscriptionBackend {
     }
 
     func cancel() async {
+        isStopping = true
+        hasEnded = true
         bufferSink.finishInput()
         resultsTask?.cancel()
         resultsTask = nil
@@ -218,6 +234,7 @@ final class LegacyTranscriptionBackend: VoiceTranscriptionBackend {
     private var task: SFSpeechRecognitionTask?
     private var latest = ""
     private var receivedFinal = false
+    private(set) var endedWithError = false
 
     var hasEnded: Bool { receivedFinal }
 
@@ -262,6 +279,7 @@ final class LegacyTranscriptionBackend: VoiceTranscriptionBackend {
     private func receive(text: String?, isFinal: Bool, failed: Bool) {
         if let text { latest = text }
         if isFinal || failed {
+            if failed && !receivedFinal { endedWithError = true }
             receivedFinal = true
             onUpdate(latest, "")
         } else {

@@ -1,0 +1,36 @@
+Du hast etwas erlebt, gedacht, fotografiert – und eigentlich einen Blogpost im Kopf. Mit Kopfstimme kippst du ihn einfach raus. Den Rest machst du nicht allein: Kopfstimme sortiert deine Gedanken und schreibt daraus einen Beitrag in deiner Stimme, nicht in der einer Maschine.
+
+SO FUNKTIONIERT'S
+1. Kopf ausleeren: Tipp oder sprich, was dir durch den Kopf geht – unsortiert, mit Links und Fotos.
+2. Sortieren: Kopfstimme macht daraus Thema, Stichpunkte, Stimmung und deinen persönlichen Moment. Fehlt etwas Wichtiges, fragt sie kurz nach.
+3. Los, schreib!: Der Text entsteht live in deinem Stil, danach folgen Stil- und Faktencheck. Wer mag, prüft vorher die Gliederung.
+4. Feinschliff: Absätze umschreiben lassen, Titel, Schlagwörter und SEO-Felder vorschlagen lassen.
+5. Ab nach WordPress: Der Beitrag landet samt Fotos als Entwurf in deinem Blog.
+
+NICHTS ERFUNDEN
+Kopfstimme schreibt nur, was in deinen Gedanken, Links und Fotos steckt. Keine ausgedachten Fakten, keine fremden Erlebnisse.
+
+DEIN STIL, NICHT IRGENDEINER
+Kopfstimme liest deine bisherigen Beiträge und schreibt daraus ein Stil-Dossier – Tonfall, Satzbau, Lieblingswendungen. Du kannst es lesen und jederzeit anpassen. Jeder neue Text orientiert sich daran.
+
+GEDANKEN FESTHALTEN, WENN SIE KOMMEN
+• Einsprechen mit Live-Transkription direkt auf dem Gerät
+• Kurzbefehl „Gedanke einsprechen“ und Schnell-Idee für Siri und die Kurzbefehle-App
+• Ideen-Inbox für alles, was noch kein Beitrag ist – Ideen lassen sich später an einen Entwurf anhängen
+
+REDAKTIONSPLAN
+Monatskalender, 30-Tage-Agenda und Ideen-Inbox: Ideen per Drag & Drop einplanen und behalten, was als Nächstes dran ist.
+
+DU HAST DAS LETZTE WORT
+Kopfstimme veröffentlicht nie von selbst. Beiträge kommen immer als Entwurf an – veröffentlichen oder planen passiert nur auf deinen ausdrücklichen Tipp.
+
+FÜR IPHONE, IPAD UND MAC
+Native App im Liquid-Glass-Design. Entwürfe und Ideen gleichen sich über deine private iCloud zwischen deinen Geräten ab.
+Auf dem iPhone Duo liegen Liste und Entwurf links und rechts vom Falz – oder Vorschau und Text nebeneinander wie in einem aufgeschlagenen Buch.
+
+DATENSCHUTZ
+Kein Konto, kein eigener Server, kein Tracking, keine Werbung. Deine Zugangsdaten liegen nur im Schlüsselbund.
+
+WAS DU BRAUCHST
+• einen eigenen Claude-API-Schlüssel von Anthropic (die Nutzungsgebühren rechnet Anthropic direkt mit dir ab – grob 0,20 bis 0,40 US-Dollar pro Beitrag)
+• einen WordPress-Blog mit aktivierter REST-API und Anwendungspasswörtern

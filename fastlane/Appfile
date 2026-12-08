@@ -1,2 +1,2 @@
-app_identifier("de.kopfnotiz.kopfstimme")
+app_identifier("de.patrickrathjen.kopfstimme")
 team_id(ENV["TEAM_ID"]) if ENV["TEAM_ID"]

@@ -27,6 +27,8 @@ public enum ContentBlock: Sendable, Encodable, Equatable {
     case text(String, cache: CacheControl? = nil)
     case image(data: Data, mediaType: String)            // base64-kodiert beim Encoding
     case pdf(data: Data, title: String? = nil)            // type "document", source base64 application/pdf
+    /// Unveränderter Antwort-Block (z. B. server_tool_use / web_fetch_tool_result) – für die Fortsetzung nach `pause_turn`.
+    case raw(JSONValue)
 
     private enum CodingKeys: String, CodingKey {
         case type, text, source, title
@@ -40,8 +42,14 @@ public enum ContentBlock: Sendable, Encodable, Equatable {
     }
 
     public func encode(to encoder: any Encoder) throws {
+        if case .raw(let value) = self {
+            try value.encode(to: encoder)
+            return
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case .raw:
+            break
         case .text(let text, let cache):
             try container.encode("text", forKey: .type)
             try container.encode(text, forKey: .text)
@@ -115,35 +123,50 @@ public struct ServerTool: Sendable, Encodable, Equatable {
     }
 }
 
+/// Denkaufwand: output_config.effort. Opus/Haiku 5.5 haben `medium`, Sonnet 5.5 `high` als Standard.
+public enum Effort: String, Sendable, Codable, CaseIterable {
+    case low, medium, high, xhigh, max
+}
+
 public struct MessagesRequest: Sendable, Encodable {
+    /// Standard für nicht gestreamte Anfragen (Denk-Tokens zählen gegen max_tokens).
+    public static let defaultMaxTokens = 16_000
+    /// Standard für gestreamte Anfragen.
+    public static let defaultStreamingMaxTokens = 64_000
+
     public var model: ClaudeModel
     public var maxTokens: Int
     public var system: [ContentBlock]          // nur .text
     public var messages: [ChatMessage]
     public var tools: [ServerTool]
-    public var temperature: Double?
     /// Optionales JSON-Schema für Structured Outputs: output_config.format = {type:"json_schema", schema:…}
     public var jsonSchema: JSONValue?
+    /// output_config.effort; nil = Modell-Standard.
+    public var effort: Effort?
+    /// Serverseitiger Fallback bei Ablehnungen (nur Opus/Sonnet): "fallbacks":"default" + Beta-Header.
+    /// Sampling-Parameter (temperature/top_p/top_k) gibt es bewusst nicht – die 5.5-Modelle lehnen sie ab.
+    public var usesRefusalFallback: Bool { model != .haiku }
     /// Wird vom Client gesetzt (stream()).
     var stream: Bool = false
 
-    public init(model: ClaudeModel, maxTokens: Int = 8_000, system: [ContentBlock] = [],
-                messages: [ChatMessage], tools: [ServerTool] = [], temperature: Double? = nil,
-                jsonSchema: JSONValue? = nil) {
+    public init(model: ClaudeModel, maxTokens: Int = MessagesRequest.defaultMaxTokens, system: [ContentBlock] = [],
+                messages: [ChatMessage], tools: [ServerTool] = [],
+                jsonSchema: JSONValue? = nil, effort: Effort? = nil) {
         self.model = model
         self.maxTokens = maxTokens
         self.system = system
         self.messages = messages
         self.tools = tools
-        self.temperature = temperature
         self.jsonSchema = jsonSchema
+        self.effort = effort
     }
 
     private enum CodingKeys: String, CodingKey {
         case model
         case maxTokens = "max_tokens"
-        case system, messages, tools, temperature
+        case system, messages, tools
         case outputConfig = "output_config"
+        case fallbacks
         case stream
     }
 
@@ -158,15 +181,21 @@ public struct MessagesRequest: Sendable, Encodable {
         if !tools.isEmpty {
             try container.encode(tools, forKey: .tools)
         }
-        try container.encodeIfPresent(temperature, forKey: .temperature)
+        var config: [String: JSONValue] = [:]
         if let schema = jsonSchema {
-            let config: JSONValue = .object([
-                "format": .object([
-                    "type": .string("json_schema"),
-                    "schema": schema,
-                ])
+            config["format"] = .object([
+                "type": .string("json_schema"),
+                "schema": schema,
             ])
-            try container.encode(config, forKey: .outputConfig)
+        }
+        if let effort {
+            config["effort"] = .string(effort.rawValue)
+        }
+        if !config.isEmpty {
+            try container.encode(JSONValue.object(config), forKey: .outputConfig)
+        }
+        if usesRefusalFallback {
+            try container.encode("default", forKey: .fallbacks)
         }
         if stream {
             try container.encode(true, forKey: .stream)
@@ -223,16 +252,48 @@ public struct Usage: Sendable, Decodable, Equatable {
     }
 }
 
+/// Details zu `stop_reason: "refusal"` (nur dann befüllt).
+public struct StopDetails: Sendable, Equatable, Decodable {
+    public var type: String?
+    public var category: String?
+    public var explanation: String?
+
+    public init(type: String? = nil, category: String? = nil, explanation: String? = nil) {
+        self.type = type
+        self.category = category
+        self.explanation = explanation
+    }
+}
+
 public struct MessagesResponse: Sendable {
     public var text: String        // alle Text-Blöcke verkettet
     public var stopReason: String?
     public var usage: Usage
+    /// Alle Antwort-Blöcke unverändert (für die Fortsetzung nach `pause_turn`).
+    public var content: [JSONValue]
+    public var stopDetails: StopDetails?
 
-    public init(text: String, stopReason: String?, usage: Usage) {
+    public init(text: String, stopReason: String?, usage: Usage, content: [JSONValue] = [],
+                stopDetails: StopDetails? = nil) {
         self.text = text
         self.stopReason = stopReason
         self.usage = usage
+        self.content = content
+        self.stopDetails = stopDetails
     }
+
+    /// Antwort wurde wegen max_tokens abgeschnitten.
+    public var isTruncated: Bool { stopReason == StopReason.maxTokens }
+}
+
+/// Bekannte Werte von `stop_reason`.
+public enum StopReason {
+    public static let endTurn = "end_turn"
+    public static let maxTokens = "max_tokens"
+    public static let toolUse = "tool_use"
+    public static let pauseTurn = "pause_turn"
+    public static let refusal = "refusal"
+    public static let stopSequence = "stop_sequence"
 }
 
 public enum StreamEvent: Sendable, Equatable {

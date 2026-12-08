@@ -28,6 +28,12 @@ enum PlanCalendar {
         return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: start) ?? start
     }
 
+    /// Liegt der Tag vor heute?
+    static func isPast(_ day: Date) -> Bool {
+        let calendar = calendar
+        return calendar.startOfDay(for: day) < calendar.startOfDay(for: .now)
+    }
+
     static func startOfMonth(for date: Date) -> Date {
         let calendar = calendar
         let components = calendar.dateComponents([.year, .month], from: date)
@@ -118,7 +124,9 @@ struct PlanSchedule {
 
     init(drafts: [Draft], corpus: [WPPost]) {
         let calendar = PlanCalendar.calendar
-        let publishedDates = Dictionary(corpus.compactMap { post in post.date.map { (post.id, $0) } },
+        let publishedDates = Dictionary(corpus.compactMap { post in
+                                            post.status == .publish ? post.date.map { (post.id, $0) } : nil
+                                        },
                                         uniquingKeysWith: { first, _ in first })
         var linkedPostIDs = Set<Int>()
         var result: [PlanEntry] = []
@@ -128,7 +136,12 @@ struct PlanSchedule {
             let key = draft.id.uuidString
             switch draft.phase {
             case .scheduled:
-                if let date = draft.scheduledAt ?? draft.plannedDate {
+                // WordPress hat den Post schon veröffentlicht (Korpus weiß es, lokal steht noch „geplant“).
+                if let postID = draft.wpPostID, let date = publishedDates[postID] {
+                    result.append(PlanEntry(id: key, kind: .published, date: date, title: draft.displayTitle,
+                                            draftID: draft.id, isIdea: false,
+                                            link: draft.wpLink.flatMap { URL(string: $0) }))
+                } else if let date = draft.scheduledAt ?? draft.plannedDate {
                     result.append(PlanEntry(id: key, kind: .scheduled, date: date, title: draft.displayTitle,
                                             draftID: draft.id, isIdea: false, link: nil))
                 }
@@ -180,8 +193,64 @@ extension Draft {
     @discardableResult
     func plan(on day: Date?) -> Bool {
         guard !phase.isLiveOrScheduled else { return false }
+        // Nie unbemerkt in die Vergangenheit – dort fände man die Idee nur noch im Raster des Vormonats.
+        if let day, PlanCalendar.isPast(day) { return false }
         plannedDate = day.map(PlanCalendar.anchor(for:))
         updatedAt = .now
         return true
+    }
+}
+
+extension Draft {
+    /// Wie `plan(on:)`, sagt das Ergebnis aber per VoiceOver an.
+    @MainActor
+    func planAnnouncing(on day: Date?) {
+        let name = displayTitle
+        if let day, PlanCalendar.isPast(day) {
+            Announcer.announce("Vergangene Tage kannst du nicht vormerken – wähl einen Tag ab heute.")
+            return
+        }
+        guard plan(on: day) else {
+            Announcer.announce("„\(name)“ ist schon in WordPress geplant oder live – der Termin bleibt.")
+            return
+        }
+        if let day {
+            Announcer.announce("„\(name)“ vorgemerkt für \(PlanCalendar.dayTitle(day)).")
+        } else {
+            Announcer.announce("Termin für „\(name)“ entfernt.")
+        }
+    }
+}
+
+extension PlanEntry.Kind {
+    /// Form des Markers – unterscheidet die Arten auch ohne Farbe (Kreis, Quadrat, Raute).
+    var markerSymbol: String {
+        switch self {
+        case .scheduled: "circle.fill"
+        case .published: "square.fill"
+        case .planned: "diamond.fill"
+        }
+    }
+}
+
+/// Punkt bzw. – bei „Ohne Farbe unterscheiden“ – Form für eine Eintragsart.
+struct PlanKindMarker: View {
+    let kind: PlanEntry.Kind
+    var size: CGFloat = 6
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    var body: some View {
+        Group {
+            if differentiateWithoutColor {
+                Image(systemName: kind.markerSymbol)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Circle()
+            }
+        }
+        .foregroundStyle(kind.tint)
+        .frame(width: differentiateWithoutColor ? size + 2 : size, height: differentiateWithoutColor ? size + 2 : size)
+        .accessibilityHidden(true)
     }
 }

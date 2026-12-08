@@ -1,0 +1,143 @@
+import SwiftUI
+import KopfstimmeKit
+
+/// „Kopf ausleeren“: ein großes, ruhiges Feld für alles, was dir durch den Kopf geht – dazu Einsprechen und
+/// der Hinweis, wenn neue Gedanken noch nicht ins Briefing sortiert sind.
+struct ThoughtDumpSection: View {
+    @Bindable var draft: Draft
+    let pipeline: DraftPipeline
+    /// Ohne Claude-Key gibt's nichts zu sortieren – dann kein Hinweis (die Leiste führt zum Key).
+    var canUseClaude: Bool
+    var isFocused: FocusState<Bool>.Binding
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Zeilenhöhe des Fließtexts – die Höchsthöhe des Felds ist ein Vielfaches davon, damit unten keine Zeile
+    /// halb angeschnitten stehen bleibt.
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+
+    static let placeholder = "Was geht dir durch den Kopf? Tipp, sprich, füg Links ein – unsortiert ist okay."
+
+    /// Nur `thoughts` – die Vorbelegung alter Entwürfe übernimmt `adoptThoughtsSeedIfNeeded()` einmalig beim
+    /// Erscheinen. Sonst spränge sie nach dem Leeren des Felds wieder hinein.
+    private var thoughts: Binding<String> {
+        Binding(get: { draft.thoughts },
+                set: { draft.setThoughts($0) })
+    }
+
+    private var editorHeight: CGFloat {
+        #if os(macOS)
+        220
+        #else
+        170
+        #endif
+    }
+
+    var body: some View {
+        Section {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: thoughts)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .focused(isFocused)
+                    .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
+                    // Weicher Auslauf unten: Scrollt das Feld, steht dort keine halb abgeschnittene Zeile.
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 14)
+                        }
+                    }
+                    .accessibilityLabel("Kopf ausleeren")
+                    .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
+                if draft.thoughts.isEmpty {
+                    Text(Self.placeholder)
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                        .padding(placeholderInsets)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+
+            // Bei Bedienungshilfe-Größen untereinander – nebeneinander trennte „Einsprechen“ mitten im Wort.
+            let voiceLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 12))
+            voiceLayout {
+                VoiceCaptureButton(title: "Einsprechen") { text in
+                    draft.appendThoughts(text)
+                    draft.updatedAt = .now
+                }
+                .lineLimit(1)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let words = wordCount {
+                    Text(words)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if canUseClaude, draft.hasUnsortedThoughts, !pipeline.isRunning {
+                unsortedHint
+            }
+        } header: {
+            Text("Kopf ausleeren")
+        }
+        .onAppear { draft.adoptThoughtsSeedIfNeeded() }
+        .onChange(of: draft.id) { draft.adoptThoughtsSeedIfNeeded() }
+    }
+
+    /// Lange Diktate scrollen im Feld, statt Zusammenfassung und Rückfragen weit nach unten zu schieben.
+    private var editorMaxHeight: CGFloat {
+        #if os(macOS)
+        let lines: CGFloat = 18
+        #else
+        let lines: CGFloat = dynamicTypeSize.isAccessibilitySize ? 8 : 12
+        #endif
+        // Ganze Zeilen plus Innenabstand des TextEditors (oben/unten).
+        return (lines * lineHeight).rounded() + 16
+    }
+
+    private var placeholderInsets: EdgeInsets {
+        #if os(macOS)
+        EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
+        #else
+        EdgeInsets(top: 8, leading: 5, bottom: 0, trailing: 5)
+        #endif
+    }
+
+    private var wordCount: String? {
+        let count = draft.thoughts.split(whereSeparator: \.isWhitespace).count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 Wort" : "\(count) Wörter"
+    }
+
+    /// Neue Gedanken seit dem letzten Sortieren.
+    @ViewBuilder
+    private var unsortedHint: some View {
+        let text = Text(draft.extraction == nil
+                        ? "Soll ich das erst sortieren und kurz nachfragen? „Los, schreib!“ geht auch direkt."
+                        : "Da ist Neues dazugekommen, das noch nicht im Briefing steht.")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+        let button = Button("Sortieren") { pipeline.sortThoughts() }
+            .buttonStyle(.bordered)
+            .lineLimit(1)
+            .help("Gedanken neu ins Briefing sortieren (⇧⌘K)")
+        if dynamicTypeSize.isAccessibilitySize {
+            // Große Schrift: Knopf unter den Text, sonst wird beides zu schmal.
+            VStack(alignment: .leading, spacing: 10) {
+                text
+                button
+            }
+        } else {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                text.frame(maxWidth: .infinity, alignment: .leading)
+                button
+            }
+        }
+    }
+}

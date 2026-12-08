@@ -19,16 +19,96 @@ extension Phase {
 /// Kleine Kapsel mit der Phase eines Entwurfs.
 struct PhaseBadge: View {
     let phase: Phase
+    /// In einer ausgewählten Mac-Listenzeile (Akzentfläche) wären Phasenfarbe und Primärtext unsichtbar.
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     var body: some View {
-        Label(phase.label, systemImage: phase.symbol)
-            .labelStyle(.titleAndIcon)
+        let onAccent = backgroundProminence == .increased
+        // Text in Primärfarbe (Kontrast ≥ 4.5:1), die Phasenfarbe tragen Symbol und Hintergrund.
+        // Bewusst HStack statt Label: In Listenzeilen reserviert iOS für Label-Symbole die breite
+        // Symbolspalte der Liste – dann klafft eine Lücke und der Text bricht um („In / WordPress“).
+        HStack(spacing: 4) {
+            Image(systemName: phase.symbol)
+                .foregroundStyle(onAccent ? Color.white : phase.tint)
+            Text(phase.label)
+                .foregroundStyle(onAccent ? Color.white : Color.primary)
+        }
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(phase.tint)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(phase.tint.opacity(0.14), in: Capsule())
+            .background(onAccent ? Color.white.opacity(0.2) : phase.tint.opacity(0.14), in: Capsule())
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Phase: \(phase.label)")
+    }
+}
+
+/// Fehler- bzw. Erfolgsmeldung: Text in Primärfarbe (gut lesbar), nur das Symbol ist farbig.
+struct StatusLabel: View {
+    enum Kind {
+        case error, success
+
+        var symbol: String {
+            switch self {
+            case .error: "exclamationmark.triangle.fill"
+            case .success: "checkmark.circle.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .error: .red
+            case .success: .green
+            }
+        }
+
+        var spokenPrefix: String {
+            switch self {
+            case .error: "Fehler"
+            case .success: "Erledigt"
+            }
+        }
+    }
+
+    let text: String
+    var kind: Kind = .error
+
+    init(_ text: String, kind: Kind = .error) {
+        self.text = text
+        self.kind = kind
+    }
+
+    var body: some View {
+        Label {
+            Text(text)
+                .foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: kind.symbol)
+                .foregroundStyle(kind.tint)
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(kind.spokenPrefix): \(text)")
+    }
+}
+
+/// Warnung, wenn SwiftData nicht wie gewohnt per iCloud speichert (nur lokal bzw. gar nicht).
+struct StorageBanner: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let text = app.storageMode.bannerText {
+            Label {
+                Text(text)
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: app.storageMode == .memoryOnly ? "exclamationmark.triangle.fill" : "icloud.slash")
+                    .foregroundStyle(app.storageMode == .memoryOnly ? Color.red : Color.orange)
+            }
+            .font(.footnote)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
