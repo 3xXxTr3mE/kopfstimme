@@ -32,10 +32,12 @@ struct SaveIdeaIntent: AppIntent {
         let context = ModelContainerFactory.shared.mainContext
         let draft = Draft.text(fromTranscript: transcript)
         if let url {
-            // Im Text, damit er im Zusammenhang steht – und als Link in den Notizen, den Claude mitliest.
-            draft.markdown += "\n\n\(url.absoluteString)"
+            // Web-Links gehören in die Notizen (Claude liest sie dort mit) – nicht zusätzlich in den Text, sonst
+            // stünden sie doppelt im Auftrag. Andere Adressen (z. B. Notizen-Links) bleiben im Text.
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
                 draft.linksText = url.absoluteString
+            } else {
+                draft.markdown += "\n\n\(url.absoluteString)"
             }
         }
         context.insert(draft)

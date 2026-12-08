@@ -16,12 +16,20 @@ struct ThoughtDumpSection: View {
 
     static let placeholder = "Was geht dir durch den Kopf? Tipp, sprich, füg Links ein – unsortiert ist okay."
 
-    /// Nur `thoughts` – die Vorbelegung alter Entwürfe übernimmt `adoptThoughtsSeedIfNeeded()` einmalig beim
-    /// Erscheinen. Sonst spränge sie nach dem Leeren des Felds wieder hinein.
+    /// Zeigt bei alten Entwürfen die Vorbelegung (Notizen bzw. Thema), übernimmt sie aber erst beim ersten
+    /// Bearbeiten ins Modell – bloßes Öffnen schreibt nichts (sonst ein iCloud-Schreibvorgang je Gerät und Blick).
+    /// Nach dem Bearbeiten nur noch `thoughts`, sonst spränge die Vorbelegung nach dem Leeren wieder hinein.
     private var thoughts: Binding<String> {
-        Binding(get: { draft.thoughts },
-                set: { draft.setThoughts($0) })
+        Binding(get: { editedHere || draft.thoughts.nonEmpty != nil ? draft.thoughts : draft.thoughtsSeed },
+                set: { text in
+                    draft.adoptThoughtsSeedIfNeeded()
+                    draft.setThoughts(text)
+                    editedHere = true
+                })
     }
+
+    /// In dieser Ansicht schon bearbeitet (dann gilt nur noch `thoughts`).
+    @State private var editedHere = false
 
     private var editorHeight: CGFloat {
         #if os(macOS)
@@ -49,7 +57,7 @@ struct ThoughtDumpSection: View {
                     }
                     .accessibilityLabel("Kopf ausleeren")
                     .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
-                if draft.thoughts.isEmpty {
+                if thoughts.wrappedValue.isEmpty {
                     Text(Self.placeholder)
                         .font(.body)
                         .foregroundStyle(.tertiary)
@@ -83,8 +91,7 @@ struct ThoughtDumpSection: View {
         } header: {
             Text("Gedanken")
         }
-        .onAppear { draft.adoptThoughtsSeedIfNeeded() }
-        .onChange(of: draft.id) { draft.adoptThoughtsSeedIfNeeded() }
+        .onChange(of: draft.id) { editedHere = false }
     }
 
     /// Lange Diktate scrollen im Feld, statt Zusammenfassung und Rückfragen weit nach unten zu schieben.

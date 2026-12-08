@@ -389,6 +389,9 @@ final class DraftPipeline {
     }
 
     private func runWriteAll() async throws {
+        // Derselbe Schutz wie bei „Ganz schreiben“: nie über einen Text oder Post, der schon in WordPress liegt –
+        // auch nicht über künftige Aufrufer von `writeDraft()`.
+        guard isInBriefingStage else { throw AppError.notInBriefing }
         let engine = try engine()
         guard let outline = draft.outline else { throw AppError.noOutline }
         let chosen = await examples(engine: engine)
