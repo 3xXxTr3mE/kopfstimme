@@ -15,8 +15,8 @@ struct BriefingDetailsSections: View {
                 withAnimation(reduceMotion ? nil : .snappy) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    // „Briefing“ statt „Details“ – „Details“ heißt schon die Seitenleiste mit Titel, Tags & SEO.
-                    Label("Briefing", systemImage: "slider.horizontal.3")
+                    // „Angaben“ statt „Details“ – „Details“ heißt schon die Seitenleiste mit Titel, Tags & SEO.
+                    Label("Angaben", systemImage: "slider.horizontal.3")
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     if !isExpanded {
@@ -34,7 +34,7 @@ struct BriefingDetailsSections: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Briefing")
+            .accessibilityLabel("Angaben")
             .accessibilityValue(isExpanded ? "aufgeklappt" : "zugeklappt")
             .accessibilityHint("Thema, Stichpunkte, Stimmung, Länge, Moment, Links und Kategorie")
         } footer: {

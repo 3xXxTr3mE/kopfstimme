@@ -33,7 +33,7 @@ struct StyleView: View {
         }
         .formStyle(.grouped)
         .readableFormWidth(780)
-        .navigationTitle("Stil")
+        .navigationTitle("Deine Stimme")
         .onAppear {
             app.markStyleForRelearnIfNeeded(in: context)
             syncEditor()

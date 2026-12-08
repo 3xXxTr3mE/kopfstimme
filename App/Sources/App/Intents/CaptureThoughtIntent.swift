@@ -33,8 +33,8 @@ struct KopfstimmeShortcuts: AppShortcutsProvider {
                 "Neue Blogidee in \(.applicationName)",
                 "Merk dir eine Idee in \(.applicationName)"
             ],
-            shortTitle: "Idee speichern",
-            systemImageName: "lightbulb"
+            shortTitle: "Gedanke speichern",
+            systemImageName: "note.text.badge.plus"
         )
     }
 }

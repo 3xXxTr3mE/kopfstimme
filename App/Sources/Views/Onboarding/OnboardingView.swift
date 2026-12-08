@@ -165,7 +165,7 @@ struct OnboardingView: View {
             }
         } footer: {
             if app.claude == nil || app.wordpress == nil {
-                Text("Dafür brauche ich Claude und WordPress – du kannst das später im Tab „Stil“ nachholen.")
+                Text("Dafür brauche ich Claude und WordPress – du kannst das später in den Einstellungen unter „Deine Stimme“ nachholen.")
             } else if existingDossier == nil {
                 Text("Ich lese bis zu 60 Posts und beschreibe, wie du schreibst. Dauert ein, zwei Minuten.\n\nKopfstimme schon auf einem anderen Gerät eingerichtet? Dann kommt dein Stil per iCloud – das kann ein paar Minuten dauern und erscheint hier von selbst.")
             }

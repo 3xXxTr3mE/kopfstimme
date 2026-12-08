@@ -15,12 +15,9 @@ struct DraftActions {
     /// Kopf ausleeren: „Gedanken sortieren“ (⇧⌘K) – `pipeline.sortThoughts()`.
     var canSortThoughts: Bool = false
     var sortThoughts: @MainActor () -> Void = {}
-    /// „Los, schreib!“ (⌘↩) – `pipeline.writeDirectly()` (ggf. mit Rückfrage, wenn schon Text da ist).
+    /// „Ganz schreiben“ aus den Notizen (⌘↩) – `pipeline.writeDirectly()` (ggf. mit Rückfrage).
     var canWriteDirectly: Bool = false
     var writeDirectly: @MainActor () -> Void = {}
-    /// „Erst Gliederung“ (⌥⌘↩) – `pipeline.makeOutline()`.
-    var canOutlineFirst: Bool = false
-    var outlineFirst: @MainActor () -> Void = {}
     /// Versionsverlauf öffnen (⌥⌘Y).
     var showHistory: (@MainActor () -> Void)?
 }
@@ -38,12 +35,6 @@ struct CalendarActions {
     var today: @MainActor () -> Void
 }
 
-/// Ideen-Inbox: neue Idee tippen oder einsprechen.
-struct IdeaActions {
-    var newIdea: @MainActor () -> Void
-    var dictate: @MainActor () -> Void
-}
-
 struct DraftActionsKey: FocusedValueKey {
     typealias Value = DraftActions
 }
@@ -54,10 +45,6 @@ struct EditorModeActionsKey: FocusedValueKey {
 
 struct CalendarActionsKey: FocusedValueKey {
     typealias Value = CalendarActions
-}
-
-struct IdeaActionsKey: FocusedValueKey {
-    typealias Value = IdeaActions
 }
 
 extension FocusedValues {
@@ -75,22 +62,16 @@ extension FocusedValues {
         get { self[CalendarActionsKey.self] }
         set { self[CalendarActionsKey.self] = newValue }
     }
-
-    var ideaActions: IdeaActions? {
-        get { self[IdeaActionsKey.self] }
-        set { self[IdeaActionsKey.self] = newValue }
-    }
 }
 
-/// Menübefehle: Neuer Post (⌘N), Gedanken sortieren (⇧⌘K), Los, schreib! (⌘↩), Erst Gliederung (⌥⌘↩),
+/// Menübefehle: Neuer Text (⌘N), Gedanke einsprechen (⌥⌘D), Gedanken sortieren (⇧⌘K), Ganz schreiben (⌘↩),
 /// An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Status abgleichen (⌘R), Details (⌥⌘I),
-/// Text/Vorschau (⌥⌘P), Neue Idee (⌘⇧N), Einsprechen (⌥⌘D), Monat blättern (⌘←/⌘→), Heute (⌘T).
+/// Text/Vorschau (⌥⌘P), Monat blättern (⌘←/⌘→), Heute (⌘T) – die Plan-Befehle nur bei sichtbarem Kalender.
 struct KopfstimmeCommands: Commands {
     let app: AppModel
     @FocusedValue(\.draftActions) private var draftActions
     @FocusedValue(\.editorModeActions) private var editorModeActions
     @FocusedValue(\.calendarActions) private var calendarActions
-    @FocusedValue(\.ideaActions) private var ideaActions
     @Environment(\.openWindow) private var openWindow
 
     private static var hasOpenWindow: Bool {
@@ -103,7 +84,7 @@ struct KopfstimmeCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Neuer Post") {
+            Button("Neuer Text") {
                 // Ohne offenes Fenster (Mac: letztes geschlossen) erst eins öffnen – es nimmt die Anfrage auf.
                 if !Self.hasOpenWindow { openWindow(id: KopfstimmeApp.mainWindowID) }
                 app.requestNewDraft()
@@ -113,16 +94,12 @@ struct KopfstimmeCommands: Commands {
                 openWindow(id: KopfstimmeApp.mainWindowID)
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
-            Button("Neue Idee") {
-                ideaActions?.newIdea()
-            }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(ideaActions == nil)
-            Button("Idee einsprechen") {
-                ideaActions?.dictate()
+            Button("Gedanke einsprechen") {
+                if !Self.hasOpenWindow { openWindow(id: KopfstimmeApp.mainWindowID) }
+                // Legt einen neuen Text mit dem Gesagten an (Schnellerfassung, wie Aktionstaste und Siri).
+                QuickCaptureRouter.shared.requestCapture()
             }
             .keyboardShortcut("d", modifiers: [.command, .option])
-            .disabled(ideaActions == nil)
         }
         CommandMenu("Post") {
             Button("Gedanken sortieren") {
@@ -130,16 +107,11 @@ struct KopfstimmeCommands: Commands {
             }
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .disabled(draftActions?.canSortThoughts != true)
-            Button("Los, schreib!") {
+            Button("Ganz schreiben") {
                 draftActions?.writeDirectly()
             }
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(draftActions?.canWriteDirectly != true)
-            Button("Erst Gliederung") {
-                draftActions?.outlineFirst()
-            }
-            .keyboardShortcut(.return, modifiers: [.command, .option])
-            .disabled(draftActions?.canOutlineFirst != true)
             Divider()
             Button("An WordPress senden") {
                 draftActions?.push()

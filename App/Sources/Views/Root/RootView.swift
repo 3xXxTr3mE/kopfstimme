@@ -1,34 +1,37 @@
 import SwiftUI
 import SwiftData
 
-/// Was gerade offen ist (Bereich, Entwurf) – überlebt den Wechsel zwischen Tab- und Split-Ansicht.
-/// Der passiert beim Auf- und Zuklappen des iPhone Duo, beim Drehen großer iPhones und bei schmal
-/// gezogenen iPad-Fenstern; ohne das stündest du danach wieder in der leeren Entwurfsliste.
+/// Was gerade offen ist (Text, Kalender, Details, Blätter) – überlebt den Wechsel zwischen Stapel- und
+/// Split-Ansicht. Der passiert beim Auf- und Zuklappen des iPhone Duo, beim Drehen großer iPhones und bei schmal
+/// gezogenen iPad-Fenstern; ohne das stündest du danach wieder in der leeren Liste.
 @Observable @MainActor
 final class RootSelection {
-    /// `SidebarSection.rawValue` des zuletzt gezeigten Bereichs.
-    var area: String?
-    /// Der zuletzt offene Entwurf.
+    /// Der zuletzt offene Text.
     var openDraftID: UUID?
-    /// Details des offenen Entwurfs eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
+    /// Redaktionsplan statt Liste (iPhone) bzw. in der Detailspalte (iPad, Mac, Duo).
+    var showsCalendar = DemoData.section == "calendar"
+    /// Details des offenen Textes eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
     /// oder Sheet (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen übersteht.
     var showsInspector = DemoData.showsInspector
-    /// Der gerade sichtbare Entwurf – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt, und um dort
-    /// „Neuer Gedanke“ über der Tab-Leiste auszublenden.
+    /// Der gerade sichtbare Text – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt.
     var inspectorDraftID: UUID?
-    /// Zählt Anfragen „Einstellungen zeigen“ – die Wurzel springt bei jeder Erhöhung einmal hin.
-    private(set) var settingsRequest = 0
+    /// Einstellungen als Blatt (iPhone, iPad, Duo). Auf dem Mac gibt's das Einstellungsfenster (⌘,).
+    var showsSettings = DemoData.section == "settings" || DemoData.section == "voice"
+    /// Kommentar-Inbox als Blatt – erreichbar über die Hinweiszeile der Liste.
+    var showsComments = DemoData.section == "comments"
+    /// Der Start-Sprung in den zuletzt bearbeiteten Text ist erledigt (je Fenster nur einmal).
+    var didOpenOnLaunch = false
 
-    /// Springt live zu den Einstellungen (iPhone: Tab, iPad/Duo: Seitenleisten-Bereich) und schließt
-    /// dabei offene Details. Auf dem Mac stattdessen `SettingsLink` bzw. `SettingsJumpButton` nehmen.
+    /// Zeigt die Einstellungen und schließt dabei offene Details. Auf dem Mac stattdessen `SettingsLink`
+    /// bzw. `SettingsJumpButton` nehmen.
     func openSettings() {
         showsInspector = false
-        settingsRequest += 1
+        showsSettings = true
     }
 }
 
 /// Knopf, der zu den Einstellungen führt – Mac: Einstellungsfenster (`SettingsLink`),
-/// iPhone/iPad/Duo: Tab bzw. Bereich „Einstellungen“ über `RootSelection.openSettings()`.
+/// iPhone/iPad/Duo: Einstellungs-Blatt über `RootSelection.openSettings()`.
 struct SettingsJumpButton: View {
     let title: String
     #if os(iOS)
@@ -43,20 +46,29 @@ struct SettingsJumpButton: View {
         SettingsLink { Text(title) }
         #else
         Button(title) {
-            if dismissesSheet { dismiss() }
-            rootSelection.openSettings()
+            if dismissesSheet {
+                dismiss()
+                // Erst nach dem Schließen – zwei Blätter auf einmal blockieren sich.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    rootSelection.openSettings()
+                }
+            } else {
+                rootSelection.openSettings()
+            }
         }
         #endif
     }
 }
 
 extension EnvironmentValues {
-    /// iPhone Duo aufgeklappt: Der Entwurf zeigt seine Details nicht als eigene Spalte, sondern die
+    /// iPhone Duo aufgeklappt: Der Text zeigt seine Details nicht als eigene Spalte, sondern die
     /// Wurzel stellt sie auf die andere Falzseite (`RootSelection.showsInspector`).
     @Entry var showsInspectorBesideDraft = false
 }
 
-/// Wurzel: iPhone → Tabs, iPad/Mac → dreispaltige Split-Ansicht. Zeigt beim ersten Start das Onboarding.
+/// Wurzel: iPhone → Liste „Texte“ im Stapel (Start im zuletzt bearbeiteten Text), iPad/Mac → Liste als
+/// Seitenleiste neben dem Text. Keine Tab-Leiste: Schreiben ist die Mitte, alles andere ist einen Schritt entfernt.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var modelContext
@@ -95,7 +107,17 @@ struct RootView: View {
                     .measuresDisplayFold()
             }
         }
+        .sheet(isPresented: Bindable(rootSelection).showsSettings) {
+            SettingsSheet(opensVoice: DemoData.section == "voice")
+                .environment(rootSelection)
+                .measuresDisplayFold()
+        }
         #endif
+        .sheet(isPresented: Bindable(rootSelection).showsComments) {
+            CommentsSheet()
+                .environment(rootSelection)
+                .measuresDisplayFold()
+        }
         .environment(rootSelection)
         // iPhone Duo: Falz einmal je Fenster messen und als `\.displayFold` weitergeben.
         .measuresDisplayFold()
@@ -128,94 +150,71 @@ struct RootView: View {
     }
 }
 
-/// Bereiche der Seitenleiste.
-enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
-    case drafts, ideas, plan, scheduled, published, comments, style, settings
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .drafts: "Entwürfe"
-        case .ideas: "Ideen"
-        case .plan: "Redaktionsplan"
-        case .scheduled: "Geplant"
-        case .published: "Veröffentlicht"
-        case .comments: "Kommentare"
-        case .style: "Stil"
-        case .settings: "Einstellungen"
+#if os(iOS)
+/// iPhone: die Liste „Texte“ als Wurzel des Stapels – beim Start springt sie in den zuletzt bearbeiteten Text.
+/// Der Zurück-Knopf im Text heißt deshalb „Texte“.
+struct PhoneRootView: View {
+    var body: some View {
+        NavigationStack {
+            TextListView(opensLastTextOnLaunch: true)
+                .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
+}
 
-    var symbol: String {
-        switch self {
-        case .drafts: "square.and.pencil"
-        case .ideas: "lightbulb"
-        case .plan: "calendar"
-        case .scheduled: "calendar.badge.clock"
-        case .published: "checkmark.seal"
-        case .comments: "bubble.left.and.text.bubble.right"
-        case .style: "wand.and.sparkles"
-        case .settings: "gearshape"
+/// Einstellungen als Blatt mit „Fertig“ – „Deine Stimme“ liegt darin als eigene Seite.
+private struct SettingsSheet: View {
+    var opensVoice = false
+    @Environment(RootSelection.self) private var rootSelection
+    @State private var showsVoice = false
+
+    var body: some View {
+        NavigationStack {
+            SettingsView()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fertig") { rootSelection.showsSettings = false }
+                    }
+                }
+                .navigationDestination(isPresented: $showsVoice) { StyleView() }
+        }
+        .task {
+            // Demo `-demoSection voice`: erst nach dem Aufbau des Stapels pushen.
+            guard opensVoice, !showsVoice else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            showsVoice = true
         }
     }
+}
+#endif
 
-    /// iPad/Mac: Bereich ohne Liste/Detail-Paar – bekommt die ganze Fläche neben der Seitenleiste.
-    var usesFullWidth: Bool {
-        switch self {
-        case .plan, .comments, .style, .settings: true
-        default: false
+/// Kommentar-Inbox als Blatt mit „Fertig“.
+private struct CommentsSheet: View {
+    @Environment(RootSelection.self) private var rootSelection
+
+    var body: some View {
+        NavigationStack {
+            CommentInboxView()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fertig") { rootSelection.showsComments = false }
+                    }
+                }
         }
-    }
-
-    var filter: DraftFilter? {
-        switch self {
-        case .drafts: .inProgress
-        case .scheduled: .scheduled
-        case .published: .published
-        case .ideas, .plan, .comments, .style, .settings: nil
-        }
-    }
-
-    /// Gehört der Entwurf in die Liste dieses Bereichs? (Plan, Stil, Einstellungen haben keine Liste.)
-    func contains(_ draft: Draft) -> Bool {
-        switch self {
-        case .ideas: draft.isIdea
-        case .drafts, .scheduled, .published: filter?.includes(draft.phase) ?? false
-        case .plan, .comments, .style, .settings: true
-        }
-    }
-
-    /// Auf dem Mac gibt's Einstellungen im App-Menü (⌘,).
-    static var visible: [SidebarSection] {
         #if os(macOS)
-        return [.drafts, .ideas, .plan, .scheduled, .published, .comments, .style]
-        #else
-        return allCases
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 520, idealHeight: 640)
         #endif
     }
 }
 
-/// iPad & Mac: Seitenleiste · Liste · Entwurf (+ Inspector im Entwurf).
+/// iPad, Mac, Duo aufgeklappt: Liste „Texte“ als Seitenleiste, rechts der Text – oder der Redaktionsplan.
 struct SplitRootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(QuickCaptureRouter.self) private var quickCapture
     @Query(sort: \Draft.updatedAt, order: .reverse) private var drafts: [Draft]
     @Environment(RootSelection.self) private var rootSelection
-    @State private var section: SidebarSection? = Self.initialSection
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
-
-    /// Startbereich (Demo: `-demoSection`). Auf dem Mac sind die Einstellungen ein eigenes Fenster – dort
-    /// öffnet `-demoSection settings` das Fenster (siehe `onAppear`), die Seitenleiste bleibt bei den Entwürfen.
-    private static var initialSection: SidebarSection {
-        let demo = DemoData.section.flatMap(SidebarSection.init(rawValue:))
-        #if os(macOS)
-        if demo == .settings { return .drafts }
-        #endif
-        return demo ?? .drafts
-    }
     @State private var selectedDraftID: UUID?
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 
@@ -236,9 +235,9 @@ struct SplitRootView: View {
     var body: some View {
         Group {
             if isPhoneWide {
-                // Wie ein aufgeschlagenes Buch: links Liste (bzw. Details), rechts der Entwurf – die Grenze
+                // Wie ein aufgeschlagenes Buch: links Liste (bzw. Details), rechts der Text – die Grenze
                 // liegt genau auf dem Falz. Bewusst ohne NavigationSplitView: Die legt auf iPhone-Hardware
-                // ihre Spalten nicht auf den Falz und überlagert bzw. quetscht den Entwurf.
+                // ihre Spalten nicht auf den Falz und überlagert bzw. quetscht den Text.
                 FoldSplitPanes(minimum: 280) {
                     leadingPane
                 } second: {
@@ -254,24 +253,14 @@ struct SplitRootView: View {
                 .onChange(of: selectedDraftID) { _, new in
                     if new == nil { rootSelection.showsInspector = false }
                 }
-            } else if section?.usesFullWidth == true {
-                // Plan, Stil, Einstellungen: Seitenleiste + eine breite Fläche. In der dreispaltigen Ansicht
-                // klemmte der Kalender in der schmalen Listenspalte, und rechts stand nur ein Platzhalter.
-                // Ein Entwurf aus dem Plan öffnet sich hier per Push (mit Zurück zum Kalender).
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sidebar
-                } detail: {
-                    NavigationStack {
-                        fullWidthContent
-                    }
-                    .id(section)
-                }
             } else {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sidebar
-                } content: {
-                    sectionContent
-                        .modifier(ContentColumnWidth(ideal: 340))
+                    TextListView(selection: $selectedDraftID)
+                        #if os(macOS)
+                        .navigationSplitViewColumnWidth(min: 260, ideal: 320)
+                        #else
+                        .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+                        #endif
                 } detail: {
                     detailColumn
                 }
@@ -279,99 +268,38 @@ struct SplitRootView: View {
         }
         .onAppear {
             #if os(macOS)
-            if DemoData.section == "settings" { openSettings() }
+            if DemoData.section == "settings" || DemoData.section == "voice" { openSettings() }
             #endif
-            if DemoData.opensDraft {
+            if let id = rootSelection.openDraftID, drafts.contains(where: { $0.id == id }) {
+                // Nach dem Wechsel aus der Stapel-Ansicht (z. B. Duo aufgeklappt) dort weitermachen.
+                selectedDraftID = id
+            } else if DemoData.opensDraft {
                 selectedDraftID = drafts.first { DemoData.isOpenTarget($0) }?.id
+            } else if !rootSelection.didOpenOnLaunch, DemoData.section == nil {
+                // Schreiben ist die Mitte: gleich im zuletzt bearbeiteten Text starten.
+                selectedDraftID = TextListView.lastWorkedOn(in: drafts)?.id
             }
-            // Nach dem Wechsel aus der Tab-Ansicht (z. B. Duo aufgeklappt) dort weitermachen.
-            if let area = rootSelection.area.flatMap(SidebarSection.init(rawValue:)) { section = area }
-            if let id = rootSelection.openDraftID, drafts.contains(where: { $0.id == id }) { selectedDraftID = id }
-            // iPad hochkant: `.automatic` zeigt beim Start nur „Kein Entwurf ausgewählt“ – ohne offenen
-            // Entwurf deshalb Seitenleiste und Liste einblenden.
+            rootSelection.didOpenOnLaunch = true
+            // iPad hochkant: `.automatic` zeigt beim Start nur den leeren Platzhalter – ohne offenen Text
+            // deshalb die Liste einblenden.
             if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
         }
-        .onChange(of: section) { _, new in
-            rootSelection.area = new?.rawValue
-            // Rechts keinen Entwurf stehen lassen, der in der neuen Liste gar nicht vorkommt.
-            if let draft = selectedDraft, let new, !new.contains(draft) { selectedDraftID = nil }
-        }
-        #if os(iOS)
-        .onChange(of: rootSelection.settingsRequest) { section = .settings }
-        #endif
-        .onChange(of: selectedDraftID) { _, new in rootSelection.openDraftID = new }
-        .onChange(of: app.pendingNewDraft) {
-            if app.pendingNewDraft, section?.filter == nil || section == .scheduled || section == .published {
-                section = .drafts
-            }
-        }
-        .onChange(of: quickCapture.createdDraftID) { _, id in
-            // Eingesprochener Gedanke → Seitenleiste „Ideen“, neue Idee ausgewählt.
-            guard let id else { return }
-            _ = quickCapture.consumeIdeaHighlight()
-            section = .ideas
-            selectedDraftID = id
-            Announcer.announce("Neue Idee gespeichert – sie steht oben in „Ideen“.")
-        }
-    }
-
-    private var sidebar: some View {
-        List(SidebarSection.visible, selection: $section) { item in
-            Label(item.title, systemImage: item.symbol)
-                .modifier(SidebarBadge(isComments: item == .comments))
-                .tag(item)
-        }
-        .navigationTitle("Kopfstimme")
-        #if os(macOS)
-        .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-        #endif
-    }
-
-    /// Breite Bereiche (iPad/Mac, zweispaltig). Der Plan öffnet Entwürfe per Push im eigenen Stapel.
-    @ViewBuilder
-    private var fullWidthContent: some View {
-        switch section {
-        case .plan:
-            EditorialCalendarView()
-        case .comments:
-            CommentInboxView()
-        case .style:
-            StyleView()
-        case .settings:
-            SettingsView()
-        default:
-            EmptyView()
-        }
-    }
-
-    /// Inhalt des gewählten Bereichs (Liste, Ideen, Plan, Stil, Einstellungen).
-    @ViewBuilder
-    private var sectionContent: some View {
-        switch section {
-        case .drafts, .scheduled, .published:
-            DraftListView(filter: section?.filter ?? .inProgress,
-                          selection: $selectedDraftID,
-                          handlesNewDraftRequests: true,
-                          isSearchable: true)
-        case .ideas:
-            IdeasInboxView(selection: $selectedDraftID)
-        case .plan:
-            EditorialCalendarView(selection: $selectedDraftID)
-        case .comments:
-            CommentInboxView()
-        case .style:
-            StyleView()
-        case .settings:
-            SettingsView()
-        case nil:
-            ContentUnavailableView("Wähl links einen Bereich", systemImage: "sidebar.left")
-                .centeredClearOfFold()
+        .onChange(of: selectedDraftID) { _, new in
+            rootSelection.openDraftID = new
+            // Ein Text aus der Liste (oder dem Kalender) gewählt: der Text kommt nach vorn.
+            if new != nil { rootSelection.showsCalendar = false }
         }
     }
 
     @ViewBuilder
     private var detailColumn: some View {
-        if let draft = selectedDraft {
+        if rootSelection.showsCalendar {
+            if isPhoneWide {
+                NavigationStack { EditorialCalendarView(selection: $selectedDraftID) }
+            } else {
+                EditorialCalendarView(selection: $selectedDraftID)
+            }
+        } else if let draft = selectedDraft {
             if isPhoneWide {
                 // Duo: eigene Falzseite ohne NavigationSplitView – braucht ihren eigenen Stapel für die Leiste.
                 NavigationStack {
@@ -380,7 +308,7 @@ struct SplitRootView: View {
                 .id(draft.id)
             } else {
                 // iPad/Mac: Die Detailspalte bringt ihre Leiste selbst mit. Ein verschachtelter NavigationStack
-                // ließ auf dem iPad alle Knöpfe des Entwurfs verschwinden (Text/Vorschau, Teilen, Details).
+                // ließ auf dem iPad alle Knöpfe des Textes verschwinden.
                 DraftDetailView(draft: draft)
                     .id(draft.id)
             }
@@ -399,45 +327,22 @@ struct SplitRootView: View {
         #endif
     }
 
-    /// Platzhalter der Detailspalte – passend zum Bereich, damit z. B. neben den Einstellungen
-    /// nicht „Kein Entwurf ausgewählt“ steht.
-    @ViewBuilder
     private var emptyDetail: some View {
-        switch section {
-        case .ideas:
-            ContentUnavailableView("Keine Idee ausgewählt", systemImage: "lightbulb",
-                                   description: Text(Self.pickText("eine Idee", then: "um sie auszuarbeiten")))
-        case .plan:
-            // Nur noch auf dem aufgeklappten Duo – dort steht der Kalender links vom Falz.
-            ContentUnavailableView("Nichts ausgewählt", systemImage: "calendar",
-                                   description: Text(Self.pickText("einen Termin", then: "um den Entwurf zu öffnen")))
-        case .style:
-            ContentUnavailableView("Dein Stil", systemImage: SidebarSection.style.symbol,
-                                   description: Text("Hier lernt Claude aus deinen Posts, wie du schreibst."))
-        case .settings:
-            ContentUnavailableView("Einstellungen", systemImage: SidebarSection.settings.symbol,
-                                   description: Text("Claude-Key, WordPress und Schreibvorgaben richtest du hier ein."))
-        case .comments:
-            ContentUnavailableView("Kommentare", systemImage: SidebarSection.comments.symbol,
-                                   description: Text(Self.pickText("einen Kommentar", then: "um zu antworten")))
-        case .scheduled, .published:
-            // Hier entsteht kein neuer Post – also auch kein Hinweis auf ⌘N.
-            ContentUnavailableView("Kein Post ausgewählt", systemImage: "doc.text",
-                                   description: Text(Self.pickText("einen Post", then: "um ihn zu öffnen")))
-        default:
-            ContentUnavailableView {
-                Label("Kein Entwurf ausgewählt", systemImage: "doc.text")
-            } description: {
-                #if os(macOS)
-                Text("Wähl einen Entwurf aus oder fang mit ⌘N einen neuen an.")
-                #else
-                Text("Wähl einen Entwurf aus oder fang einen neuen an.")
-                #endif
-            }
+        ContentUnavailableView {
+            Label("Kein Text geöffnet", systemImage: "doc.text")
+        } description: {
+            #if os(macOS)
+            Text("Wähl links einen Text aus oder fang mit ⌘N einen neuen an.")
+            #else
+            Text("Wähl einen Text aus oder fang einen neuen an.")
+            #endif
+        } actions: {
+            Button("Neuer Text") { app.requestNewDraft() }
+                .buttonStyle(.borderedProminent)
         }
     }
 
-    /// iPhone Duo, linke Falzseite: Bereich mit Liste – oder die Details des offenen Entwurfs.
+    /// iPhone Duo, linke Falzseite: die Liste – oder die Details des offenen Textes.
     @ViewBuilder
     private var leadingPane: some View {
         if rootSelection.showsInspector, let draft = selectedDraft {
@@ -456,237 +361,13 @@ struct SplitRootView: View {
             .id(draft.id)
         } else {
             NavigationStack {
-                sectionContent
-                    .toolbar {
-                        ToolbarItem(placement: .navigation) { sectionMenu }
-                    }
+                TextListView(selection: $selectedDraftID)
             }
         }
     }
 
-    /// iPhone Duo, rechte Falzseite: der Entwurf.
+    /// iPhone Duo, rechte Falzseite: der Text bzw. der Kalender.
     private var trailingPane: some View {
         detailColumn
     }
-
-    /// Bereichswahl in der Zwei-Spalten-Ansicht (iPhone Duo) – ersetzt die Seitenleiste.
-    private var sectionMenu: some View {
-        Menu {
-            Picker("Bereich", selection: $section) {
-                ForEach(SidebarSection.visible) { item in
-                    Label(item.title, systemImage: item.symbol).tag(Optional(item))
-                }
-            }
-        } label: {
-            Label(section?.title ?? "Bereich", systemImage: "rectangle.stack")
-        }
-        .accessibilityLabel("Bereich wählen, aktuell \(section?.title ?? "keiner")")
-    }
 }
-
-/// Plakette „ausstehende Kommentare“ nur am Bereich „Kommentare“.
-private struct SidebarBadge: ViewModifier {
-    let isComments: Bool
-
-    func body(content: Content) -> some View {
-        if isComments {
-            content.modifier(CommentBadgeModifier())
-        } else {
-            content
-        }
-    }
-}
-
-/// Breite der mittleren Spalte (iPad, Mac).
-private struct ContentColumnWidth: ViewModifier {
-    let ideal: CGFloat
-
-    func body(content: Content) -> some View {
-        content.navigationSplitViewColumnWidth(min: 280, ideal: ideal)
-    }
-}
-
-#if os(iOS)
-/// iPhone: Tabs mit Suche, minimierender Tab-Leiste und Status-Kapsel.
-struct PhoneRootView: View {
-    enum AppTab: Hashable { case drafts, plan, style, settings, search }
-
-    @Environment(AppModel.self) private var app
-    @Environment(QuickCaptureRouter.self) private var quickCapture
-    @Environment(RootSelection.self) private var rootSelection
-    @State private var tab: AppTab = Self.initialTab
-
-    private static func tab(for area: SidebarSection) -> AppTab {
-        switch area {
-        case .drafts: .drafts
-        case .ideas, .plan, .scheduled, .published, .comments: .plan
-        case .style: .style
-        case .settings: .settings
-        }
-    }
-
-    private static func area(for tab: AppTab) -> SidebarSection? {
-        switch tab {
-        case .drafts: .drafts
-        case .plan: .plan
-        case .style: .style
-        case .settings: .settings
-        case .search: nil
-        }
-    }
-
-    /// Starttab – `.drafts`, außer der Demo-Modus wünscht einen anderen.
-    private static var initialTab: AppTab {
-        switch DemoData.section {
-        case "plan", "ideas", "scheduled", "published", "comments": .plan
-        case "style": .style
-        case "settings": .settings
-        default: .drafts
-        }
-    }
-
-    private var accessoryClearance: AccessoryClearance {
-        AccessoryClearance(isEnabled: rootSelection.inspectorDraftID == nil)
-    }
-
-    var body: some View {
-        // Große Titel in der Zeile der Symbolleiste (`.inlineLarge`) – sonst steht der Titel unter
-        // den Knöpfen, und eine leere Liste wirkt nach unten gerutscht.
-        TabView(selection: $tab) {
-            Tab("Entwürfe", systemImage: "square.and.pencil", value: AppTab.drafts) {
-                NavigationStack {
-                    DraftListView(filter: .inProgress, handlesNewDraftRequests: true)
-                        .toolbarTitleDisplayMode(.inlineLarge)
-                }
-                .modifier(accessoryClearance)
-            }
-            // „Geplant & Live“ steckt jetzt im Plan (Segment „Live“) – so bleibt's bei fünf Tabs inkl. Suche.
-            Tab("Plan", systemImage: "calendar", value: AppTab.plan) {
-                NavigationStack {
-                    PlanView()
-                }
-                .modifier(accessoryClearance)
-            }
-            Tab("Stil", systemImage: "wand.and.sparkles", value: AppTab.style) {
-                NavigationStack { StyleView().toolbarTitleDisplayMode(.inlineLarge) }
-                    .modifier(accessoryClearance)
-            }
-            Tab("Einstellungen", systemImage: "gearshape", value: AppTab.settings) {
-                NavigationStack { SettingsView().toolbarTitleDisplayMode(.inlineLarge) }
-                    .modifier(accessoryClearance)
-            }
-            Tab(value: AppTab.search, role: .search) {
-                NavigationStack {
-                    DraftListView(filter: .all, isSearchable: true)
-                        .toolbarTitleDisplayMode(.inlineLarge)
-                }
-                .modifier(accessoryClearance)
-            }
-        }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        // Im offenen Entwurf ausgeblendet (wie die Tab-Leiste, siehe `DraftDetailView`) – dort zeigt der Entwurf
-        // den laufenden Schritt selbst an.
-        .modifier(PipelineAccessoryModifier(isEnabled: rootSelection.inspectorDraftID == nil) {
-            tab = .drafts
-            app.requestNewDraft()
-        })
-        .onChange(of: app.pendingNewDraft) {
-            if app.pendingNewDraft { tab = .drafts }
-        }
-        .onAppear {
-            // Nach dem Wechsel aus der Split-Ansicht (z. B. Duo zugeklappt): ein offener Entwurf öffnet sich
-            // im Tab „Entwürfe“ wieder, sonst gilt der zuletzt gezeigte Bereich.
-            if rootSelection.openDraftID != nil {
-                tab = .drafts
-            } else if let area = rootSelection.area.flatMap(SidebarSection.init(rawValue:)) {
-                tab = Self.tab(for: area)
-            }
-        }
-        .onChange(of: rootSelection.settingsRequest) { tab = .settings }
-        .onChange(of: tab) { _, new in
-            if let area = Self.area(for: new) { rootSelection.area = area.rawValue }
-        }
-        .onChange(of: quickCapture.createdDraftID) { _, id in
-            // Eingesprochener Gedanke → Plan-Tab; `PlanView` schaltet auf „Ideen“ und hebt ihn hervor.
-            if id != nil { tab = .plan }
-        }
-    }
-}
-
-/// Duo zugeklappt: Dort steht die Tab-Leiste seitlich, und das System rechnet die Kapsel „Neuer Gedanke“
-/// nicht in den unteren Sicherheitsbereich ein – Kalender und Einstellungen liefen sonst unter ihr durch.
-/// Fehlt der Kapsel ihr Platz (unterer Rand nur Home-Indikator), schafft dieser Modifier ihn.
-private struct AccessoryClearance: ViewModifier {
-    let isEnabled: Bool
-    @State private var systemBottomInset: CGFloat = 100
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaPadding(.bottom, isEnabled && systemBottomInset < 50 ? 64 : 0)
-            // Dichter Text (Kalender, Formulare) soll unter Kapsel und Tab-Leiste nicht durchscheinen.
-            .scrollEdgeEffectStyle(.hard, for: .bottom)
-            // Außen gemessen – also der Rand, den das System vorgibt, ohne den eigenen Ausgleich.
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { systemBottomInset = $0 }
-    }
-}
-
-/// „Neuer Gedanke“ bzw. laufender Schritt über der Tab-Leiste. Ausblenden geht erst ab iOS 26.1.
-private struct PipelineAccessoryModifier: ViewModifier {
-    let isEnabled: Bool
-    let onNewDraft: () -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: isEnabled) { PipelineAccessory(onNewDraft: onNewDraft) }
-        } else {
-            content.tabViewBottomAccessory { PipelineAccessory(onNewDraft: onNewDraft) }
-        }
-    }
-}
-
-/// Inhalt der Kapsel über der Tab-Leiste: laufender Schritt mit Stopp – sonst „Neuer Gedanke“.
-private struct PipelineAccessory: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let onNewDraft: () -> Void
-    /// Hält den zuletzt laufenden Schritt fest – `activePipeline` ist beim Ende schon `nil`,
-    /// die Fertig-Ansage braucht ihn aber noch.
-    @State private var watched: DraftPipeline?
-
-    var body: some View {
-        Group {
-            if let pipeline = app.activePipeline {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(pipeline.progressText.isEmpty ? "Schreibt gerade…" : pipeline.progressText)
-                        .font(.subheadline)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    Spacer(minLength: 4)
-                    Button {
-                        Announcer.stop(pipeline)
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Schreiben stoppen")
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-            } else {
-                Button(action: onNewDraft) {
-                    Label("Neuer Gedanke", systemImage: "plus.bubble")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                }
-                .accessibilityHint("Legt einen neuen Post an")
-            }
-        }
-        .onChange(of: app.activePipeline.map(ObjectIdentifier.init), initial: true) {
-            if let pipeline = app.activePipeline { watched = pipeline }
-        }
-        .announcesProgress(of: watched)
-    }
-}
-#endif

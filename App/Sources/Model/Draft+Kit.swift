@@ -214,6 +214,12 @@ extension Draft {
     /// Aufrufer: danach speichern, erst dann `other` löschen und erneut speichern.
     func absorb(_ other: Draft) {
         guard other !== self else { return }
+        // Geschriebener Text kommt ans Ende des eigenen Textes (eine Leerzeile dazwischen).
+        if let otherText = MarkdownTools.strippingLeadingTitle(other.markdown).nonEmpty?.trimmed {
+            let own = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            markdown = own.isEmpty ? otherText : own + "\n\n" + otherText
+            phase = Draft.phaseAfterTyping(phase, hasText: true)
+        }
         let otherThoughts = other.effectiveThoughts
         if otherThoughts.nonEmpty != nil { appendThoughts(otherThoughts) }
         // Notizen einer Idee sind meist nur die Kopie ihrer Gedanken – dann nicht doppelt.

@@ -29,6 +29,12 @@ struct SettingsView: View {
                     }
                 }
             }
+            Tab("Deine Stimme", systemImage: "wand.and.sparkles") {
+                NavigationStack {
+                    StyleView()
+                }
+                .frame(width: 600, height: 560)
+            }
             Tab("Schreiben", systemImage: "pencil.and.outline") {
                 settingsForm(height: 340) {
                     writingSection
@@ -56,6 +62,22 @@ struct SettingsView: View {
         .frame(width: 600)
         #else
         Form {
+            Section {
+                NavigationLink {
+                    StyleView()
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Deine Stimme")
+                            Text("Stil-Dossier lesen, anpassen und neu lernen")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "wand.and.sparkles")
+                    }
+                }
+            }
             claudeSection
             modelsSection
             writingSection

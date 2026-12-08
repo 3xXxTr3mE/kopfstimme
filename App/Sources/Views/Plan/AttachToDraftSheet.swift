@@ -1,8 +1,8 @@
 import SwiftUI
 import SwiftData
 
-/// „An Entwurf anhängen…“: Eine Idee wandert in einen Entwurf, der noch nicht geschrieben ist
-/// (Idee, Briefing oder Gliederung). Das Anhängen selbst macht der Aufrufer (`Draft.absorb`).
+/// „An anderen Text anhängen…“: Ein Text (meist eine Notiz) wandert in einen anderen, der noch nicht geplant oder
+/// online ist. Das Anhängen selbst macht der Aufrufer (`Draft.absorb`).
 struct AttachToDraftSheet: View {
     let idea: Draft
     let onAttach: (Draft) -> Void
@@ -10,21 +10,21 @@ struct AttachToDraftSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Draft.updatedAt, order: .reverse) private var allDrafts: [Draft]
 
-    /// Entwürfe vor dem Schreiben – andere Ideen ans Ende.
+    /// Texte in Arbeit zuerst, Notizen ans Ende.
     private var candidates: [Draft] {
         let open = allDrafts.filter { draft in
-            draft.id != idea.id && [.idea, .briefing, .outline].contains(draft.phase) && !draft.isUntouchedEmpty
+            draft.id != idea.id && !draft.phase.isLiveOrScheduled && draft.phase != .writing && !draft.isUntouchedEmpty
         }
-        return open.filter { $0.phase != .idea } + open.filter { $0.phase == .idea }
+        return open.filter { $0.maturity != .note } + open.filter { $0.maturity == .note }
     }
 
     var body: some View {
         NavigationStack {
             Group {
                 if candidates.isEmpty {
-                    ContentUnavailableView("Kein passender Entwurf",
+                    ContentUnavailableView("Kein passender Text",
                                            systemImage: "tray",
-                                           description: Text("Anhängen geht an Entwürfe, die noch nicht geschrieben sind."))
+                                           description: Text("Anhängen geht an Texte, die noch nicht geplant oder online sind."))
                 } else {
                     List {
                         Section {
@@ -33,23 +33,23 @@ struct AttachToDraftSheet: View {
                                     onAttach(draft)
                                     dismiss()
                                 } label: {
-                                    DraftRow(draft: draft)
+                                    TextRow(draft: draft)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityHint("Hängt die Idee an diesen Entwurf an")
+                                .accessibilityHint("Hängt den Text an diesen an")
                             }
                         } header: {
                             Text("„\(idea.listTitle)“ anhängen an …")
                                 .textCase(nil)
                                 .lineLimit(2)
                         } footer: {
-                            Text("Gedanken, Links und Fotos der Idee kommen in den Entwurf, die Idee verschwindet danach aus der Inbox.")
+                            Text("Text, Gedanken, Links und Fotos kommen ans Ende des gewählten Textes, der angehängte verschwindet danach.")
                         }
                     }
                 }
             }
-            .navigationTitle("An Entwurf anhängen")
+            .navigationTitle("An Text anhängen")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

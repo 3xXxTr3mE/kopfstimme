@@ -94,7 +94,7 @@ final class Draft {
 
 extension Draft {
     /// Neue Idee aus einem gesprochenen/geschriebenen Text: Thema = erster Satz (≤ 60 Zeichen), Notizen = alles.
-    /// Gemeinsamer Einstieg für Schnellerfassung und Ideen-Inbox.
+    /// Für ältere Wege (Ideen aus Gedanken); neue Schnellerfassungen nutzen `Draft.text(fromTranscript:)`.
     static func idea(fromTranscript transcript: String) -> Draft {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = Draft(phase: .idea, topic: topic(from: text))

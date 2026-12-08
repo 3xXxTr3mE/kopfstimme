@@ -699,3 +699,18 @@ public struct SuggestionReview: Sendable {
   `<frage>`), eingeschleuste Tags werden entschärft; mit Dossier identische Cache-Blöcke wie die übrigen Aufgaben.
 - Änderungsblöcke absatzweise: alle Änderungen eines Absatzes = ein Block; über Absatzgrenzen nur, wenn eine
   Änderung die Grenze selbst überspannt (z. B. ganzer Absatz gelöscht oder > `TextDiff.maxEditDistance`).
+
+## Reifestufen (`Plan/Maturity.swift`)
+
+```swift
+public enum Maturity: String, CaseIterable, Sendable, Comparable, Identifiable {
+    case note, inProgress, ready, scheduled, online     // Notiz, In Arbeit, Bereit, Geplant, Online
+    var label: String; var symbol: String               // SF-Symbol
+    static let inProgressWordCount = 80, readyWordCount = 300
+    static func classify(isPublished:isScheduled:isPlanned:isInWordPress:hasTitle:wordCount:) -> Maturity
+}
+```
+
+- Regeln in dieser Reihenfolge: veröffentlicht → Online; in WordPress geplant oder im Plan vorgemerkt → Geplant;
+  WordPress-Entwurf oder Titel + ≥ 300 Wörter → Bereit; ≥ 80 Wörter → In Arbeit; sonst Notiz.
+- Wird in der App immer abgeleitet (`Draft.maturity`), nie gespeichert – kein CloudKit-Feld.
