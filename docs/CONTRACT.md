@@ -686,9 +686,13 @@ extension StyleEngine {
 
 public enum CoAuthorSafety {
     static func imageReferences(in markdown: String) -> [String]            // IDs aus kopfstimme-image://…, in Reihenfolge
-    static func urls(in text: String) -> [String]                            // http(s)-Adressen ohne Satzzeichen am Ende
-    static func newURLs(in proposed: String, comparedTo sources: [String]) -> [String]   // fremde Adressen; leer = ok
+    static func urls(in text: String) -> [String]                            // http(s)://, //host, www., mailto: – Groß/klein egal
+    static func normalizedKey(_ url: String) -> String                       // klein, ohne Schema bzw. //, ohne / am Ende
+    static func newURLs(in proposed: String, comparedTo sources: [String]) -> [String]   // fremde Adressen (exakt über Schlüssel); leer = ok
     static func keepsImages(original: String, proposed: String) -> Bool      // gleiche Fotos (Multimenge)
+    static func linkSources(for context: CoAuthorContext, extra: [String] = []) -> [String]  // die eine Quellenliste: Text + Notizen + Links
+    static func violation(original: String, proposed: String, sources: [String], minimumRatio: Double? = nil) -> Violation?
+    enum Violation: Sendable, Equatable { case imagesChanged, foreignLinks([String]), tooShort; var reason: String }
 }
 
 public struct SuggestionReview: Sendable {
@@ -714,7 +718,7 @@ public struct SuggestionReview: Sendable {
 - Schutz vor Textverlust: abgeschnittene Antworten → `.incomplete`; leere oder zu kurze Antworten
   (Ordnen/Polieren < 40 %, Einbauen < 80 % der Originallänge, ab 80 Zeichen) → `.implausibleResult`.
 - Nutzertext steht im Prompt in Tags (`<text>`, `<passage>`, `<davor>`, `<danach>`, `<notizen>`, `<diktat>`,
-  `<frage>`), eingeschleuste Tags werden entschärft; mit Dossier identische Cache-Blöcke wie die übrigen Aufgaben.
+  `<frage>`), eingeschleuste Tags werden entschärft (auch mit Vollbreiten-/CJK-Klammern, auch in der Titelzeile); mit Dossier identische Cache-Blöcke wie die übrigen Aufgaben.
 - Änderungsblöcke absatzweise: alle Änderungen eines Absatzes = ein Block; über Absatzgrenzen nur, wenn eine
   Änderung die Grenze selbst überspannt (z. B. ganzer Absatz gelöscht oder > `TextDiff.maxEditDistance`).
 

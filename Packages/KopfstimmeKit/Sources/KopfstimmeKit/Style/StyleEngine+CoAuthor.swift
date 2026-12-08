@@ -314,8 +314,7 @@ extension StyleEngine {
 extension StyleEngine {
     /// Quellen, aus denen Links in einem Vorschlag stammen dürfen: Notizen, persönlicher Moment, Thema, Links.
     static func allowedSources(_ ctx: CoAuthorContext) -> [String] {
-        guard let b = ctx.briefing else { return [] }
-        return [b.topic, b.notes, b.personalMoment] + b.links.map(\.absoluteString)
+        CoAuthorSafety.linkSources(for: ctx)
     }
 
     /// Zeichenposition zu einem UTF-16-Offset; liegt er mitten in einem Zeichen (Emoji, Ersatzpaar), wird auf dessen

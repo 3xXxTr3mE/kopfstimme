@@ -79,13 +79,13 @@ struct DraftDetailView: View {
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
             }
             .sheet(item: $dictation) { request in
-                TextDictationSheet(question: request.question) { spoken in
-                    finishDictation(spoken, request: request, pipeline: pipeline)
-                }
+                TextDictationSheet(question: request.question, busyReason: { pipeline.busyReason },
+                                   onFinish: { spoken in finishDictation(spoken, request: request, pipeline: pipeline) },
+                                   onLost: { pipeline.rescueSpoken($0) })
                 .measuresDisplayFold()
             }
             .sheet(item: $typedAnswer) { question in
-                TypedAnswerSheet(question: question) { text in
+                TypedAnswerSheet(question: question, busyReason: { pipeline.busyReason }) { text in
                     pipeline.integrate(spoken: text, question: question)
                 }
             }
@@ -289,14 +289,15 @@ struct DraftDetailView: View {
     }
 
     /// Diktat fertig: leeres Blatt → direkt als Text; sonst baut Claude es als Vorschlag ein.
-    private func finishDictation(_ spoken: String, request: DictationRequest, pipeline: DraftPipeline) {
+    /// `false`: gerade nicht möglich – das Blatt bleibt offen und behält das Gesagte.
+    private func finishDictation(_ spoken: String, request: DictationRequest, pipeline: DraftPipeline) -> Bool {
         if request.question == nil, draft.markdown.nonEmpty == nil {
-            pipeline.adoptDictationAsText(spoken)
+            return pipeline.adoptDictationAsText(spoken)
         } else if app.claude != nil {
-            pipeline.integrate(spoken: spoken, question: request.question, focus: request.focus)
+            return pipeline.integrate(spoken: spoken, question: request.question, focus: request.focus)
         } else {
             // Ohne Claude: ans Ende hängen statt das Gesagte zu verlieren.
-            pipeline.applyEdit(draft.markdown.trimmed + "\n\n" + spoken, label: "Vor dem Diktat")
+            return pipeline.applyEdit(draft.markdown.trimmed + "\n\n" + spoken, label: "Vor dem Diktat")
         }
     }
 

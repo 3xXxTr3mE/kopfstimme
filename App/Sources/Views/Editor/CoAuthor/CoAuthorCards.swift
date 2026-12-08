@@ -108,7 +108,7 @@ struct CardButton: View {
             .font(.subheadline.weight(isPrimary ? .semibold : .regular))
             .lineLimit(1)
             .padding(.horizontal, 12)
-            .frame(minHeight: 34)
+            .frame(minHeight: 44)
             .foregroundStyle(isPrimary ? Paper.ground : Paper.accentDeep)
             .background(isPrimary ? Paper.accent : .clear, in: .capsule)
             .overlay(Capsule().strokeBorder(isPrimary ? .clear : Paper.line))
@@ -196,7 +196,16 @@ private struct BlockText: View {
     let text: String
 
     var body: some View {
-        if let heading = Self.heading(text) {
+        if Self.isPhotoLine(text) {
+            // Eigenes Foto: als Platzhalter statt roher kopfstimme-image://-Zeile.
+            Label("Foto", systemImage: "photo")
+                .font(Paper.label)
+                .foregroundStyle(Paper.inkSecondary)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(Paper.card, in: .rect(cornerRadius: Paper.cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: Paper.cornerRadius).strokeBorder(Paper.line))
+        } else if let heading = Self.heading(text) {
             Text(heading.text)
                 .font(Paper.body(heading.level <= 2 ? .title3 : .headline).weight(.semibold))
                 .foregroundStyle(Paper.ink)
@@ -219,26 +228,42 @@ private struct BlockText: View {
         return (level, rest.trimmingCharacters(in: .whitespaces))
     }
 
-    /// Fett/kursiv/Links über den Markdown-Parser; im Zweifel Klartext.
+    /// Zeile, die nur aus einem eigenen Foto besteht (Bild mit kopfstimme-image-Adresse).
+    static func isPhotoLine(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("![") && t.hasSuffix(")") && t.contains("](kopfstimme-image://") && !t.contains("\n")
+    }
+
+    /// Fett/kursiv über den Markdown-Parser; im Zweifel Klartext. Links bleiben sichtbar, sind aber nicht
+    /// antippbar – im gesperrten Lesemodus soll nichts eine Seite öffnen.
     static func inline(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        var result = (try? AttributedString(markdown: text,
+                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
+        for run in result.runs where run.link != nil {
+            result[run.range].link = nil
+        }
+        return result
     }
 }
 
 /// Antwort tippen statt sprechen – wird wie ein Diktat eingebaut.
 struct TypedAnswerSheet: View {
     let question: TextQuestion?
-    let onSubmit: (String) -> Void
+    var busyReason: () -> String? = { nil }
+    /// `false` = nicht übernommen, das Blatt bleibt offen.
+    let onSubmit: (String) -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var blockedNotice: String?
+    @State private var confirmsDiscard = false
     @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 if let question {
-                    Text("Antwort auf: \(question.question)")
+                    Text(verbatim: "Antwort auf: " + question.question)
                         .font(Paper.body(.subheadline).italic())
                         .foregroundStyle(Paper.inkSecondary)
                 }
@@ -253,6 +278,9 @@ struct TypedAnswerSheet: View {
                 Text("Claude baut das an passender Stelle in deinen Text ein – du siehst vorher, was sich ändert.")
                     .font(.footnote)
                     .foregroundStyle(Paper.inkSecondary)
+                if let blockedNotice {
+                    Text(blockedNotice).font(.footnote).foregroundStyle(Paper.removed)
+                }
             }
             .padding()
             .background(Paper.ground)
@@ -262,18 +290,28 @@ struct TypedAnswerSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    Button("Abbrechen") {
+                        if text.nonEmpty == nil { dismiss() } else { confirmsDiscard = true }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Einbauen") {
-                        onSubmit(text)
-                        dismiss()
+                        if onSubmit(text) {
+                            dismiss()
+                        } else {
+                            blockedNotice = "\(busyReason() ?? "Gerade geht das nicht.") Deine Antwort bleibt hier stehen."
+                        }
                     }
                     .disabled(text.nonEmpty == nil)
                 }
             }
             .onAppear { focused = true }
+            .confirmationDialog("Antwort verwerfen?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+                Button("Verwerfen", role: .destructive) { dismiss() }
+                Button("Weiter tippen", role: .cancel) {}
+            }
         }
+        .interactiveDismissDisabled(text.nonEmpty != nil)
         .presentationDetents([.medium, .large])
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 320)

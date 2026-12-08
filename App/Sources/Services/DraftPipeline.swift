@@ -27,6 +27,14 @@ final class DraftPipeline {
         case organize(CoAuthorTarget), polish(CoAuthorTarget), continueWriting(CoAuthorTarget), ask(CoAuthorTarget)
         case integrate(String, TextQuestion?, CoAuthorTarget)
         case rewriteSuggestion(QuickRewrite, CoAuthorTarget)
+
+        /// Ersetzt den ganzen Text, ohne Vorschlag – verträgt sich nicht mit einem offenen Vorschlag.
+        var replacesTextDirectly: Bool {
+            switch self {
+            case .quickWrite, .writeAll, .critique: true
+            default: false
+            }
+        }
     }
 
     let draft: Draft
@@ -164,36 +172,85 @@ final class DraftPipeline {
         launchCoAuthor(.ask(focus), step: .asking, text: "Ich lese und überlege, was fehlt…")
     }
     /// Gesagtes oder Getipptes (ggf. als Antwort auf eine Frage) in den Text einbauen (Vorschlag).
-    func integrate(spoken: String, question: TextQuestion? = nil, focus: CoAuthorTarget = .whole) {
-        guard spoken.nonEmpty != nil else { return }
-        launchCoAuthor(.integrate(spoken, question, focus), step: .integrating, text: "Ich baue das ein…")
+    /// `false`: gerade nicht möglich (Claude arbeitet oder ein Vorschlag ist offen) – das Gesagte wurde nicht
+    /// übernommen, der Aufrufer muss es behalten (siehe `busyReason`).
+    @discardableResult
+    func integrate(spoken: String, question: TextQuestion? = nil, focus: CoAuthorTarget = .whole) -> Bool {
+        guard spoken.nonEmpty != nil else { return false }
+        return launchCoAuthor(.integrate(spoken, question, focus), step: .integrating, text: "Ich baue das ein…")
     }
     /// Umschreiben (emotionaler, kürzer …) der Markierung bzw. des Absatzes an der Schreibmarke (Vorschlag).
     func rewrite(_ kind: QuickRewrite, focus: CoAuthorTarget) {
         launchCoAuthor(.rewriteSuggestion(kind, focus), step: .rewriting, text: "Schreibe um: \(kind.label)…")
     }
 
-    /// Co-Autor-Aktionen nur ohne offenen Vorschlag.
-    private func launchCoAuthor(_ operation: Operation, step: Step, text: String) {
-        guard pendingSuggestion == nil, continuation == nil else { return }
+    /// Warum gerade nichts Neues angestoßen werden kann – `nil`, wenn es geht.
+    var busyReason: String? {
+        if isRunning { return "Claude arbeitet gerade noch – warte einen Moment." }
+        if pendingSuggestion != nil || continuation != nil {
+            return "Entscheide erst über den offenen Vorschlag."
+        }
+        return nil
+    }
+
+    /// Co-Autor-Aktionen nur ohne offenen Vorschlag. `false`: nicht gestartet.
+    @discardableResult
+    private func launchCoAuthor(_ operation: Operation, step: Step, text: String) -> Bool {
+        guard pendingSuggestion == nil, continuation == nil, !isRunning else { return false }
         notice = nil
         offersOrganizeAfterDictation = false
-        launch(operation, step: step, text: text)
+        return launch(operation, step: step, text: text)
     }
 
     /// Übernimmt alle Änderungsblöcke außer den abgelehnten.
     func acceptSuggestion(rejecting rejected: Set<Int> = []) {
         guard let suggestion = pendingSuggestion else { return }
-        let accepted = Set(suggestion.review.hunks.map(\.id)).subtracting(rejected)
-        pendingSuggestion = nil
+        // Läuft gerade etwas, bleibt der Vorschlag offen – nichts still verwerfen.
+        guard !isRunning else {
+            notice = "Claude arbeitet gerade noch – übernimm den Vorschlag gleich."
+            return
+        }
+        let allIDs = Set(suggestion.review.hunks.map(\.id))
+        let accepted = allIDs.subtracting(rejected)
         guard draft.markdown == suggestion.original else {
+            pendingSuggestion = nil
             errorMessage = Self.staleSuggestionMessage
             return
         }
+        guard !accepted.isEmpty else {
+            pendingSuggestion = nil
+            Announcer.announce("Nichts übernommen.")
+            return
+        }
         let result = suggestion.review.applying(accepted: accepted)
-        applyCoAuthorResult(result, label: suggestion.kind.historyLabel)
-        if let questionID = suggestion.questionID, !accepted.isEmpty { removeQuestion(questionID) }
-        Announcer.announce(accepted.isEmpty ? "Nichts übernommen." : "Übernommen.")
+        // Teilübernahme: Gemischte Blöcke könnten ein Foto verlieren/verdoppeln oder fremde Links behalten.
+        if accepted != allIDs,
+           CoAuthorSafety.violation(original: suggestion.original, proposed: result,
+                                    sources: CoAuthorSafety.linkSources(for: coAuthorContext(.whole))) != nil {
+            notice = "So zusammengestückelt würde sich ein Foto oder Link verändern – übernimm alles oder nichts."
+            return
+        }
+        guard applyCoAuthorResult(result, label: suggestion.kind.historyLabel,
+                                  isComplete: accepted == allIDs) else {
+            notice = "Das ging gerade nicht – der Vorschlag bleibt offen."
+            return
+        }
+        pendingSuggestion = nil
+        syncTitle(from: suggestion.original, to: result)
+        if let questionID = suggestion.questionID { removeQuestion(questionID) }
+        Announcer.announce("Übernommen.")
+    }
+
+    /// Hat die Übernahme die `# Titel`-Zeile geändert, zieht der Titel nach – sofern beide vorher übereinstimmten.
+    private func syncTitle(from original: String, to result: String) {
+        func titleLine(_ text: String) -> String? {
+            guard let first = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first,
+                  first.hasPrefix("# ") else { return nil }
+            return String(first.dropFirst(2)).trimmed
+        }
+        guard let before = titleLine(original), let after = titleLine(result), before != after,
+              draft.title.trimmed == before, !after.isEmpty else { return }
+        draft.title = after
     }
 
     /// Verwirft den offenen Vorschlag – der Text bleibt, wie er ist.
@@ -206,12 +263,20 @@ final class DraftPipeline {
     /// Fügt die Weiter-Karte an ihrer Stelle ein.
     func acceptContinuation() {
         guard let proposal = continuation, proposal.isComplete else { return }
-        continuation = nil
+        guard !isRunning else {
+            notice = "Claude arbeitet gerade noch – füg die Karte gleich ein."
+            return
+        }
         guard draft.markdown == proposal.original else {
+            continuation = nil
             errorMessage = Self.staleSuggestionMessage
             return
         }
-        applyCoAuthorResult(proposal.resulting, label: "Vor dem Weiterschreiben")
+        guard applyCoAuthorResult(proposal.resulting, label: "Vor dem Weiterschreiben", isComplete: true) else {
+            notice = "Das ging gerade nicht – die Karte bleibt stehen."
+            return
+        }
+        continuation = nil
     }
 
     /// Weiter-Karte verwerfen (bricht ein laufendes Weiterschreiben ab).
@@ -238,26 +303,44 @@ final class DraftPipeline {
     }
 
     /// Diktat in ein leeres Blatt: direkt als Text übernehmen – da gibt es nichts einzubauen.
-    func adoptDictationAsText(_ spoken: String) {
+    /// `false`: gerade nicht möglich – das Gesagte wurde nicht übernommen.
+    @discardableResult
+    func adoptDictationAsText(_ spoken: String) -> Bool {
         guard !isRunning, !locksText, isDraftAlive, draft.markdown.nonEmpty == nil,
-              let text = spoken.nonEmpty?.trimmed else { return }
+              let text = spoken.nonEmpty?.trimmed else { return false }
         draft.markdown = text
         draft.updatedAt = .now
         programmaticMarkdown = text
         offersOrganizeAfterDictation = true
+        return true
+    }
+
+    /// Rettet Gesagtes, das nicht in den Text kam (Fehler beim Einbauen, Blatt unerwartet geschlossen), in die
+    /// Notizen – verloren geht nichts.
+    func rescueSpoken(_ spoken: String) {
+        guard isDraftAlive, let text = spoken.nonEmpty?.trimmed else { return }
+        let entry = "Diktat (noch nicht eingebaut):\n\(text)"
+        draft.notes = draft.notes.nonEmpty == nil ? entry : draft.notes.trimmed + "\n\n" + entry
+        draft.updatedAt = .now
+        notice = "Dein Gesagtes steht jetzt in den Notizen."
     }
 
     static let staleSuggestionMessage = "Der Text hat sich inzwischen geändert – der Vorschlag passt nicht mehr. Ich hab nichts übernommen; frag Claude einfach noch mal."
 
-    private func applyCoAuthorResult(_ result: String, label: String) {
-        guard !isRunning, isDraftAlive, result != draft.markdown else { return }
+    /// `false`: nicht angewendet (läuft etwas, Entwurf weg). Unverändert gilt als angewendet.
+    @discardableResult
+    private func applyCoAuthorResult(_ result: String, label: String, isComplete: Bool) -> Bool {
+        guard !isRunning, isDraftAlive else { return false }
+        guard result != draft.markdown else { return true }
         rememberForUndo(label: label)
         draft.markdown = result
-        // Was du von Claude übernimmst, gilt beim „Aus Korrekturen lernen“ als Claudes Anteil.
-        draft.aiMarkdown = result
+        // Ganz übernommen: gilt beim „Aus Korrekturen lernen“ als Claudes Fassung. Teilweise übernommen bleibt die
+        // bisherige Lern-Basis – sonst zählten deine abgelehnten Stellen nicht mehr als deine Korrektur.
+        if isComplete { draft.aiMarkdown = result }
         draft.updatedAt = .now
         programmaticMarkdown = result
         recordAIVersion(label.replacingOccurrences(of: "Vor dem", with: "Nach dem"))
+        return true
     }
 
     #if DEBUG
@@ -339,12 +422,15 @@ final class DraftPipeline {
 
     /// Gezielte Textänderung aus der Oberfläche (z. B. ein interner Link): wie eine Pipeline-Änderung,
     /// also mit „Rückgängig“.
-    func applyEdit(_ markdown: String, label: String = "Vor dem Verlinken") {
-        guard !isRunning, !locksText, isDraftAlive, markdown != draft.markdown else { return }
+    @discardableResult
+    func applyEdit(_ markdown: String, label: String = "Vor dem Verlinken") -> Bool {
+        guard !isRunning, !locksText, isDraftAlive else { return false }
+        guard markdown != draft.markdown else { return true }
         rememberForUndo(label: label)
         draft.markdown = markdown
         draft.updatedAt = .now
         programmaticMarkdown = markdown
+        return true
     }
 
     /// Merkt sich die aktuelle Fassung für „Rückgängig“ (persistiert im Entwurf).
@@ -374,6 +460,17 @@ final class DraftPipeline {
         draft.updatedAt = .now
     }
 
+    /// Umschreiben darf kürzen („kürzer“), aber nicht auf ein Viertel zusammenschrumpfen.
+    nonisolated static let rewriteMinimumRatio = 0.25
+
+    /// Schritte, die `draft.markdown` selbst ändern (können).
+    nonisolated static func changesText(_ step: Step) -> Bool {
+        switch step {
+        case .extracting, .outlining, .writing, .critiquing, .rewriting: true
+        default: false
+        }
+    }
+
     nonisolated static func historyLabel(before step: Step) -> String {
         switch step {
         case .writing: "Vor dem Neu-Schreiben"
@@ -396,8 +493,14 @@ final class DraftPipeline {
 
     // MARK: Ablauf
 
-    private func launch(_ operation: Operation, step: Step, text: String) {
-        guard !isRunning else { return }
+    @discardableResult
+    private func launch(_ operation: Operation, step: Step, text: String) -> Bool {
+        guard !isRunning else { return false }
+        // Stil-Check & Co. ersetzen den Text – ein offener Vorschlag passte danach nicht mehr.
+        if operation.replacesTextDirectly, pendingSuggestion != nil || continuation != nil {
+            notice = "Entscheide erst über den offenen Vorschlag."
+            return false
+        }
         errorMessage = nil
         self.step = step
         progressText = text
@@ -422,16 +525,20 @@ final class DraftPipeline {
             }
             self.finish()
         }
+        return true
     }
 
     private func finish() {
+        let changesText = Self.changesText(step)
         step = .idle
         progressText = ""
         task = nil
         client = nil
         if isDraftAlive {
             draft.updatedAt = .now
-            programmaticMarkdown = draft.markdown
+            // Nur wenn der Schritt selbst geschrieben hat – sonst hielte `userDidEdit()` deine Eingaben
+            // während Fragen/Metadaten/Upload für Pipeline-Text.
+            if changesText { programmaticMarkdown = draft.markdown }
         }
         if app.activePipeline === self { app.activePipeline = nil }
     }
@@ -450,8 +557,16 @@ final class DraftPipeline {
             try await runReplacing(.polish, focus: focus) { try await $0.polish($1, dossier: $2) }
         case .rewriteSuggestion(let kind, let focus): try await runRewriteSuggestion(kind, focus: focus)
         case .integrate(let spoken, let question, let focus):
-            try await runReplacing(.integrate, focus: focus, questionID: question?.id) {
-                try await $0.integrate(spoken, into: $1, dossier: $2, question: question)
+            do {
+                try await runReplacing(.integrate, focus: focus, questionID: question?.id) {
+                    try await $0.integrate(spoken, into: $1, dossier: $2, question: question)
+                }
+                // Claude hat nichts eingebaut (kein Vorschlag): Gesagtes nicht verlieren.
+                if pendingSuggestion == nil { rescueSpoken(spoken) }
+            } catch {
+                // Fehler oder Abbruch: Das Gesagte gibt es sonst nirgends mehr.
+                rescueSpoken(spoken)
+                throw error
             }
         case .continueWriting(let focus): try await runContinue(focus: focus)
         case .ask(let focus): try await runAsk(focus: focus)
@@ -759,6 +874,12 @@ final class DraftPipeline {
         guard let replacement = result.nonEmpty?.trimmed else {
             throw KopfstimmeError.implausibleResult("Die Antwort war leer.")
         }
+        // Wie bei Ordnen/Polieren: keine Fotos verlieren/verdoppeln, keine fremden Links, nicht fast leer.
+        if let violation = CoAuthorSafety.violation(original: passage, proposed: replacement,
+                                                    sources: CoAuthorSafety.linkSources(for: coAuthorContext(focus)),
+                                                    minimumRatio: Self.rewriteMinimumRatio) {
+            throw KopfstimmeError.implausibleResult(violation.reason)
+        }
         var proposed = original
         proposed.replaceSubrange(range, with: replacement)
         offer(CoAuthorSuggestion(kind: .rewrite(kind), original: original, proposed: proposed))
@@ -845,7 +966,7 @@ final class DraftPipeline {
             throw KopfstimmeError.incomplete("Der Vorschlag wurde abgeschnitten.")
         }
         // Weiter darf keine fremden Links mitbringen und keine eigenen Fotos verlieren oder verdoppeln.
-        let sources = [original, draft.thoughts, draft.notes, draft.linksText]
+        let sources = CoAuthorSafety.linkSources(for: CoAuthorContext(markdown: original, briefing: draft.briefing))
         if !CoAuthorSafety.newURLs(in: cleaned, comparedTo: sources).isEmpty {
             continuation = nil
             notice = "Claudes Vorschlag enthielt Links, die nicht aus deinem Text oder deinen Notizen stammen – ich hab ihn verworfen."

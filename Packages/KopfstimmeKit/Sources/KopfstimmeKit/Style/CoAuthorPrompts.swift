@@ -109,8 +109,16 @@ extension Prompts {
     // MARK: Nutzer-Inhalte
 
     /// Entschärft Tags, mit denen fremder Text den Datenblock verlassen könnte.
+    /// Vorher werden Ersatz-Klammern (Vollbreite, klein, CJK, mathematisch) zu `<`/`>` vereinheitlicht, damit
+    /// etwa `＜/text＞` nicht als Schlusstag durchrutscht.
     static func fenced(_ text: String) -> String {
-        text.replacingOccurrences(of: #"<\s*(/?)\s*(text|passage|davor|danach|notizen|diktat|frage|system)\b"#,
+        var normalized = text
+        for (variant, ascii) in [("\u{FF1C}", "<"), ("\u{FF1E}", ">"), ("\u{FE64}", "<"), ("\u{FE65}", ">"),
+                                 ("\u{2329}", "<"), ("\u{232A}", ">"), ("\u{3008}", "<"), ("\u{3009}", ">"),
+                                 ("\u{27E8}", "<"), ("\u{27E9}", ">")] {
+            normalized = normalized.replacingOccurrences(of: variant, with: ascii)
+        }
+        return normalized.replacingOccurrences(of: #"<\s*(/?)\s*(text|passage|davor|danach|notizen|diktat|frage|system)\b"#,
                                   with: "[$1$2", options: [.regularExpression, .caseInsensitive])
     }
 
@@ -124,7 +132,7 @@ extension Prompts {
     }
 
     static func titleLine(_ title: String) -> String {
-        let t = singleLine(title, limit: 160)
+        let t = fenced(singleLine(title, limit: 160))
         return t.isEmpty ? "" : "**Titel:** \(t)\n\n"
     }
 

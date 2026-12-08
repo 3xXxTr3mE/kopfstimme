@@ -5,7 +5,15 @@ import KopfstimmeKit
 /// Blog-ähnliche Vorschau: Markdown → Gutenberg-HTML (wie in WordPress) mit lokalen Fotos als data:-URLs.
 struct PreviewView: View {
     let html: String
-    @State private var page = WebPage()
+    @State private var page = PreviewView.makePage()
+
+    /// Abgeschottete Seite: kein JavaScript, keine Navigation außer dem eigenen Inhalt. Links öffnen sich nach
+    /// einem Tipp extern im Browser bzw. Mail – die Vorschau selbst bleibt immer auf dem Text.
+    static func makePage() -> WebPage {
+        var configuration = WebPage.Configuration()
+        configuration.defaultNavigationPreferences.allowsContentJavaScript = false
+        return WebPage(configuration: configuration, navigationDecider: PreviewNavigationDecider())
+    }
 
     var body: some View {
         WebView(page)
@@ -17,6 +25,26 @@ struct PreviewView: View {
                 }
             }
             .accessibilityLabel("Vorschau des Blogposts")
+    }
+}
+
+/// Lässt nur das Laden des eigenen HTML zu (about:blank). Angetippte Links (http/https/mailto) gehen an das
+/// System; alles andere (Weiterleitungen, Frames, Skript-Navigation) wird verworfen.
+private struct PreviewNavigationDecider: WebPage.NavigationDeciding {
+    func decidePolicy(for action: WebPage.NavigationAction,
+                      preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
+        preferences.allowsContentJavaScript = false
+        guard let url = action.request.url else { return .cancel }
+        if url.scheme?.lowercased() == "about" { return .allow }
+        if action.navigationType == .linkActivated,
+           let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
+            #if os(iOS)
+            await UIApplication.shared.open(url)
+            #elseif os(macOS)
+            NSWorkspace.shared.open(url)
+            #endif
+        }
+        return .cancel
     }
 }
 
@@ -80,6 +108,7 @@ enum PreviewHTML {
         <html lang="de"><head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'none'; frame-src 'none'; form-action 'none'">
         <style>\(css)</style>
         </head><body><article>
         <h1>\(escape(title))</h1>
