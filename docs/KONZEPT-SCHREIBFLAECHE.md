@@ -152,6 +152,28 @@ macOS, iOS Release → Commit, Push, TestFlight iOS + Mac. Nie zur Prüfung einr
 4. **Prüfen und Veröffentlichen** – die beiden Blätter, Teaser danach, alter Inspector entfällt.
 5. **Formatierter Editor** – Markdown formatiert anzeigen; Rückfall: Umschalter Text/Vorschau.
 
+## Design (entschieden 08.12.2026)
+
+Designleinwand: https://claude.ai/artifact/BjUpRFQShQAN9Qpi9MtCgz (Richtungen A–F, „Mischung“ ist gewählt).
+
+- **iPhone = „Mischung“:** Grundton *Papier* – warmes Papier (`#F7F3EA`, Fläche/Karten `#FFFAF0`, Linien `#E6DCCB`),
+  Tinte `#2A2520`, Akzent Braun `#8A5A2B` (dunkel `#5E3C1B`), Markierung `#EAD9B8`, Entfernt `#B5523B`.
+  Fließtext und Titel in einer Serifenschrift (System: New York), Bedienelemente in SF Pro. Dunkelmodus als
+  abgeleitete Variante (dunkles Papier, gleicher Akzent aufgehellt).
+  - Claude spricht über **Karten zwischen den Absätzen** (Fragen: kursiv, „Erzählen · Tippen · Später“; Weiter-Vorschlag:
+    Text in der Karte, „Übernehmen · Anders · Weg“).
+  - **Ordnen/Polieren** zeigen Änderungen wie Bleistift im Text (durchgestrichen + hinterlegt), dazu eine dunkle
+    Kapsel „N Änderungen · Alle übernehmen“ über der Claude-Leiste; einzelne Absätze per Tipp übernehmen/verwerfen.
+  - **Diktat:** helles Blatt von unten mit Live-Text, Pegel und großer Kugel (Braun); Ende = Claude baut ein (Vorschlag).
+  - **Texte:** Schreibtisch-Liste mit Karten-Zeilen, Gruppen nach Reifestufe, „Online“ eingeklappt, oben nur Wartendes.
+  - **Veröffentlichen:** Blatt mit Prüf-Chips oben, Angaben als gruppierte Zeilen, unten „Veröffentlichen …“ groß,
+    „Planen …“ und „Als Entwurf senden“ daneben.
+- **iPad/Mac = „Werkbank“:** drei Zonen – Texte (Seitenleiste), Manuskript (Lesebreite ≤ 620 pt, Claude-Leiste mit
+  Kürzeln ⌘1–⌘4), **„Claude am Rand“** (Inspector-Spalte) mit Fragen, Vorschlägen und Prüfen. Auf dem iPhone Duo
+  aufgeklappt: Texte | Manuskript (Rand als Blatt).
+- **„Faden“** (Gesprächsmodus) kommt später als Modus für das leere Blatt; **„Stapel“** ist zurückgestellt.
+- Liquid Glass bleibt der Steuerungsebene vorbehalten (Leiste, Knöpfe, Kapseln); Inhalte sind Papier.
+
 ## Aufgabenplan (ECC)
 
 Größe: *large* (quer durch App und Kit, neue Kit-API). Runden mit parallelen Arbeitskopien, danach Merge, Review,
