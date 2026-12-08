@@ -1,60 +1,88 @@
 import SwiftUI
 import WebKit
+import os
 import KopfstimmeKit
 
 /// Blog-ähnliche Vorschau: Markdown → Gutenberg-HTML (wie in WordPress) mit lokalen Fotos als data:-URLs.
 struct PreviewView: View {
     let html: String
-    @State private var page = PreviewView.makePage()
+    @State private var gate: PreviewLoadGate
+    @State private var page: WebPage
+
+    init(html: String) {
+        self.html = html
+        let gate = PreviewLoadGate()
+        _gate = State(initialValue: gate)
+        _page = State(initialValue: Self.makePage(gate: gate))
+    }
 
     /// Abgeschottete Seite: kein JavaScript, keine Navigation außer dem eigenen Inhalt. Links öffnen sich nach
     /// einem Tipp extern im Browser bzw. Mail – die Vorschau selbst bleibt immer auf dem Text.
-    static func makePage() -> WebPage {
+    static func makePage(gate: PreviewLoadGate) -> WebPage {
         var configuration = WebPage.Configuration()
         configuration.defaultNavigationPreferences.allowsContentJavaScript = false
-        return WebPage(configuration: configuration, navigationDecider: PreviewNavigationDecider())
+        return WebPage(configuration: configuration, navigationDecider: PreviewNavigationDecider(gate: gate))
     }
 
     var body: some View {
         WebView(page)
             .task(id: html) {
-                do {
-                    for try await _ in page.load(html: html, baseURL: URL(string: "about:blank")!) {}
-                } catch {
-                    // Vorschau ist nicht kritisch – Fehler beim Laden ignorieren.
-                }
+            // Nur während dieses Ladens darf der Hauptrahmen navigieren – danach ist die Seite zu.
+            gate.isLoading = true
+            defer { gate.isLoading = false }
+            do {
+                for try await _ in page.load(html: html, baseURL: URL(string: "about:blank")!) {}
+            } catch {
+                // Vorschau ist nicht kritisch – Fehler beim Laden ignorieren.
             }
-            .accessibilityLabel("Vorschau des Blogposts")
+        }
+        .accessibilityLabel("Vorschau des Blogposts")
     }
 }
 
-/// Lässt nur das Laden des eigenen HTML zu (about:blank). Angetippte Links (http/https/mailto) gehen an das
-/// System; alles andere (Weiterleitungen, Frames, Skript-Navigation) wird verworfen.
+/// Offen nur, solange `PreviewView` ihr eigenes HTML lädt (Klasse, damit Ansicht und Entscheider sie teilen).
+@MainActor
+final class PreviewLoadGate {
+    var isLoading = false
+}
+
+/// Lässt nur das Laden des eigenen HTML zu: Hauptrahmen, kein Link/Formular/Reload, about:blank (bzw. ohne URL)
+/// und nur, während die Vorschau selbst lädt. Angetippte Links (http/https/mailto) gehen an das System;
+/// alles andere (Weiterleitungen, Frames, Meta-Refresh, data:-Dokumente) wird verworfen.
 private struct PreviewNavigationDecider: WebPage.NavigationDeciding {
+    let gate: PreviewLoadGate
+
     func decidePolicy(for action: WebPage.NavigationAction,
                       preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         preferences.allowsContentJavaScript = false
-        // Das eigene HTML: `load(html:baseURL:)` meldet sich je nach System als about:blank, als Basis-URL oder ohne
-        // URL – alles, was kein angetippter Link ist und nicht ins Netz führt, ist der eigene Inhalt.
-        guard let url = action.request.url else { return action.navigationType == .linkActivated ? .cancel : .allow }
-        let scheme = url.scheme?.lowercased() ?? ""
-        if action.navigationType != .linkActivated, ["about", "data", ""].contains(scheme) { return .allow }
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "logPreview") {
-            print("PreviewView: verworfen \(url.absoluteString.prefix(60)) typ \(action.navigationType.rawValue)")
+        let url = action.request.url
+        let scheme = url?.scheme?.lowercased()
+        let isMainFrame = action.target?.isMainFrame ?? false
+        if gate.isLoading, isMainFrame, action.navigationType == .other, scheme == nil || scheme == "about" {
+            return .allow
         }
-        #endif
-        if action.navigationType == .linkActivated,
-           let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
+        if action.navigationType == .linkActivated, let url, let scheme, ["http", "https", "mailto"].contains(scheme) {
             #if os(iOS)
             await UIApplication.shared.open(url)
             #elseif os(macOS)
             NSWorkspace.shared.open(url)
             #endif
+            return .cancel
         }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "logPreview") {
+            Logger.preview.debug("verworfen: \(String(url?.absoluteString.prefix(60) ?? "-"), privacy: .public) typ \(action.navigationType.rawValue)")
+        }
+        #endif
         return .cancel
     }
 }
+
+#if DEBUG
+private extension Logger {
+    static let preview = Logger(subsystem: "de.patrickrathjen.kopfstimme", category: "Vorschau")
+}
+#endif
 
 /// Baut das Vorschau-HTML.
 enum PreviewHTML {
@@ -116,7 +144,7 @@ enum PreviewHTML {
         <html lang="de"><head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'none'; frame-src 'none'; form-action 'none'">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'; base-uri 'none'; media-src 'none'; frame-src 'none'; form-action 'none'">
         <style>\(css)</style>
         </head><body><article>
         <h1>\(escape(title))</h1>

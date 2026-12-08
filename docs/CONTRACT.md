@@ -747,14 +747,20 @@ public struct MarkdownSpan: Sendable, Equatable {
 }
 public enum MarkdownSpans {
     static let defaultInlineLimit = 30_000
-    static func scan(_ text: String, inlineLimit: Int = defaultInlineLimit) -> [MarkdownSpan]   // nach Start sortiert
+    static let defaultHardLimit = 300_000
+    static func scan(_ text: String, inlineLimit: Int = defaultInlineLimit,
+                     hardLimit: Int = defaultHardLimit) -> [MarkdownSpan]   // nach Start sortiert
 }
 ```
 
 - Reine Darstellung: Der Text wird nie verändert, Markdown bleibt die Quelle. Bereiche in UTF-16 (wie `NSRange`).
 - Zeilenformate: Überschrift (ganze Zeile, Rauten als `syntax`), Zitat (ganze Zeile, `>` als `syntax`), Listenmarker,
-  Fotozeile (Zeile nur aus `![…](…)`), Code-Block (```-Zaun bis Zaun, offener Zaun bis Textende).
-- Inline (nur bis `inlineLimit`): Inline-Code, **fett**, *kursiv*/_kursiv_ (nur Inhalt, Zeichen als `syntax`),
-  Links (`linkText` + Klammern/Adresse als `syntax`; in Fotozeilen kein `linkText`).
+  Fotozeile (Zeile nur aus `![…](…)`), Code-Block: Zaun = Zeile mit ≤ 3 Leerzeichen Einzug und ``` bzw. ~~~
+  (öffnender ```-Zaun ohne weiteren Backtick, schließender Zaun derselben Art ohne Info-String); offener Zaun bis Textende.
+- Inline (nur bis `inlineLimit`): Inline-Code, ***fett kursiv*** (`bold` + `italic` auf demselben Inhalt), **fett**,
+  __fett__ (nur an Wortgrenzen, nicht `self.__init__()`), *kursiv*/_kursiv_ (nur Inhalt, Zeichen als `syntax`);
+  verschachtelte Betonung ergibt überlappende Bereiche; mit `\` maskierte Sterne bleiben schlicht.
+  Links (`linkText` + Klammern/Adresse als `syntax`, Adresse darf ein Klammerpaar enthalten; in Fotozeilen kein `linkText`).
+- Über `hardLimit` (UTF-16): gar keine Bereiche. Bereichssuche per Binärsuche (große eingefügte Texte bleiben flüssig).
 - In Code (Block oder Inline) werden keine weiteren Formate vergeben.
 

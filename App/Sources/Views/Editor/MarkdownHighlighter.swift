@@ -3,9 +3,10 @@ import KopfstimmeKit
 
 /// Formatierte Darstellung für den Editor. Ändert ausschließlich Attribute, nie Zeichen:
 /// Der Text bleibt exakt der Markdown-String, die Bereiche kommen aus `MarkdownSpans` (KopfstimmeKit).
-/// Markdown-Zeichen bleiben sichtbar, nur gedämpft und kleiner – so springen Cursor und Auswahl nie.
+/// Markdown-Zeichen bleiben sichtbar, nur gedämpft und im leichten Schnitt – so springen Cursor, Auswahl und Zeilenhöhe nie.
 enum MarkdownHighlighter {
     /// Setzt alle Attribute zurück und vergibt sie aus dem Klartext neu.
+    /// Ändert den Text an Ort und Stelle (wichtig für `transform(updating:)`, das so Cursor und Auswahl hält).
     static func apply(to text: inout AttributedString) {
         let whole = text.startIndex..<text.endIndex
         guard !whole.isEmpty else { return }
@@ -17,23 +18,46 @@ enum MarkdownHighlighter {
         guard !spans.isEmpty else { return }
         let utf16 = plain.utf16
 
-        func style(_ span: MarkdownSpan, _ body: (inout AttributedSubstring) -> Void) {
-            guard let lower = utf16.index(utf16.startIndex, offsetBy: span.location, limitedBy: utf16.endIndex),
-                  let upper = utf16.index(lower, offsetBy: span.length, limitedBy: utf16.endIndex),
-                  let range = Range(lower..<upper, in: text) else { return }
-            body(&text[range])
+        func range(_ location: Int, _ length: Int) -> Range<AttributedString.Index>? {
+            guard let lower = utf16.index(utf16.startIndex, offsetBy: location, limitedBy: utf16.endIndex),
+                  let upper = utf16.index(lower, offsetBy: length, limitedBy: utf16.endIndex) else { return nil }
+            return Range(lower..<upper, in: text)
         }
-        let headings = spans.filter { if case .heading = $0.kind { true } else { false } }
-        func inHeading(_ span: MarkdownSpan) -> Bool {
-            headings.contains { $0.location <= span.location && span.upperBound <= $0.upperBound }
+        func style(_ span: MarkdownSpan, _ body: (inout AttributedSubstring) -> Void) {
+            guard let r = range(span.location, span.length) else { return }
+            body(&text[r])
         }
 
-        // Reihenfolge: Zeilenformate zuletzt, damit z. B. eine Überschrift ihre Schrift auch über **fett** behält;
-        // gedämpfte Zeichen ganz am Ende.
+        var bold = Coverage(), italic = Coverage(), headings = Coverage(), code = Coverage()
         for span in spans {
             switch span.kind {
-            case .bold: style(span) { $0.font = .gotham(.body, weight: .bold) }
-            case .italic: style(span) { $0.font = .gotham(.body, italic: true) }
+            case .bold: bold.add(span)
+            case .italic, .quote: italic.add(span)
+            case .heading: headings.add(span)
+            case .code: code.add(span)
+            default: break
+            }
+        }
+
+        // 1. Zitate: Farbe zuerst, damit Links darin ihre Farbe behalten.
+        for span in spans where span.kind == .quote {
+            style(span) { $0.foregroundColor = Paper.accentDeep }
+        }
+        // 2. Fett/kursiv kombiniert: Grenzen aller Betonungen sammeln, je Abschnitt den passenden Gotham-Schnitt.
+        var cuts = Set<Int>()
+        for span in spans where span.kind == .bold || span.kind == .italic || span.kind == .quote {
+            cuts.insert(span.location)
+            cuts.insert(span.upperBound)
+        }
+        let points = cuts.sorted()
+        for (a, b) in zip(points, points.dropFirst()) where b > a {
+            let isBold = bold.covers(a, b), isItalic = italic.covers(a, b)
+            guard isBold || isItalic, let r = range(a, b - a) else { continue }
+            text[r].font = .gotham(.body, weight: isBold ? .bold : .regular, italic: isItalic)
+        }
+        // 3. Links und Code.
+        for span in spans {
+            switch span.kind {
             case .linkText: style(span) { $0.foregroundColor = Paper.accent; $0.underlineStyle = .single }
             case .code:
                 style(span) {
@@ -43,6 +67,7 @@ enum MarkdownHighlighter {
             default: break
             }
         }
+        // 4. Zeilenformate: Überschriften behalten ihre Schrift auch über **fett**.
         for span in spans {
             switch span.kind {
             case .heading(let level):
@@ -52,18 +77,63 @@ enum MarkdownHighlighter {
                 default: .gotham(.headline, weight: .medium)
                 }
                 style(span) { $0.font = font }
-            case .quote: style(span) { $0.foregroundColor = Paper.accentDeep; $0.font = .gotham(.body, italic: true) }
             case .listMarker: style(span) { $0.foregroundColor = Paper.accent; $0.font = .gotham(.body, weight: .bold) }
-            case .photo: style(span) { $0.foregroundColor = Paper.inkSecondary; $0.font = .gotham(.callout) }
+            case .photo: style(span) { $0.foregroundColor = Paper.inkSecondary }
             default: break
             }
         }
+        // 5. Markdown-Zeichen nur gedämpft und im leichten Schnitt – gleiche Größe, damit die Zeilenhöhe
+        //    nach der Tipppause nicht springt. In Überschriften und Code bleibt deren Schrift.
         for span in spans where span.kind == .syntax {
-            let small = !inHeading(span)
+            let keepsFont = headings.covers(span.location, span.upperBound) || code.covers(span.location, span.upperBound)
             style(span) {
-                $0.foregroundColor = Paper.inkSecondary.opacity(0.7)
-                if small { $0.font = .gotham(.callout) }
+                $0.foregroundColor = Paper.inkSecondary
+                if !keepsFont { $0.font = .gotham(.body, weight: .light) }
             }
+        }
+    }
+
+    /// Formatierte Kopie von `source` (gleiche Zeichen, neue Attribute). Der Editor vergleicht damit, ob sich
+    /// überhaupt etwas ändert – unnötige Zuweisungen würden den Undo-Verlauf des Textfelds stören.
+    static func styled(_ source: AttributedString) -> AttributedString {
+        var text = source
+        apply(to: &text)
+        return text
+    }
+
+    /// Bereiche einer Art; `covers` prüft per Binärsuche, ob ein Abschnitt ganz in einem davon liegt.
+    /// Bereiche einer Art dürfen sich überlappen (verschachtelte Betonung) – deshalb Vereinigung.
+    private struct Coverage {
+        private var ranges: [(Int, Int)] = []
+        private var merged: [(Int, Int)]?
+
+        mutating func add(_ span: MarkdownSpan) {
+            ranges.append((span.location, span.upperBound))
+            merged = nil
+        }
+
+        mutating func covers(_ lower: Int, _ upper: Int) -> Bool {
+            let list = union()
+            var low = 0, high = list.count
+            while low < high {
+                let mid = (low + high) / 2
+                if list[mid].1 <= lower { low = mid + 1 } else { high = mid }
+            }
+            return low < list.count && list[low].0 <= lower && upper <= list[low].1
+        }
+
+        private mutating func union() -> [(Int, Int)] {
+            if let merged { return merged }
+            var result: [(Int, Int)] = []
+            for r in ranges.sorted(by: { $0.0 < $1.0 }) {
+                if let last = result.last, r.0 <= last.1 {
+                    result[result.count - 1].1 = max(last.1, r.1)
+                } else {
+                    result.append(r)
+                }
+            }
+            merged = result
+            return result
         }
     }
 }

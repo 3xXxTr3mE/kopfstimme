@@ -21,6 +21,8 @@ struct EditorView: View {
     /// Vorschau statt Schreibfläche (aus dem „…“-Menü bzw. ⌥⌘P). Der Editor selbst ist bereits formatiert,
     /// die Vorschau zeigt den Post so, wie er im Blog aussieht.
     @Binding var showsPreview: Bool
+    /// Meldet nach oben, ob der Falz den Editor gerade teilt (dann ist die Vorschau ohnehin daneben zu sehen).
+    @Binding var foldSplitActive: Bool
 
     @Environment(AppModel.self) private var app
     @Environment(\.displayFold) private var fold
@@ -85,7 +87,13 @@ struct EditorView: View {
             hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
             loadEditorText()
         }
+        .onChange(of: isFoldSplit, initial: true) { _, split in
+            foldSplitActive = split
+            // Sonst stünde nach dem Zuklappen plötzlich die Vorschau da.
+            if split { showsPreview = false }
+        }
         .onChange(of: draft.id) {
+            showsPreview = false
             hiddenTitlePrefix = Self.titlePrefix(of: draft.markdown)
             loadEditorText()
         }
@@ -406,7 +414,14 @@ struct EditorView: View {
             // Echte Eingabe: „Rückgängig“ passt nicht mehr (Pipeline-/Sync-Änderungen kommen hier nie an).
             pipeline.userDidEdit()
             if cleaned != plain {
-                loadEditorText()
+                // Objektzeichen an Ort und Stelle entfernen – `transform(updating:)` hält den Cursor dort,
+                // wo er war (statt ihn wie beim Neuladen an den Anfang zu setzen).
+                styledText.transform(updating: &selection) { text in
+                    while let index = text.characters.firstIndex(of: "\u{FFFC}") {
+                        text.removeSubrange(index..<text.characters.index(after: index))
+                    }
+                }
+                scheduleRestyle()
                 return
             }
         }
@@ -428,6 +443,9 @@ struct EditorView: View {
             // Nur Attribute ändern sich – `transform(updating:)` hält Cursor und Auswahl gültig. Ist das Ergebnis
             // gleich, meldet `onChange` nichts mehr, es gibt also keine Schleife.
             styledPlain = expected
+            // Nur zuweisen, wenn sich Attribute wirklich ändern – jede Zuweisung kann den Undo-Verlauf
+            // des Textfelds zusammenfassen oder leeren.
+            guard MarkdownHighlighter.styled(styledText) != styledText else { return }
             styledText.transform(updating: &selection) { text in
                 MarkdownHighlighter.apply(to: &text)
             }
