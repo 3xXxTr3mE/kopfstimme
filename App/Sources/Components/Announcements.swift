@@ -69,7 +69,11 @@ private struct PipelineAnnouncer: ViewModifier {
         if new.step == .idle, old.step != .idle {
             if Announcer.consumeStopRequest(pipeline) { return "Gestoppt." }
             if pipeline.errorMessage != nil { return nil }   // Der Fehler-Dialog spricht für sich.
-            if new.hasUndo, old.step == .rewriting || old.step == .critiquing || !old.hasUndo {
+            // Co-Autor-Schritte ändern den Text nicht – sie bringen einen Vorschlag.
+            if old.step.isCoAuthorEdit || old.step == .asking {
+                return pipeline.notice ?? Self.completion(after: old.step)
+            }
+            if new.hasUndo, old.step == .critiquing || !old.hasUndo {
                 return "Neue Fassung übernommen – Rückgängig möglich."
             }
             return Self.completion(after: old.step)
@@ -95,7 +99,9 @@ private struct PipelineAnnouncer: ViewModifier {
         case .writing: "Der Text steht."
         case .critiquing: "Stil-Check fertig."
         case .metadata: "Fertig – Titel, Tags und SEO stehen."
-        case .rewriting: "Umschreiben fertig."
+        case .rewriting, .organizing, .polishing, .integrating: "Claudes Vorschlag ist da – sieh ihn dir an."
+        case .continuing: "Claude hat weitergeschrieben – der Vorschlag steht als Karte im Text."
+        case .asking: "Claude hat Fragen zu deinem Text."
         case .uploading: "Ist in WordPress angekommen."
         case .publishing: "Erledigt – WordPress ist auf dem neuesten Stand."
         case .learning: "Gelernt – ich hab mir deine Korrekturen gemerkt."

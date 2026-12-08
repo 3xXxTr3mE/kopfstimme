@@ -9,19 +9,24 @@ import KopfstimmeKit
 final class DraftPipeline {
     enum Step: Equatable {
         case idle, extracting, outlining, writing, critiquing, metadata, rewriting, uploading, publishing, learning
-    }
+        // Co-Autor: Ergebnisse sind Vorschläge, der Text ändert sich erst beim Übernehmen.
+        case organizing, continuing, polishing, asking, integrating
 
-    /// Was beim Umschreiben ersetzt wird.
-    enum RewriteTarget: Equatable, Sendable {
-        case whole
-        /// Absatz Nr. `index` (wie `MarkdownTools.paragraphs(in:)`) mit seinem Text zum Abgleich.
-        case passage(index: Int, text: String)
+        /// Co-Autor-Schritte, deren Ergebnis sich auf den Text zum Startzeitpunkt bezieht – solange gesperrt.
+        var isCoAuthorEdit: Bool {
+            switch self {
+            case .organizing, .continuing, .polishing, .integrating, .rewriting: true
+            default: false
+            }
+        }
     }
 
     private enum Operation: Sendable {
         case extract, quickWrite, outline, writeAll, critique, metadata, push, detachAndPush, updateLive, learn
-        case rewrite(QuickRewrite, RewriteTarget)
         case publish(Date?)
+        case organize(CoAuthorFocus), polish(CoAuthorFocus), continueWriting(CoAuthorFocus), ask(CoAuthorFocus)
+        case integrate(String, TextQuestion?, CoAuthorFocus)
+        case rewriteSuggestion(QuickRewrite, CoAuthorFocus)
     }
 
     let draft: Draft
@@ -58,8 +63,31 @@ final class DraftPipeline {
 
     var isRunning: Bool { step != .idle }
     var isWriting: Bool { step == .writing }
-    /// Stil-Check und Umschreiben ersetzen den Text – solange ist der Editor gesperrt.
-    var locksText: Bool { step == .critiquing || step == .rewriting }
+    /// Stil-Check ersetzt den Text; Co-Autor-Schritte und offene Vorschläge beziehen sich auf den Text zum
+    /// Startzeitpunkt – solange ist der Editor gesperrt, sonst passte der Vorschlag nicht mehr.
+    var locksText: Bool {
+        step == .critiquing || step.isCoAuthorEdit || pendingSuggestion != nil || continuation != nil
+    }
+
+    // MARK: Co-Autor-Zustand (nur im Arbeitsspeicher, kein SwiftData-Feld)
+
+    /// Offener Vorschlag (Ordnen, Polieren, Einbauen, Umschreiben) – erst „Übernehmen“ ändert den Text.
+    private(set) var pendingSuggestion: CoAuthorSuggestion?
+    /// „Weiter“: neue Absätze als Karte an der Schreibmarke.
+    private(set) var continuation: ContinuationProposal?
+    /// Claudes Fragen zum Text (Karten an ihrer Stelle). Bleiben, bis du sie beantwortest oder wegwischst.
+    private(set) var textQuestions: [TextQuestion] = []
+    /// Fragen, die du auf „Später“ gelegt hast – sie stehen nicht mehr im Text, nur noch in der Liste.
+    private(set) var deferredQuestionIDs: Set<UUID> = []
+    /// Kurzer Hinweis ohne Fehlercharakter (z. B. „Claude hat nichts zu ändern gefunden“).
+    var notice: String?
+    /// Nach einem Diktat ins leere Blatt: „Gesagtes ordnen lassen“ anbieten.
+    var offersOrganizeAfterDictation = false
+
+    /// Fragen, die als Karte im Text stehen.
+    var visibleQuestions: [TextQuestion] { textQuestions.filter { !deferredQuestionIDs.contains($0.id) } }
+    /// Gibt es etwas, das als Karte erscheint?
+    var hasCards: Bool { continuation != nil || !visibleQuestions.isEmpty }
 
     /// Keine Modelländerungen hier – die Pipeline entsteht aus einem View-Body heraus.
     /// „In ‚Schreibt…‘ hängen geblieben“ repariert `ModelContainerFactory` einmalig beim Start.
@@ -116,9 +144,130 @@ final class DraftPipeline {
     func writeDraft() { launch(.writeAll, step: .writing, text: "Schreibt gerade…") }
     func critique() { launch(.critique, step: .critiquing, text: "Stil-Check läuft…") }
     func generateMetadata() { launch(.metadata, step: .metadata, text: "Titel, Tags & SEO…") }
-    func rewrite(_ kind: QuickRewrite, target: RewriteTarget) {
-        launch(.rewrite(kind, target), step: .rewriting, text: "Schreibe um: \(kind.label)…")
+
+    // MARK: Co-Autor
+
+    /// Ordnen: Reihenfolge, Absätze, Zwischenüberschriften – deine Formulierungen bleiben (Vorschlag).
+    func organize(focus: CoAuthorFocus) {
+        launchCoAuthor(.organize(focus), step: .organizing, text: "Ich ordne deinen Text…")
     }
+    /// Polieren: Sprache glätten, Inhalt und Stimme bleiben (Vorschlag).
+    func polish(focus: CoAuthorFocus) {
+        launchCoAuthor(.polish(focus), step: .polishing, text: "Ich poliere…")
+    }
+    /// Weiter: 1–3 Absätze ab der Schreibmarke (Karte).
+    func continueWriting(at focus: CoAuthorFocus) {
+        launchCoAuthor(.continueWriting(focus), step: .continuing, text: "Ich schreibe weiter…")
+    }
+    /// Nachfragen: 2–4 Fragen zu Stellen, an denen Erleben oder Details fehlen (Karten).
+    func askQuestions(focus: CoAuthorFocus) {
+        launchCoAuthor(.ask(focus), step: .asking, text: "Ich lese und überlege, was fehlt…")
+    }
+    /// Gesagtes oder Getipptes (ggf. als Antwort auf eine Frage) in den Text einbauen (Vorschlag).
+    func integrate(spoken: String, question: TextQuestion? = nil, focus: CoAuthorFocus = .whole) {
+        guard spoken.nonEmpty != nil else { return }
+        launchCoAuthor(.integrate(spoken, question, focus), step: .integrating, text: "Ich baue das ein…")
+    }
+    /// Umschreiben (emotionaler, kürzer …) der Markierung bzw. des Absatzes an der Schreibmarke (Vorschlag).
+    func rewrite(_ kind: QuickRewrite, focus: CoAuthorFocus) {
+        launchCoAuthor(.rewriteSuggestion(kind, focus), step: .rewriting, text: "Schreibe um: \(kind.label)…")
+    }
+
+    /// Co-Autor-Aktionen nur ohne offenen Vorschlag.
+    private func launchCoAuthor(_ operation: Operation, step: Step, text: String) {
+        guard pendingSuggestion == nil, continuation == nil else { return }
+        notice = nil
+        offersOrganizeAfterDictation = false
+        launch(operation, step: step, text: text)
+    }
+
+    /// Übernimmt alle Änderungsblöcke außer den abgelehnten.
+    func acceptSuggestion(rejecting rejected: Set<Int> = []) {
+        guard let suggestion = pendingSuggestion else { return }
+        let accepted = Set(suggestion.review.hunks.map(\.id)).subtracting(rejected)
+        pendingSuggestion = nil
+        guard draft.markdown == suggestion.original else {
+            errorMessage = Self.staleSuggestionMessage
+            return
+        }
+        let result = suggestion.review.applying(accepted: accepted)
+        applyCoAuthorResult(result, label: suggestion.kind.historyLabel)
+        if let questionID = suggestion.questionID, !accepted.isEmpty { removeQuestion(questionID) }
+        Announcer.announce(accepted.isEmpty ? "Nichts übernommen." : "Übernommen.")
+    }
+
+    /// Verwirft den offenen Vorschlag – der Text bleibt, wie er ist.
+    func rejectSuggestion() {
+        guard pendingSuggestion != nil else { return }
+        pendingSuggestion = nil
+        Announcer.announce("Vorschlag verworfen.")
+    }
+
+    /// Fügt die Weiter-Karte an ihrer Stelle ein.
+    func acceptContinuation() {
+        guard let proposal = continuation, proposal.isComplete else { return }
+        continuation = nil
+        guard draft.markdown == proposal.original else {
+            errorMessage = Self.staleSuggestionMessage
+            return
+        }
+        applyCoAuthorResult(proposal.resulting, label: "Vor dem Weiterschreiben")
+    }
+
+    /// Weiter-Karte verwerfen (bricht ein laufendes Weiterschreiben ab).
+    func rejectContinuation() {
+        if step == .continuing { task?.cancel() }
+        continuation = nil
+    }
+
+    /// „Anders“: Weiter-Karte neu erzeugen.
+    func regenerateContinuation() {
+        guard let proposal = continuation, !isRunning else { return }
+        continuation = nil
+        continueWriting(at: proposal.focus)
+    }
+
+    /// Frage auf „Später“ legen (bleibt in der Liste offener Fragen).
+    func deferQuestion(_ id: UUID) { deferredQuestionIDs.insert(id) }
+    /// Frage wieder in den Text holen.
+    func restoreQuestion(_ id: UUID) { deferredQuestionIDs.remove(id) }
+    /// Frage ganz entfernen (beantwortet oder weggewischt).
+    func removeQuestion(_ id: UUID) {
+        textQuestions.removeAll { $0.id == id }
+        deferredQuestionIDs.remove(id)
+    }
+
+    /// Diktat in ein leeres Blatt: direkt als Text übernehmen – da gibt es nichts einzubauen.
+    func adoptDictationAsText(_ spoken: String) {
+        guard !isRunning, !locksText, isDraftAlive, draft.markdown.nonEmpty == nil,
+              let text = spoken.nonEmpty?.trimmed else { return }
+        draft.markdown = text
+        draft.updatedAt = .now
+        programmaticMarkdown = text
+        offersOrganizeAfterDictation = true
+    }
+
+    static let staleSuggestionMessage = "Der Text hat sich inzwischen geändert – der Vorschlag passt nicht mehr. Ich hab nichts übernommen; frag Claude einfach noch mal."
+
+    private func applyCoAuthorResult(_ result: String, label: String) {
+        guard !isRunning, isDraftAlive, result != draft.markdown else { return }
+        rememberForUndo(label: label)
+        draft.markdown = result
+        // Was du von Claude übernimmst, gilt beim „Aus Korrekturen lernen“ als Claudes Anteil.
+        draft.aiMarkdown = result
+        draft.updatedAt = .now
+        programmaticMarkdown = result
+        recordAIVersion(label.replacingOccurrences(of: "Vor dem", with: "Nach dem"))
+    }
+
+    #if DEBUG
+    /// Demo: Vorschläge, Karten und Fragen ohne Netz (siehe `DemoData`).
+    func seedDemo(suggestion: CoAuthorSuggestion?, continuation: ContinuationProposal?, questions: [TextQuestion]) {
+        pendingSuggestion = suggestion
+        self.continuation = continuation
+        textQuestions = questions
+    }
+    #endif
     /// Legt den Post als **Entwurf** an bzw. aktualisiert ihn. Nie für Live-Posts.
     func pushDraft() { launch(.push, step: .uploading, text: "Ab nach WordPress…") }
     /// „Als neuen Post anlegen“: löst den Entwurf vom Post im anderen (bzw. nicht sicher zugeordneten) Blog und
@@ -190,9 +339,9 @@ final class DraftPipeline {
 
     /// Gezielte Textänderung aus der Oberfläche (z. B. ein interner Link): wie eine Pipeline-Änderung,
     /// also mit „Rückgängig“.
-    func applyEdit(_ markdown: String) {
-        guard !isRunning, isDraftAlive, markdown != draft.markdown else { return }
-        rememberForUndo(label: "Vor dem Verlinken")
+    func applyEdit(_ markdown: String, label: String = "Vor dem Verlinken") {
+        guard !isRunning, !locksText, isDraftAlive, markdown != draft.markdown else { return }
+        rememberForUndo(label: label)
         draft.markdown = markdown
         draft.updatedAt = .now
         programmaticMarkdown = markdown
@@ -230,6 +379,10 @@ final class DraftPipeline {
         case .writing: "Vor dem Neu-Schreiben"
         case .critiquing: "Vor dem Stil-Check"
         case .rewriting: "Vor dem Umschreiben"
+        case .organizing: "Vor dem Ordnen"
+        case .polishing: "Vor dem Polieren"
+        case .integrating: "Vor dem Einbauen"
+        case .continuing: "Vor dem Weiterschreiben"
         default: "Vor einer KI-Änderung"
         }
     }
@@ -291,7 +444,17 @@ final class DraftPipeline {
         case .writeAll: try await runWriteAll()
         case .critique: try await runCritique(engine: engine())
         case .metadata: try await runMetadata(engine: engine())
-        case .rewrite(let kind, let target): try await runRewrite(kind, target: target)
+        case .organize(let focus):
+            try await runReplacing(.organize, focus: focus) { try await $0.organize($1, dossier: $2) }
+        case .polish(let focus):
+            try await runReplacing(.polish, focus: focus) { try await $0.polish($1, dossier: $2) }
+        case .rewriteSuggestion(let kind, let focus): try await runRewriteSuggestion(kind, focus: focus)
+        case .integrate(let spoken, let question, let focus):
+            try await runReplacing(.integrate, focus: focus, questionID: question?.id) {
+                try await $0.integrate(spoken, into: $1, dossier: $2, question: question)
+            }
+        case .continueWriting(let focus): try await runContinue(focus: focus)
+        case .ask(let focus): try await runAsk(focus: focus)
         case .push: try await runPush()
         case .detachAndPush:
             detachFromRemote()
@@ -553,47 +716,137 @@ final class DraftPipeline {
         draft.apply(metadata)
     }
 
-    private func runRewrite(_ kind: QuickRewrite, target: RewriteTarget) async throws {
+    // MARK: Co-Autor-Abläufe
+
+    /// Dossier nur, wenn eins gelernt wurde – sonst ohne Stilvorgabe statt mit einer leeren.
+    private var coAuthorDossier: StyleDossier? {
+        let current = dossier
+        return current == StyleDossier() ? nil : current
+    }
+
+    private func coAuthorContext(_ focus: CoAuthorFocus) -> CoAuthorContext {
+        CoAuthorContext(markdown: draft.markdown, title: draft.title, briefing: draft.briefing, focus: focus)
+    }
+
+    /// Ordnen/Polieren/Einbauen: kompletter neuer Text → Vorschlag (nie direkt in den Text).
+    private func runReplacing(_ kind: CoAuthorSuggestion.Kind, focus: CoAuthorFocus, questionID: UUID? = nil,
+                              work: (StyleEngine, CoAuthorContext, StyleDossier?) async throws -> String) async throws {
         let engine = try engine()
-        let current = draft.markdown
-        guard current.nonEmpty != nil else { throw AppError.emptyDraft }
-        let passage: String
-        let context: String
-        switch target {
-        case .whole:
-            passage = current
-            context = "Thema: \(draft.topic)"
-        case .passage(let index, let text):
-            guard MarkdownTools.paragraphRange(index: index, text: text, in: current) != nil else {
-                throw AppError.passageNotFound
-            }
-            passage = text
-            context = "Thema: \(draft.topic)\n\nGanzer Text:\n\(current)"
-        }
+        let original = draft.markdown
+        guard kind == .integrate || original.nonEmpty != nil else { throw AppError.emptyDraft }
+        let proposed = try await work(engine, coAuthorContext(focus), coAuthorDossier)
+        try checkpoint()
+        offer(CoAuthorSuggestion(kind: kind, original: original, proposed: proposed, questionID: questionID))
+    }
+
+    /// Umschreiben als Vorschlag: Markierung, sonst der Absatz an der Schreibmarke, sonst der ganze Text.
+    private func runRewriteSuggestion(_ kind: QuickRewrite, focus: CoAuthorFocus) async throws {
+        let engine = try engine()
+        let original = draft.markdown
+        guard original.nonEmpty != nil else { throw AppError.emptyDraft }
+        guard let range = Self.rewriteRange(for: focus, in: original) else { throw AppError.passageNotFound }
+        let passage = String(original[range])
+        let isWhole = passage.trimmed == MarkdownTools.strippingLeadingTitle(original).trimmed
+        let context = isWhole ? "Thema: \(draft.topic)" : "Thema: \(draft.topic)\n\nGanzer Text:\n\(original)"
         let result = try await engine.rewrite(passage: passage, instruction: kind.instruction,
                                               context: context, dossier: dossier)
         try checkpoint()
-        guard let replacement = result.nonEmpty?.trimmed else { return }
-        switch target {
-        case .whole:
-            rememberForUndo()
-            draft.markdown = replacement
-            draft.aiMarkdown = replacement
-        case .passage(let index, let text):
-            guard let range = MarkdownTools.paragraphRange(index: index, text: text, in: draft.markdown) else {
-                throw AppError.passageNotFound
-            }
-            rememberForUndo()
-            draft.markdown.replaceSubrange(range, with: replacement)
-            // Dieselbe Stelle auch in der KI-Fassung ersetzen – so bleiben nur deine eigenen Änderungen übrig.
-            let aiIndex = MarkdownTools.paragraphs(in: draft.aiMarkdown).firstIndex(of: text)
-            if let aiIndex, let aiRange = MarkdownTools.paragraphRange(index: aiIndex, text: text, in: draft.aiMarkdown) {
-                draft.aiMarkdown.replaceSubrange(aiRange, with: replacement)
-            } else {
-                draft.aiMarkdown = draft.markdown
-            }
+        guard let replacement = result.nonEmpty?.trimmed else {
+            throw KopfstimmeError.implausibleResult("Die Antwort war leer.")
         }
-        recordAIVersion("Umgeschrieben")
+        var proposed = original
+        proposed.replaceSubrange(range, with: replacement)
+        offer(CoAuthorSuggestion(kind: .rewrite(kind), original: original, proposed: proposed))
+    }
+
+    /// Stelle, die „Umschreiben“ ersetzt: die Markierung, der Absatz an der Schreibmarke oder der Text ohne Titel.
+    nonisolated static func rewriteRange(for focus: CoAuthorFocus, in markdown: String) -> Range<String.Index>? {
+        let blocks = CoAuthorLayout.blocks(of: markdown)
+        func trimmedRange(_ range: Range<String.Index>) -> Range<String.Index>? {
+            let text = markdown[range]
+            guard let first = text.firstIndex(where: { !$0.isWhitespace }),
+                  let last = text.lastIndex(where: { !$0.isWhitespace }) else { return nil }
+            return first..<markdown.index(after: last)
+        }
+        switch focus {
+        case .passage(let passage):
+            guard let trimmed = passage.nonEmpty?.trimmed else { return nil }
+            return markdown.range(of: trimmed)
+        case .cursor(let offset):
+            let utf16 = markdown.utf16
+            guard let index = utf16.index(utf16.startIndex, offsetBy: min(max(0, offset), utf16.count),
+                                          limitedBy: utf16.endIndex),
+                  let position = index.samePosition(in: markdown),
+                  let block = CoAuthorLayout.blockIndex(containing: position, in: markdown, blocks: blocks)
+            else { return nil }
+            return trimmedRange(blocks[block].range)
+        case .whole:
+            guard let first = blocks.first, let last = blocks.last else { return nil }
+            return trimmedRange(first.range.lowerBound..<last.range.upperBound)
+        }
+    }
+
+    /// Vorschlag anbieten – oder Hinweis, wenn Claude nichts geändert hat.
+    private func offer(_ suggestion: CoAuthorSuggestion) {
+        guard suggestion.review.hasChanges else {
+            notice = "Claude hat hier nichts zu ändern gefunden."
+            return
+        }
+        pendingSuggestion = suggestion
+    }
+
+    /// Weiter: Absätze strömen in die Karte; der Text bleibt unberührt.
+    private func runContinue(focus: CoAuthorFocus) async throws {
+        let engine = try engine()
+        let original = draft.markdown
+        let chosen = await examples(engine: engine)
+        try checkpoint()
+        let stream = engine.continueWriting(coAuthorContext(focus), dossier: coAuthorDossier, examples: chosen)
+        continuation = ContinuationProposal(original: original, focus: focus, text: "", isComplete: false)
+        var text = ""
+        var stopReason: String?
+        do {
+            for try await event in stream {
+                switch event {
+                case .textDelta(let delta):
+                    text += delta
+                    try checkpoint()
+                    continuation?.text = text
+                case .stop(let reason): stopReason = reason
+                case .usage: break
+                }
+            }
+            // Ein Abbruch beendet den Stream still – ausdrücklich prüfen.
+            try checkpoint()
+        } catch {
+            continuation = nil
+            throw error
+        }
+        guard let cleaned = text.nonEmpty?.trimmed else {
+            continuation = nil
+            throw KopfstimmeError.incomplete("Claude hat nichts weitergeschrieben.")
+        }
+        if stopReason == StopReason.maxTokens {
+            continuation = nil
+            throw KopfstimmeError.incomplete("Der Vorschlag wurde abgeschnitten.")
+        }
+        continuation?.text = cleaned
+        continuation?.isComplete = true
+    }
+
+    /// Fragen: neue kommen dazu, gleichlautende alte werden ersetzt.
+    private func runAsk(focus: CoAuthorFocus) async throws {
+        let engine = try engine()
+        guard draft.markdown.nonEmpty != nil else { throw AppError.emptyDraft }
+        let questions = try await engine.askQuestions(coAuthorContext(focus), dossier: coAuthorDossier)
+        try checkpoint()
+        guard !questions.isEmpty else {
+            notice = "Claude hat gerade keine Fragen – der Text wirkt rund."
+            return
+        }
+        let newTexts = Set(questions.map { $0.question.lowercased() })
+        textQuestions.removeAll { newTexts.contains($0.question.lowercased()) }
+        textQuestions.append(contentsOf: questions)
     }
 
     /// „Als Entwurf an WordPress“ – darf nie einen inzwischen veröffentlichten/geplanten Post zurückholen.

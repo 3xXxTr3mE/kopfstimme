@@ -1,12 +1,25 @@
 import SwiftUI
 import KopfstimmeKit
 
-/// Der Schreibtisch: Text bearbeiten oder Vorschau ansehen, schwebende KI-Kapsel zum Umschreiben.
+/// Die Schreibfläche: Text auf Papier, darunter die schwebende Claude-Leiste (Ordnen, Weiter, Fragen, Polieren,
+/// Diktat). Claudes Vorschläge erscheinen als Bleistift-Markierungen, Fragen und „Weiter“ als Karten im Text –
+/// oder am Rand (`cardsInMargin`, iPad/Mac mit offener Spalte).
 /// iPhone Duo: Teilt der Falz den Editor, stehen Text und Live-Vorschau auf je einer Seite – wie ein
 /// aufgeschlagenes Buch (senkrechter Falz) bzw. Vorschau oben, Text unten (waagerechter Falz).
 struct EditorView: View {
     @Bindable var draft: Draft
     let pipeline: DraftPipeline
+    /// Karten stehen in der rechten Spalte („Claude am Rand“) statt im Text.
+    var cardsInMargin = false
+    /// Diktat öffnen – optional als Antwort auf eine Frage, mit dem Fokus zum Zeitpunkt des Tippens.
+    var onDictate: (TextQuestion?, CoAuthorFocus) -> Void = { _, _ in }
+    /// Antwort tippen.
+    var onType: (TextQuestion) -> Void = { _ in }
+    /// „Ganz schreiben“ (mit Rückfrage beim Aufrufer).
+    var onWriteWhole: () -> Void = {}
+    var canWriteWhole = false
+
+    @Environment(AppModel.self) private var app
 
     enum Mode: String, CaseIterable, Identifiable {
         case text = "Text"
@@ -33,10 +46,17 @@ struct EditorView: View {
     /// Klartext, für den zuletzt gestylt wurde – reine Attribut-Änderungen (das Stylen selbst) lösen so kein
     /// neues Stylen aus (kein Ping-Pong).
     @State private var styledPlain: String?
+    /// Wurde die Auswahl seit dem Laden bewegt? Sonst gilt der ganze Text als Fokus.
+    @State private var selectionTouched = false
+    /// Fragen/Weiter-Karten im Text zeigen (aus, sobald du zum Schreiben in einen Absatz tippst).
+    @State private var showsCardsInText = true
+    /// Abgelehnte Änderungsblöcke des offenen Vorschlags.
+    @State private var rejectedHunks: Set<Int> = []
+    @FocusState private var editorFocused: Bool
     private static let restyleDelay: Duration = .milliseconds(350)
 
-    /// Höhe der freien Leiste unter dem Text, in der die KI-Kapsel sitzt.
-    private static let aiBarHeight: CGFloat = 76
+    /// Höhe der freien Zone unter dem Text, in der die Claude-Leiste sitzt.
+    private static let aiBarHeight: CGFloat = 84
 
     /// Mindestgröße jeder Falzseite, damit Text und Vorschau nebeneinander lesbar bleiben.
     private static let minimumPane: CGFloat = 300
@@ -88,6 +108,20 @@ struct EditorView: View {
             if !writing { loadEditorText() }
         }
         .onDisappear { restyleTask?.cancel() }
+        .onChange(of: selection) { selectionTouched = true }
+        .onChange(of: pipeline.pendingSuggestion?.id) { rejectedHunks = [] }
+        .onChange(of: pipeline.textQuestions.count) { old, new in
+            if new > old { showsCardsInText = true }
+        }
+        .focusedSceneValue(\.coAuthorActions, CoAuthorActions(
+            canAct: hasClaude && !pipeline.isRunning && !pipeline.locksText && draft.markdown.nonEmpty != nil,
+            organize: { pipeline.organize(focus: coAuthorFocus) },
+            continueWriting: { pipeline.continueWriting(at: coAuthorFocus) },
+            askQuestions: { pipeline.askQuestions(focus: coAuthorFocus) },
+            polish: { pipeline.polish(focus: coAuthorFocus) },
+            canDictate: !pipeline.isRunning && !pipeline.locksText && !isWrittenElsewhere,
+            dictate: { onDictate(nil, coAuthorFocus) }
+        ))
         .focusedSceneValue(\.editorModeActions, isFoldSplit ? nil : EditorModeActions(
             isPreview: mode == .preview,
             toggle: { mode = mode == .text ? .preview : .text }
@@ -115,36 +149,152 @@ struct EditorView: View {
     /// Editor gesperrt: Claude überarbeitet hier oder ein anderes Gerät schreibt.
     private var isEditorLocked: Bool { pipeline.locksText || isWrittenElsewhere }
 
-    /// Text (live oder bearbeitbar) mit schwebender KI-Kapsel.
+    /// Claude erreichbar (Schlüssel da oder Demo mit `-demoClaude`)?
+    private var hasClaude: Bool {
+        if app.claude != nil { return true }
+        #if DEBUG
+        return DemoData.isActive && UserDefaults.standard.bool(forKey: "demoClaude")
+        #else
+        return false
+        #endif
+    }
+
+    /// Fokus für Claude: nicht-leere Markierung → `.passage`, sonst Schreibmarke → `.cursor`, sonst ganzer Text.
+    /// Offsets zählen in UTF-16 im kompletten Markdown (inklusive ausgeblendeter Titelzeile).
+    private var coAuthorFocus: CoAuthorFocus {
+        guard selectionTouched, !pipeline.isWriting else { return .whole }
+        let prefixLength = hiddenTitlePrefix.utf16.count
+        switch selection.indices(in: styledText) {
+        case .insertionPoint(let index):
+            let offset = String(styledText.characters[styledText.startIndex..<index]).utf16.count
+            return .cursor(prefixLength + offset)
+        case .ranges(let ranges):
+            let text = ranges.ranges.map { String(styledText.characters[$0]) }.joined(separator: "\n")
+            if let passage = text.nonEmpty { return .passage(passage) }
+            guard let first = ranges.ranges.first else { return .whole }
+            let offset = String(styledText.characters[styledText.startIndex..<first.lowerBound]).utf16.count
+            return .cursor(prefixLength + offset)
+        }
+    }
+
+    /// Karten im Text statt im Editor? (Weiter-Karte immer, Fragen bis du zum Schreiben zurückkehrst.)
+    private var showsCardFlow: Bool {
+        guard !cardsInMargin, !pipeline.isWriting else { return false }
+        if pipeline.continuation != nil { return true }
+        return showsCardsInText && !pipeline.visibleQuestions.isEmpty
+    }
+
+    /// Fragen, die gerade nicht zu sehen sind (du schreibst) – die Leiste bietet „Fragen (n)“ zum Einblenden.
+    private var hiddenQuestionCount: Int {
+        guard !cardsInMargin, !showsCardFlow else { return 0 }
+        return pipeline.visibleQuestions.count
+    }
+
+    /// Text (live, bearbeitbar, als Vorschlag oder mit Karten) mit schwebender Claude-Leiste.
     private var textPane: some View {
-        ZStack(alignment: .bottomTrailing) {
-            if pipeline.isWriting {
-                streamingText
-            } else {
-                editor
+        ZStack(alignment: .bottom) {
+            Paper.ground.ignoresSafeArea()
+            VStack(spacing: 0) {
+                if !pipeline.isWriting { titleLine }
+                if pipeline.isWriting {
+                    streamingText
+                } else if let suggestion = pipeline.pendingSuggestion {
+                    SuggestionReviewView(suggestion: suggestion, rejected: $rejectedHunks,
+                                         bottomInset: Self.aiBarHeight + 60)
+                } else if showsCardFlow {
+                    CoAuthorCardFlow(markdown: draft.markdown, pipeline: pipeline,
+                                     onTell: { onDictate($0, .whole) }, onType: onType,
+                                     onEdit: returnToEditor, bottomInset: Self.aiBarHeight + 24)
+                } else {
+                    editor
+                }
             }
 
-            if !pipeline.isWriting, !isWrittenElsewhere, draft.markdown.nonEmpty != nil {
-                GlassAIButton(paragraphs: MarkdownTools.paragraphs(in: draft.markdown),
-                              isBusy: pipeline.locksText,
-                              isDisabled: pipeline.isRunning) { kind, target in
-                    pipeline.rewrite(kind, target: target)
+            if !pipeline.isWriting, !isWrittenElsewhere {
+                VStack(spacing: 10) {
+                    if let suggestion = pipeline.pendingSuggestion {
+                        SuggestionDecisionCapsule(suggestion: suggestion, rejected: rejectedHunks,
+                                                  onAccept: { pipeline.acceptSuggestion(rejecting: rejectedHunks) },
+                                                  onReject: { pipeline.rejectSuggestion() })
+                    } else if let notice = pipeline.notice {
+                        ClaudeNoticeCapsule(text: notice) { pipeline.notice = nil }
+                    }
+                    if pipeline.offersOrganizeAfterDictation, !pipeline.isRunning, hasClaude {
+                        Button {
+                            pipeline.offersOrganizeAfterDictation = false
+                            pipeline.organize(focus: .whole)
+                        } label: {
+                            Label("Gesagtes ordnen lassen", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    ClaudeBar(pipeline: pipeline,
+                              focus: { coAuthorFocus },
+                              hasText: draft.markdown.nonEmpty != nil,
+                              isClaudeAvailable: hasClaude,
+                              hiddenQuestionCount: hiddenQuestionCount,
+                              onDictate: { onDictate(nil, coAuthorFocus) },
+                              onShowQuestions: { showsCardsInText = true },
+                              onWriteWhole: onWriteWhole,
+                              canWriteWhole: canWriteWhole)
                 }
-                .padding(.trailing, 20)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 10)
+                .animation(reduceMotion ? nil : .snappy, value: pipeline.pendingSuggestion?.id)
             }
         }
     }
 
-    /// Bearbeitbarer Text – angenehme Zeilenhöhe, Lesebreite max. ~720 pt.
-    /// Während Stil-Check/Umschreiben gesperrt, damit deine Änderungen nicht überschrieben werden.
+    /// Titel in Serifenschrift über dem Text (wie die Überschrift eines Blatts).
+    @ViewBuilder
+    private var titleLine: some View {
+        if let title = draft.title.nonEmpty ?? Self.markdownTitle(of: draft.markdown) {
+            Text(title)
+                .font(Paper.title)
+                .foregroundStyle(Paper.ink)
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// Text der führenden `# Titel`-Zeile.
+    static func markdownTitle(of markdown: String) -> String? {
+        let prefix = titlePrefix(of: markdown)
+        guard let line = prefix.split(separator: "\n").first else { return nil }
+        return line.trimmingCharacters(in: .whitespaces).dropFirst(2).trimmingCharacters(in: .whitespaces).nonEmpty
+    }
+
+    private func returnToEditor() {
+        showsCardsInText = false
+        editorFocused = true
+    }
+
+    /// Hinweis über dem gesperrten Text – je nachdem, was gerade sperrt.
+    private var lockMessage: (text: String, icon: String) {
+        if isWrittenElsewhere {
+            return ("Wird gerade auf einem anderen Gerät geschrieben – hier erst mal nur lesen", "lock.icloud")
+        }
+        if pipeline.continuation != nil {
+            return ("Claudes Vorschlag zum Weiterschreiben steht am Rand – übernimm ihn oder wirf ihn weg", "text.append")
+        }
+        return ("Claude arbeitet an deinem Text – kurz warten", "lock")
+    }
+
+    /// Bearbeitbarer Text in Papier-Optik – Serifenschrift, ruhige Zeilenhöhe, Lesebreite max. 620 pt.
+    /// Gesperrt, solange Claude an einem Vorschlag arbeitet oder einer offen ist (sonst passte er nicht mehr).
     private var editor: some View {
         TextEditor(text: $styledText, selection: $selection)
             .onChange(of: styledText) { editorTextChanged() }
+            .focused($editorFocused)
             // Label direkt am Editor – nicht am Container samt Sperr-Hinweis.
             .accessibilityLabel("Text des Blogposts")
-            .font(.body)
-            .lineSpacing(6)
+            .font(Paper.body())
+            .foregroundStyle(Paper.ink)
+            .lineSpacing(8)
             .scrollContentBackground(.hidden)
             .contentMargins(.top, 12, for: .scrollContent)
             #if os(macOS)
@@ -152,9 +302,22 @@ struct EditorView: View {
             .safeAreaPadding(.top, 16)
             #endif
             .contentMargins(.bottom, 24, for: .scrollContent)
-            .frame(maxWidth: 720)
+            .frame(maxWidth: 620)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                if draft.markdown.nonEmpty == nil {
+                    Text("Fang einfach an – oder sprich.")
+                        .font(Paper.body())
+                        .foregroundStyle(Paper.inkSecondary.opacity(0.8))
+                        .frame(maxWidth: 620, alignment: .leading)
+                        .padding(.horizontal, 21)
+                        .padding(.top, Self.placeholderTop)
+                        .frame(maxWidth: .infinity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             // Weicher Auslauf am unteren Rand statt einer Kante mitten durch die Zeile.
             .mask {
                 VStack(spacing: 0) {
@@ -163,17 +326,14 @@ struct EditorView: View {
                         .frame(height: 28)
                 }
             }
-            // Eigene Zone für die KI-Kapsel: Der Text endet darüber, statt dauerhaft von ihr verdeckt zu werden.
+            // Eigene Zone für die Claude-Leiste: Der Text endet darüber, statt dauerhaft von ihr verdeckt zu werden.
             // (Ein Safe-Area-Einschub erreicht den Text-View auf iOS nicht zuverlässig.)
-            .padding(.bottom, draft.markdown.nonEmpty != nil ? Self.aiBarHeight : 0)
+            .padding(.bottom, Self.aiBarHeight)
             .disabled(isEditorLocked)
             .opacity(isEditorLocked ? 0.6 : 1)
             .overlay {
                 if isEditorLocked {
-                    Label(isWrittenElsewhere
-                          ? "Wird gerade auf einem anderen Gerät geschrieben – hier erst mal nur lesen"
-                          : "Claude überarbeitet gerade den Text – kurz warten",
-                          systemImage: isWrittenElsewhere ? "lock.icloud" : "lock")
+                    Label(lockMessage.text, systemImage: lockMessage.icon)
                         .font(.footnote.weight(.medium))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
@@ -183,7 +343,19 @@ struct EditorView: View {
                 }
             }
             .animation(reduceMotion ? nil : .snappy, value: isEditorLocked)
+            .onAppear {
+                #if os(macOS)
+                // Mac: gleich lostippen können. iPhone: keine Tastatur ungefragt (z. B. nach der Schnellerfassung).
+                if draft.markdown.nonEmpty == nil { editorFocused = true }
+                #endif
+            }
     }
+
+    #if os(macOS)
+    private static let placeholderTop: CGFloat = 28
+    #else
+    private static let placeholderTop: CGFloat = 20
+    #endif
 
     /// Markdown ohne ausgeblendete Titelzeile – ungetrimmt, damit Leerzeichen und Umbrüche bleiben, wie getippt.
     private var visibleMarkdown: String {
@@ -265,13 +437,14 @@ struct EditorView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let visible = MarkdownTools.strippingLeadingTitle(draft.markdown)
                     Text(visible.isEmpty ? "…" : visible)
-                        .font(.body)
-                        .lineSpacing(6)
+                        .font(Paper.body())
+                        .foregroundStyle(Paper.ink)
+                        .lineSpacing(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     Color.clear.frame(height: 1).id("end")
                 }
-                .frame(maxWidth: 720)
+                .frame(maxWidth: 620)
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
                 .padding(.bottom, 96)
@@ -283,10 +456,15 @@ struct EditorView: View {
         }
     }
 
+    /// Co-Autor-Schritte zeigen ihren Fortschritt in der Claude-Leiste – nicht doppelt oben.
+    static func showsProgressInBar(_ step: DraftPipeline.Step) -> Bool {
+        step.isCoAuthorEdit || step == .asking
+    }
+
     @ViewBuilder
     private var statusBar: some View {
         VStack(spacing: 8) {
-            if pipeline.isRunning {
+            if pipeline.isRunning, !Self.showsProgressInBar(pipeline.step) {
                 StreamingIndicator(text: pipeline.progressText) { Announcer.stop(pipeline) }
             } else if pipeline.undoMarkdown != nil {
                 HStack(spacing: 8) {

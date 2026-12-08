@@ -27,6 +27,31 @@ struct DraftDetailView: View {
     @State private var showHistory = false
     /// „Als Vorlage speichern“ offen.
     @State private var savesAsTemplate = false
+    /// Diktat in den Text (optional als Antwort auf eine Frage).
+    @State private var dictation: DictationRequest?
+    /// Antwort auf eine Frage tippen.
+    @State private var typedAnswer: TextQuestion?
+    /// Rechte Spalte auf iPad/Mac: Claude am Rand oder Details.
+    @State private var marginTab: MarginTab = DemoData.showsInspector ? .details : .claude
+
+    enum MarginTab: String, CaseIterable, Identifiable {
+        case claude = "Claude"
+        case details = "Details"
+        var id: String { rawValue }
+    }
+
+    /// Ein Diktat-Wunsch: Bezugsfrage und Fokus zum Zeitpunkt des Tippens.
+    struct DictationRequest: Identifiable {
+        let id = UUID()
+        let question: TextQuestion?
+        let focus: CoAuthorFocus
+    }
+
+    /// Karten stehen in der rechten Spalte (iPad/Mac mit offener Spalte, Reiter „Claude“). Auf dem aufgeklappten
+    /// Duo und auf dem iPhone stehen sie im Text.
+    private var cardsInMargin: Bool {
+        showInspector && !inspectorBeside && !isCompact && marginTab == .claude
+    }
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -68,9 +93,27 @@ struct DraftDetailView: View {
                 get: { showInspector && !inspectorBeside && !isCompact },
                 set: { showInspector = $0 }
             )) {
-                InspectorView(draft: draft, pipeline: pipeline)
+                marginColumn(pipeline)
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
             }
+            .sheet(item: $dictation) { request in
+                TextDictationSheet(question: request.question) { spoken in
+                    finishDictation(spoken, request: request, pipeline: pipeline)
+                }
+                .measuresDisplayFold()
+            }
+            .sheet(item: $typedAnswer) { question in
+                TypedAnswerSheet(question: question) { text in
+                    pipeline.integrate(spoken: text, question: question)
+                }
+            }
+            .onChange(of: pipeline.textQuestions.count) { old, new in
+                // iPad/Mac: Neue Fragen erscheinen am Rand, wenn die Spalte schon offen ist.
+                if new > old, showInspector, !isCompact, !inspectorBeside { marginTab = .claude }
+            }
+            #if DEBUG
+            .task(id: draft.id) { seedCoAuthorDemo(pipeline) }
+            #endif
             .onAppear {
                 rootSelection.inspectorDraftID = draft.id
                 // Hängt der Entwurf ohne Lebenszeichen in „Schreibt…“ (anderes Gerät weg)? Dann freigeben.
@@ -198,11 +241,63 @@ struct DraftDetailView: View {
         VStack(spacing: 0) {
             NotesPanel(draft: draft, pipeline: pipeline,
                        maxExpandedHeight: max(220, availableHeight * 0.55)) { requestWrite(pipeline) }
-            Divider()
-            EditorView(draft: draft, pipeline: pipeline)
+            EditorView(draft: draft, pipeline: pipeline,
+                       cardsInMargin: cardsInMargin,
+                       onDictate: { question, focus in dictation = DictationRequest(question: question, focus: focus) },
+                       onType: { typedAnswer = $0 },
+                       onWriteWhole: { requestWrite(pipeline) },
+                       canWriteWhole: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
+                           && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil))
         }
+        .background(Paper.ground)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
     }
+
+    /// Rechte Spalte (iPad/Mac): „Claude am Rand“ oder Details.
+    private func marginColumn(_ pipeline: DraftPipeline) -> some View {
+        VStack(spacing: 0) {
+            Picker("Spalte", selection: $marginTab) {
+                ForEach(MarginTab.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            switch marginTab {
+            case .claude:
+                ClaudeMarginView(draft: draft, pipeline: pipeline,
+                                 onTell: { dictation = DictationRequest(question: $0, focus: .whole) },
+                                 onType: { typedAnswer = $0 },
+                                 onReview: { marginTab = .details })
+            case .details:
+                // A4: ReviewPanel – bis dahin die bisherigen Details.
+                InspectorView(draft: draft, pipeline: pipeline)
+            }
+        }
+        .background(Paper.margin)
+    }
+
+    /// Diktat fertig: leeres Blatt → direkt als Text; sonst baut Claude es als Vorschlag ein.
+    private func finishDictation(_ spoken: String, request: DictationRequest, pipeline: DraftPipeline) {
+        if request.question == nil, draft.markdown.nonEmpty == nil {
+            pipeline.adoptDictationAsText(spoken)
+        } else if app.claude != nil {
+            pipeline.integrate(spoken: spoken, question: request.question, focus: request.focus)
+        } else {
+            // Ohne Claude: ans Ende hängen statt das Gesagte zu verlieren.
+            pipeline.applyEdit(draft.markdown.trimmed + "\n\n" + spoken, label: "Vor dem Diktat")
+        }
+    }
+
+    #if DEBUG
+    /// `-demoSuggestion organize|polish`, `-demoQuestions YES`: Vorschlag bzw. Fragen ohne Netz (siehe `DemoData`).
+    private func seedCoAuthorDemo(_ pipeline: DraftPipeline) {
+        guard DemoData.isOpenTarget(draft), pipeline.pendingSuggestion == nil, pipeline.textQuestions.isEmpty,
+              let demo = DemoData.coAuthorDemo(for: draft.markdown) else { return }
+        pipeline.seedDemo(suggestion: demo.suggestion, continuation: demo.continuation, questions: demo.questions)
+        if DemoData.showsDictation { dictation = DictationRequest(question: demo.questions.first, focus: .whole) }
+    }
+    #endif
 
     /// Mehr-Menü „…“: Verlauf, Teilen, Social-Teaser, Als Vorlage speichern, Löschen.
     private var moreMenu: some View {
