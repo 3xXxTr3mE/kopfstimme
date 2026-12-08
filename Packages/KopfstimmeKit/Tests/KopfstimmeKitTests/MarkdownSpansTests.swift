@@ -108,4 +108,98 @@ struct MarkdownSpansTests {
         #expect(spans.allSatisfy { $0.length > 0 && $0.upperBound <= (md as NSString).length })
         #expect(spans.map(\.location) == spans.map(\.location).sorted())
     }
+
+    // MARK: Runde-3-Review: Zäune, Verschachtelung, Escapes, Klammern, Grenzen
+
+    @Test func inlineDreifachBackticksSindKeinZaun() {
+        let md = "```foo``` Text\n# Überschrift\n**fett**"
+        #expect(texts(.heading(level: 1), in: md) == ["# Überschrift"])
+        #expect(texts(.bold, in: md) == ["fett"])
+    }
+
+    @Test func zaunMitTildenUndEinzug() {
+        let md = "   ~~~\n# kein Titel\n~~~\n# Titel"
+        #expect(texts(.heading(level: 1), in: md) == ["# Titel"])
+        #expect(texts(.code, in: md).count == 3)
+    }
+
+    @Test func vierLeerzeichenSindKeinZaun() {
+        let md = "    ```\n# Titel"
+        #expect(texts(.heading(level: 1), in: md) == ["# Titel"])
+    }
+
+    @Test func schliessenderZaunOhneInfoString() {
+        let md = "```swift\nlet a = 1\n```js\n# noch Code\n```\n# Titel"
+        #expect(texts(.heading(level: 1), in: md) == ["# Titel"])
+    }
+
+    @Test func fettUndKursivDreifach() {
+        let md = "Das ist ***fett kursiv*** hier"
+        #expect(texts(.bold, in: md) == ["fett kursiv"])
+        #expect(texts(.italic, in: md) == ["fett kursiv"])
+        #expect(texts(.syntax, in: md) == ["***", "***"])
+    }
+
+    @Test func kursivInFett() {
+        let md = "**fett *kursiv* fett**"
+        #expect(texts(.bold, in: md) == ["fett *kursiv* fett"])
+        #expect(texts(.italic, in: md) == ["kursiv"])
+    }
+
+    @Test func fettInKursiv() {
+        let md = "*a **b** c*"
+        #expect(texts(.italic, in: md) == ["a **b** c"])
+        #expect(texts(.bold, in: md) == ["b"])
+    }
+
+    @Test func maskierteSterneBleibenSchlicht() {
+        let md = #"\*nicht kursiv\* und \*\*nicht fett\*\*"#
+        #expect(texts(.italic, in: md).isEmpty)
+        #expect(texts(.bold, in: md).isEmpty)
+    }
+
+    @Test func unterstricheImCodeWortNichtFett() {
+        let md = "Ruf self.__init__() auf, aber __das__ ist fett"
+        #expect(texts(.bold, in: md) == ["das"])
+    }
+
+    @Test func linkMitKlammernInDerAdresse() {
+        let md = "Siehe [Wiki](https://de.wikipedia.org/wiki/Kaffee_(Getränk)) danach"
+        #expect(texts(.linkText, in: md) == ["Wiki"])
+        #expect(texts(.syntax, in: md) == ["[", "](https://de.wikipedia.org/wiki/Kaffee_(Getränk))"])
+    }
+
+    @Test func crlfZeilen() {
+        let md = "# Titel\r\n> Zitat\r\n- Punkt\r\n**fett**"
+        #expect(texts(.heading(level: 1), in: md) == ["# Titel"])
+        #expect(texts(.quote, in: md) == ["> Zitat"])
+        #expect(texts(.listMarker, in: md) == ["-"])
+        #expect(texts(.bold, in: md) == ["fett"])
+    }
+
+    @Test func graphemAnBereichsgrenzeBleibtGueltig() {
+        // Kombinierender Akzent direkt nach den Sternen: Bereiche bleiben innerhalb des Texts.
+        let md = "**e\u{301}tude** und 👍🏽 *x*"
+        let spans = MarkdownSpans.scan(md)
+        #expect(spans.allSatisfy { $0.length > 0 && $0.upperBound <= (md as NSString).length })
+        #expect(texts(.italic, in: md) == ["x"])
+    }
+
+    @Test func ueberHarterGrenzeKeineBereiche() {
+        let md = "# Titel\n" + String(repeating: "a", count: 50)
+        #expect(MarkdownSpans.scan(md, hardLimit: 20).isEmpty)
+    }
+
+    @Test func zweihunderttausendZeichenSchnell() {
+        let line = "- Punkt mit **fett** und [Link](https://example.com)\n> Zitat\n```\ncode # kein Titel\n```\n"
+        var md = ""
+        while (md as NSString).length < 200_000 { md += line }
+        let start = Date()
+        let spans = MarkdownSpans.scan(md)
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(!spans.isEmpty)
+        #expect(!spans.contains { $0.kind == .bold }) // über der Inline-Grenze nur Zeilenformate
+        #expect(elapsed < 2.0, "Scan dauerte \(elapsed) s")
+    }
 }
+
