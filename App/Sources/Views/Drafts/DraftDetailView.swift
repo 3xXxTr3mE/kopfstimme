@@ -2,12 +2,13 @@ import SwiftUI
 import SwiftData
 import KopfstimmeKit
 
-/// Ein Text – immer die Schreibfläche, darüber die einklappbaren „Notizen zum Text“. Inspector für Metadaten.
+/// Ein Text – immer die Schreibfläche, darüber die einklappbaren „Notizen zum Text“. Rechts oben „Prüfen“
+/// (iPhone: Blatt, iPad/Mac: Rand „Claude am Rand“) und „Veröffentlichen“ (Blatt).
 struct DraftDetailView: View {
     @Bindable var draft: Draft
     @Environment(AppModel.self) private var app
     @Environment(RootSelection.self) private var rootSelection
-    /// iPhone Duo aufgeklappt: Die Details stehen auf der anderen Falzseite statt in einer eigenen Spalte.
+    /// iPhone Duo aufgeklappt: „Prüfen“ steht auf der anderen Falzseite statt in einer eigenen Spalte.
     @Environment(\.showsInspectorBesideDraft) private var inspectorBeside
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -28,13 +29,13 @@ struct DraftDetailView: View {
     /// „Als Vorlage speichern“ offen.
     @State private var savesAsTemplate = false
 
-    /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
+    /// „Prüfen“/Rand offen – gemeinsam mit der Wurzel, damit es das Auf- und Zuklappen des Duo übersteht.
     private var showInspector: Bool {
         get { rootSelection.showsInspector }
         nonmutating set { rootSelection.showsInspector = newValue }
     }
 
-    /// Kompakte Breite: Die Wurzel zeigt die Details als Sheet (`CompactInspectorSheet`) – ein Sheet dieser
+    /// Kompakte Breite: Die Wurzel zeigt „Prüfen“ als Blatt (`ReviewSheet`) – ein Sheet dieser
     /// Ansicht bliebe beim Aufklappen des Duo als leerer Geist stehen, weil die Ansicht mitten darin verschwindet.
     private var isCompact: Bool {
         #if os(iOS)
@@ -51,28 +52,19 @@ struct DraftDetailView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    moreMenu
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showInspector.toggle()
-                    } label: {
-                        Label("Details", systemImage: "sidebar.trailing")
-                    }
-                    .accessibilityLabel(showInspector ? "Details ausblenden" : "Details einblenden")
-                }
-            }
+            .toolbar { toolbarContent }
             .inspector(isPresented: Binding(
                 get: { showInspector && !inspectorBeside && !isCompact },
                 set: { showInspector = $0 }
             )) {
-                InspectorView(draft: draft, pipeline: pipeline)
+                ReviewPanel(draft: draft, pipeline: pipeline)
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
             }
             .onAppear {
                 rootSelection.inspectorDraftID = draft.id
+                if DemoData.showsPublish, rootSelection.publishDraftID == nil, DemoData.isOpenTarget(draft) {
+                    rootSelection.publishDraftID = draft.id
+                }
                 // Hängt der Entwurf ohne Lebenszeichen in „Schreibt…“ (anderes Gerät weg)? Dann freigeben.
                 ModelContainerFactory.repairIfStuck(draft, isRunningHere: app.isPipelineRunning(for: draft.id))
             }
@@ -103,7 +95,8 @@ struct DraftDetailView: View {
                 canStop: pipeline.isRunning,
                 stop: { Announcer.stop(pipeline) },
                 isInspectorShown: showInspector,
-                toggleInspector: { showInspector.toggle() },
+                toggleInspector: toggleMargin,
+                showPublish: { rootSelection.publishDraftID = draft.id },
                 // Sortieren und „Ganz schreiben“ nur, solange es noch keinen Text gibt – danach überschrieben sie
                 // Geschriebenes (siehe `DraftPipeline.isInBriefingStage`).
                 canSortThoughts: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
@@ -159,9 +152,40 @@ struct DraftDetailView: View {
                     DraftHistoryStore.shared.recordTyping(draft.markdown, for: draft.id)
                 }
             }
-            .onChange(of: pipeline.step) { oldStep, newStep in
-                // Nach dem Schreiben die Details zeigen – Titel & Tags sind jetzt da.
-                if oldStep == .metadata, newStep == .idle, draft.phase == .editing { showInspector = true }
+    }
+
+    /// ⌥⌘I – nur dort, wo es einen Rand gibt (nicht auf dem iPhone).
+    private var toggleMargin: (@MainActor () -> Void)? {
+        if isCompact { return nil }
+        let selection = rootSelection
+        return { selection.showsInspector.toggle() }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+            ToolbarItem(placement: .primaryAction) {
+                moreMenu
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showInspector.toggle()
+                } label: {
+                    Label("Prüfen", systemImage: "checkmark.seal")
+                }
+                .accessibilityLabel(isCompact ? "Prüfen"
+                                    : (showInspector ? "Claude am Rand ausblenden" : "Claude am Rand einblenden"))
+                .help(isCompact ? "Lesbarkeit, Links, Stil- und Faktencheck" : "Claude am Rand ein/aus (⌥⌘I)")
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    rootSelection.publishDraftID = draft.id
+                } label: {
+                    Label("Veröffentlichen", systemImage: "arrow.up")
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Paper.accent)
+                .help("Veröffentlichen, planen oder als Entwurf senden (⇧⌘P)")
             }
     }
 
@@ -244,35 +268,3 @@ struct DraftDetailView: View {
         }
     }
 }
-
-#if os(iOS)
-/// iPhone: Details eines Textes als Sheet, präsentiert von der Wurzel (siehe `DraftDetailView.isCompact`).
-struct CompactInspectorSheet: View {
-    let draftID: UUID
-    @Environment(AppModel.self) private var app
-    @Environment(RootSelection.self) private var rootSelection
-    @Query private var drafts: [Draft]
-
-    var body: some View {
-        if let draft = drafts.first(where: { $0.id == draftID }) {
-            // Eigene Kopfzeile statt NavigationStack: Im Sheet blendet iOS dessen Leiste aus.
-            InspectorView(draft: draft, pipeline: app.pipeline(for: draft))
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    HStack {
-                        Text("Details")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button("Fertig") { rootSelection.showsInspector = false }
-                            .buttonStyle(.glassProminent)
-                            .tint(.accentColor)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-                    .padding(.bottom, 8)
-                }
-                .presentationDetents([.medium, .large])
-        }
-    }
-}
-#endif

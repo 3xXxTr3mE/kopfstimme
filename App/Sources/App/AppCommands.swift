@@ -10,8 +10,11 @@ struct DraftActions {
     /// Läuft gerade ein KI-Schritt, den man stoppen kann?
     var canStop: Bool = false
     var stop: @MainActor () -> Void = {}
+    /// „Claude am Rand“ (iPad/Mac) eingeblendet? `toggleInspector` fehlt auf dem iPhone.
     var isInspectorShown: Bool = false
     var toggleInspector: (@MainActor () -> Void)?
+    /// „Veröffentlichen“-Blatt öffnen (⇧⌘P).
+    var showPublish: (@MainActor () -> Void)?
     /// Kopf ausleeren: „Gedanken sortieren“ (⇧⌘K) – `pipeline.sortThoughts()`.
     var canSortThoughts: Bool = false
     var sortThoughts: @MainActor () -> Void = {}
@@ -65,7 +68,7 @@ extension FocusedValues {
 }
 
 /// Menübefehle: Neuer Text (⌘N), Gedanke einsprechen (⌥⌘D), Gedanken sortieren (⇧⌘K), Ganz schreiben (⌘↩),
-/// An WordPress senden (⌘⇧P), Schreiben stoppen (⌘.), Status abgleichen (⌘R), Details (⌥⌘I),
+/// Veröffentlichen … (⇧⌘P), Schreiben stoppen (⌘.), Status abgleichen (⌘R), Claude am Rand (⌥⌘I),
 /// Text/Vorschau (⌥⌘P), Monat blättern (⌘←/⌘→), Heute (⌘T) – die Plan-Befehle nur bei sichtbarem Kalender.
 struct KopfstimmeCommands: Commands {
     let app: AppModel
@@ -113,10 +116,14 @@ struct KopfstimmeCommands: Commands {
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(draftActions?.canWriteDirectly != true)
             Divider()
-            Button("An WordPress senden") {
-                draftActions?.push()
+            Button("Veröffentlichen …") {
+                draftActions?.showPublish?()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(draftActions?.showPublish == nil)
+            Button("Als Entwurf an WordPress senden") {
+                draftActions?.push()
+            }
             .disabled(draftActions?.canPush != true)
             Button("Schreiben stoppen") {
                 draftActions?.stop()
@@ -130,7 +137,7 @@ struct KopfstimmeCommands: Commands {
             .keyboardShortcut("r", modifiers: .command)
             .disabled(app.wordpress == nil)
             Divider()
-            Button(draftActions?.isInspectorShown == true ? "Details ausblenden" : "Details einblenden") {
+            Button(draftActions?.isInspectorShown == true ? "Claude am Rand ausblenden" : "Claude am Rand einblenden") {
                 draftActions?.toggleInspector?()
             }
             .keyboardShortcut("i", modifiers: [.command, .option])

@@ -10,11 +10,14 @@ final class RootSelection {
     var openDraftID: UUID?
     /// Redaktionsplan statt Liste (iPhone) bzw. in der Detailspalte (iPad, Mac, Duo).
     var showsCalendar = DemoData.section == "calendar"
-    /// Details des offenen Textes eingeblendet – Spalte (iPad/Mac), linke Falzseite (Duo aufgeklappt)
-    /// oder Sheet (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen übersteht.
-    var showsInspector = DemoData.showsInspector
-    /// Der gerade sichtbare Text – für das Details-Sheet, das die Wurzel auf dem iPhone zeigt.
+    /// „Prüfen“ bzw. „Claude am Rand“ des offenen Textes eingeblendet – Randspalte (iPad/Mac), linke Falzseite
+    /// (Duo aufgeklappt) oder Blatt `ReviewSheet` (iPhone). Liegt hier, damit der Zustand das Auf- und Zuklappen
+    /// übersteht.
+    var showsInspector = DemoData.showsReview
+    /// Der gerade sichtbare Text – für das Prüfen-Blatt, das die Wurzel auf dem iPhone zeigt.
     var inspectorDraftID: UUID?
+    /// „Veröffentlichen“-Blatt für diesen Text (alle Geräte, präsentiert von der Wurzel).
+    var publishDraftID: UUID?
     /// Einstellungen als Blatt (iPhone, iPad, Duo). Auf dem Mac gibt's das Einstellungsfenster (⌘,).
     var showsSettings = DemoData.section == "settings" || DemoData.section == "voice"
     /// Kommentar-Inbox als Blatt – erreichbar über die Hinweiszeile der Liste.
@@ -95,14 +98,14 @@ struct RootView: View {
             #endif
         }
         #if os(iOS)
-        // Details-Sheet auf dem iPhone hier an der Wurzel: Sie übersteht das Aufklappen des Duo und schließt
-        // das Sheet dabei sauber (auf dem aufgeklappten Duo stehen die Details dann links vom Falz).
+        // Prüfen-Blatt auf dem iPhone hier an der Wurzel: Es übersteht das Aufklappen des Duo und schließt
+        // dabei sauber (auf dem aufgeklappten Duo steht „Prüfen“ dann links vom Falz).
         .sheet(isPresented: Binding(
             get: { horizontalSizeClass == .compact && rootSelection.showsInspector && rootSelection.inspectorDraftID != nil },
             set: { if !$0, horizontalSizeClass == .compact { rootSelection.showsInspector = false } }
         )) {
             if let id = rootSelection.inspectorDraftID {
-                CompactInspectorSheet(draftID: id)
+                ReviewSheet(draftID: id)
                     .environment(rootSelection)
                     .measuresDisplayFold()
             }
@@ -113,6 +116,16 @@ struct RootView: View {
                 .measuresDisplayFold()
         }
         #endif
+        .sheet(isPresented: Binding(
+            get: { rootSelection.publishDraftID != nil },
+            set: { if !$0 { rootSelection.publishDraftID = nil } }
+        )) {
+            if let id = rootSelection.publishDraftID {
+                PublishSheet(draftID: id)
+                    .environment(rootSelection)
+                    .measuresDisplayFold()
+            }
+        }
         .sheet(isPresented: Bindable(rootSelection).showsComments) {
             CommentsSheet()
                 .environment(rootSelection)
@@ -342,13 +355,13 @@ struct SplitRootView: View {
         }
     }
 
-    /// iPhone Duo, linke Falzseite: die Liste – oder die Details des offenen Textes.
+    /// iPhone Duo, linke Falzseite: die Liste – oder „Prüfen“ zum offenen Text.
     @ViewBuilder
     private var leadingPane: some View {
         if rootSelection.showsInspector, let draft = selectedDraft {
             NavigationStack {
-                InspectorView(draft: draft, pipeline: app.pipeline(for: draft))
-                    .navigationTitle("Details")
+                ReviewPanel(draft: draft, pipeline: app.pipeline(for: draft))
+                    .navigationTitle("Prüfen")
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
