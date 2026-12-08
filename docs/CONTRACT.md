@@ -605,6 +605,7 @@ public enum TextDiff {
 - Diff wortweise (Myers) über „Wort + folgender Leerraum“; `equal + inserted` ergibt exakt den neuen Text. Je
   Änderungsblock steht erst alles Entfernte, dann alles Eingefügte. Über `maxEditDistance` wird der geänderte
   Mittelteil als Ganzes ersetzt.
+
 ## Briefing-Vorlagen (`Style/BriefingTemplate.swift`)
 
 ```swift
