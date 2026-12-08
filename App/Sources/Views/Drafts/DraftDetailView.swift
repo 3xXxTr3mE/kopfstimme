@@ -28,6 +28,8 @@ struct DraftDetailView: View {
     @State private var showHistory = false
     /// Vorschau statt Schreibfläche (aus dem „…“-Menü).
     @State private var showsPreview = DemoData.showsPreview
+    /// Der Falz teilt den Editor (Text und Vorschau nebeneinander) – dann ist „Vorschau“ im Menü überflüssig.
+    @State private var editorFoldSplit = false
     /// „Als Vorlage speichern“ offen.
     @State private var savesAsTemplate = false
     /// Diktat in den Text (optional als Antwort auf eine Frage).
@@ -265,7 +267,8 @@ struct DraftDetailView: View {
                        onWriteWhole: { requestWrite(pipeline) },
                        canWriteWhole: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
                            && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
-                       showsPreview: $showsPreview)
+                       showsPreview: $showsPreview,
+                       foldSplitActive: $editorFoldSplit)
         }
         .background(Paper.ground)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
@@ -321,7 +324,7 @@ struct DraftDetailView: View {
             Button(showsPreview ? "Zurück zum Text" : "Vorschau", systemImage: showsPreview ? "pencil.line" : "eye") {
                 showsPreview.toggle()
             }
-            .disabled(!hasText && !showsPreview)
+            .disabled((!hasText && !showsPreview) || editorFoldSplit)
             Button("Versionsverlauf…", systemImage: "clock.arrow.circlepath") { showHistory = true }
                 .disabled(!hasText && !DraftHistoryStore.shared.hasVersions(for: draft.id))
             if hasText {
