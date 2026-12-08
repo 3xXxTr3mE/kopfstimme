@@ -84,7 +84,7 @@ struct CommentDetailView: View {
             Button("Öffentlich antworten") { send() }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Deine Antwort erscheint unter dem Kommentar auf \(app.blogNameDative) – sichtbar für alle.")
+            Text(replyConfirmationMessage)
         }
         .confirmationDialog(pendingAction?.title ?? "", isPresented: Binding(
             get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }
@@ -102,6 +102,21 @@ struct CommentDetailView: View {
             Text(errorMessage ?? "")
         }
         .onDisappear { suggestionTask?.cancel() }
+    }
+
+    /// Bestätigung mit Vorschau des Sendetexts – und einer Warnung, falls fremde Links drinstehen
+    /// (z. B. aus einem Kommentar in den Vorschlag geschmuggelt).
+    private var replyConfirmationMessage: String {
+        let text = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview = text.count > 280 ? String(text.prefix(280)) + " …" : text
+        var message = "Deine Antwort erscheint unter dem Kommentar auf \(app.blogNameDative) – sichtbar für alle:\n\n„\(preview)“"
+        if let site = app.wordpressCredentials?.siteURL {
+            let foreign = CommentReplySafety.foreignLinks(in: text, site: site)
+            if !foreign.isEmpty {
+                message += "\n\n⚠️ Enthält fremde Links: \(foreign.joined(separator: ", ")). Prüf, ob du die wirklich veröffentlichen willst."
+            }
+        }
+        return message
     }
 
     private var replySection: some View {

@@ -279,6 +279,8 @@ public actor WordPressClient {
         let user = credentials.username.trimmingCharacters(in: .whitespacesAndNewlines)
         let password = credentials.appPassword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !user.isEmpty, !password.isEmpty else { throw KopfstimmeError.missingCredentials }
+        // Das Passwort geht nie unverschlüsselt raus – auch nicht mit alten, gespeicherten http-Zugangsdaten.
+        try WordPressAuth.requireHTTPS(url)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 60
@@ -293,7 +295,9 @@ public actor WordPressClient {
     }
 
     func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, http) = try await HTTP.perform(request, session: session)
+        let origin = request.url ?? credentials.siteURL
+        let (data, http) = try await HTTP.perform(request, session: session,
+                                                  delegate: SameSiteRedirectGuard(origin: origin))
         guard (200..<300).contains(http.statusCode) else {
             throw Self.apiError(data: data, status: http.statusCode)
         }
@@ -333,7 +337,9 @@ public actor WordPressClient {
     func createTerm(taxonomy: String, name: String) async throws -> Int {
         let body = try JSONEncoder().encode(["name": name])
         let request = try makeRequest(try endpoint(taxonomy), method: "POST", json: body)
-        let (data, http) = try await HTTP.perform(request, session: session)
+        let origin = request.url ?? credentials.siteURL
+        let (data, http) = try await HTTP.perform(request, session: session,
+                                                  delegate: SameSiteRedirectGuard(origin: origin))
         if (200..<300).contains(http.statusCode) {
             return try decode(WPAPITerm.self, from: data, what: "Begriff").id
         }

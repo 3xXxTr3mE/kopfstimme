@@ -29,7 +29,7 @@ extension Prompts {
     }
 
     static func commentReplyUser(comment: WPComment, postExcerpt: String, parent: WPComment?) -> String {
-        var text = "## Beitrag\n**Titel:** \(neutralizeTags(comment.postTitle ?? "(unbekannt)"))\n"
+        var text = "## Beitrag\n**Titel:** \(singleLine(comment.postTitle ?? "(unbekannt)", limit: 160))\n"
         let excerpt = postExcerpt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !excerpt.isEmpty {
             text += "**Worum es geht (Auszug):**\n\(neutralizeTags(String(excerpt.prefix(1_500))))\n"
@@ -37,7 +37,7 @@ extension Prompts {
         if let parent {
             text += """
 
-            ## Vorheriger Kommentar im Gespräch (von \(neutralizeTags(parent.authorName)))
+            ## Vorheriger Kommentar im Gespräch (von \(singleLine(parent.authorName)))
             <comment>
             \(neutralizeTags(String(parent.plainText.prefix(2_000))))
             </comment>
@@ -46,7 +46,7 @@ extension Prompts {
         }
         text += """
 
-        ## Kommentar von \(neutralizeTags(comment.authorName)), auf den du antwortest
+        ## Kommentar von \(singleLine(comment.authorName)), auf den du antwortest
         <comment>
         \(neutralizeTags(String(comment.plainText.prefix(4_000))))
         </comment>
@@ -56,15 +56,19 @@ extension Prompts {
         return text
     }
 
-    /// Entschärft eingeschleuste Tags, damit fremder Text den Datenblock nicht verlassen kann.
+    /// Entschärft eingeschleuste Tags (auch `< /comment >` mit Leerzeichen), damit fremder Text den Datenblock
+    /// nicht verlassen kann.
     static func neutralizeTags(_ text: String) -> String {
-        var s = text
-        for tag in ["comment", "reply", "system", "passage"] {
-            for prefix in ["</", "<"] {
-                s = s.replacingOccurrences(of: prefix + tag, with: prefix == "</" ? "[/" + tag : "[" + tag,
-                                           options: .caseInsensitive)
-            }
-        }
-        return s
+        text.replacingOccurrences(of: #"<\s*(/?)\s*(comment|reply|system|passage)"#, with: "[$1$2",
+                                  options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Namen und Titel aus fremder Hand: eine Zeile, gekürzt – so kann niemand per Zeilenumbruch
+    /// eigene Prompt-Abschnitte („## Neue Anweisung“) vortäuschen.
+    static func singleLine(_ text: String, limit: Int = 80) -> String {
+        let collapsed = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+            .joined(separator: " ")
+            .replacingOccurrences(of: "#", with: "")
+        return neutralizeTags(String(collapsed.prefix(limit)))
     }
 }

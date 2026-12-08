@@ -157,3 +157,29 @@ struct WPAPIComment: Decodable {
         )
     }
 }
+
+/// Prüfungen für eine Antwort, bevor sie öffentlich unter einem Kommentar erscheint.
+public enum CommentReplySafety {
+    /// Alle Links bzw. Web-Adressen im Antworttext (auch „www.beispiel.de“ ohne Schema).
+    public static func links(in text: String) -> [String] {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return []
+        }
+        let range = NSRange(text.startIndex..., in: text)
+        var seen = Set<String>()
+        return detector.matches(in: text, range: range).compactMap { match in
+            guard let r = Range(match.range, in: text) else { return nil }
+            let link = String(text[r])
+            return seen.insert(link.lowercased()).inserted ? link : nil
+        }
+    }
+
+    /// Links, die nicht zur eigenen Website gehören – etwa aus einem Kommentar eingeschleust.
+    public static func foreignLinks(in text: String, site: URL) -> [String] {
+        links(in: text).filter { link in
+            let candidate = link.contains("://") ? link : "https://" + link
+            guard let url = URL(string: candidate) else { return true }
+            return !WordPressAuth.sameSite(url, site)
+        }
+    }
+}

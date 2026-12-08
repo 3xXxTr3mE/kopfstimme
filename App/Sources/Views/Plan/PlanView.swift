@@ -64,7 +64,10 @@ struct PlanView: View {
         .onAppear {
             // Demo `-demoSection comments`: erst nach dem Aufbau des Stapels pushen (sonst bleibt alles leer).
             if DemoData.section == "comments", !showsComments {
-                Task { @MainActor in showsComments = true }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    showsComments = true
+                }
             }
             if let demo = DemoData.planSegment.flatMap(Segment.init(rawValue:)) { segment = demo }
         }
