@@ -736,3 +736,25 @@ public enum Maturity: String, CaseIterable, Sendable, Comparable, Identifiable {
 - Regeln in dieser Reihenfolge: veröffentlicht → Online; in WordPress geplant oder im Plan vorgemerkt → Geplant;
   WordPress-Entwurf oder Titel + ≥ 300 Wörter → Bereit; ≥ 80 Wörter → In Arbeit; sonst Notiz.
 - Wird in der App immer abgeleitet (`Draft.maturity`), nie gespeichert – kein CloudKit-Feld.
+
+## Formatierter Editor (`Gutenberg/MarkdownSpans.swift`)
+
+```swift
+public struct MarkdownSpan: Sendable, Equatable {
+    public enum Kind { case heading(level: Int), bold, italic, linkText, listMarker, quote, code, photo, syntax }
+    public let kind: Kind; public let location: Int; public let length: Int   // UTF-16
+    public var upperBound: Int
+}
+public enum MarkdownSpans {
+    static let defaultInlineLimit = 30_000
+    static func scan(_ text: String, inlineLimit: Int = defaultInlineLimit) -> [MarkdownSpan]   // nach Start sortiert
+}
+```
+
+- Reine Darstellung: Der Text wird nie verändert, Markdown bleibt die Quelle. Bereiche in UTF-16 (wie `NSRange`).
+- Zeilenformate: Überschrift (ganze Zeile, Rauten als `syntax`), Zitat (ganze Zeile, `>` als `syntax`), Listenmarker,
+  Fotozeile (Zeile nur aus `![…](…)`), Code-Block (```-Zaun bis Zaun, offener Zaun bis Textende).
+- Inline (nur bis `inlineLimit`): Inline-Code, **fett**, *kursiv*/_kursiv_ (nur Inhalt, Zeichen als `syntax`),
+  Links (`linkText` + Klammern/Adresse als `syntax`; in Fotozeilen kein `linkText`).
+- In Code (Block oder Inline) werden keine weiteren Formate vergeben.
+
