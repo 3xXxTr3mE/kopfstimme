@@ -655,3 +655,47 @@ extension StyleEngine {
   (`Prompts.neutralizeTags`), Anweisungen daraus werden ausdrücklich ignoriert.
 - Moderieren/`status=hold` braucht `moderate_comments` bzw. `edit_posts`; mit der Rolle „Autor“ kommt 401/403.
 - Die App sendet Antworten und Moderation nur nach ausdrücklicher Bestätigung (Antwort ist öffentlich).
+
+## Co-Autor (`Style/CoAuthor.swift`, `Style/StyleEngine+CoAuthor.swift`, `Analysis/SuggestionReview.swift`)
+
+```swift
+public enum CoAuthorFocus: Sendable, Equatable { case whole; case passage(String); case cursor(Int) }  // cursor = UTF-16-Offset
+public struct CoAuthorContext: Sendable, Equatable {
+    var markdown: String; var title: String; var briefing: Briefing?; var focus: CoAuthorFocus
+    init(markdown:title: = "", briefing: = nil, focus: = .whole)
+}
+public struct TextQuestion: Codable, Sendable, Identifiable, Hashable {
+    id: UUID; question: String; anchor: String; hint: String?
+    func anchorRange(in markdown: String) -> Range<String.Index>?   // exakt, sonst tolerant (Leerraum, „“, Groß/Klein, */_)
+}
+
+extension StyleEngine {
+    func organize(_ ctx:, dossier: StyleDossier?) async throws -> String        // Sonnet; kompletter neuer Text
+    func polish(_ ctx:, dossier: StyleDossier?) async throws -> String          // Sonnet; kompletter neuer Text
+    func continueWriting(_ ctx:, dossier: StyleDossier?, examples: [WPPost]) -> AsyncThrowingStream<StreamEvent, Error>
+                                                                                 // Sonnet, gestreamt; NUR die neuen Absätze
+    static func inserting(_ addition: String, into markdown: String, at focus: CoAuthorFocus) -> String
+                                                                                 // Ende des Absatzes von Marke/Markierung, sonst Textende
+    func askQuestions(_ ctx:, dossier: StyleDossier?) async throws -> [TextQuestion]   // Sonnet, JSON, höchstens 4
+    func integrate(_ spoken: String, into ctx:, dossier: StyleDossier?, question: TextQuestion? = nil) async throws -> String
+                                                                                 // Sonnet; kompletter neuer Text; leer → .noThoughts
+}
+
+public struct SuggestionReview: Sendable {
+    init(original: String, proposed: String)
+    struct Hunk: Identifiable, Sendable, Hashable { id: Int; removed: String; inserted: String; paragraphIndex: Int; parts: [TextDiff.Segment] }
+    enum Segment: Sendable, Hashable { case equal(String); case change(Hunk) }
+    var segments: [Segment]; var hunks: [Hunk]; var hasChanges: Bool
+    func applying(accepted: Set<Int>) -> String   // alle = proposed, keine = original (exakt, auch Leerraum)
+}
+```
+
+- Alle Aktionen sind Vorschläge: Das Kit ändert nie selbst etwas. Die App zeigt das Ergebnis über `SuggestionReview`.
+- Eine führende `# Titel`-Zeile bleibt bei Ordnen/Polieren/Einbauen unangetastet; `.passage` ersetzt nur die Stelle
+  (nicht gefunden → `KopfstimmeError.passageNotFound`), `.cursor` wirkt bei Ordnen/Polieren wie `.whole`.
+- Schutz vor Textverlust: abgeschnittene Antworten → `.incomplete`; leere oder zu kurze Antworten
+  (Ordnen/Polieren < 40 %, Einbauen < 80 % der Originallänge, ab 80 Zeichen) → `.implausibleResult`.
+- Nutzertext steht im Prompt in Tags (`<text>`, `<passage>`, `<davor>`, `<danach>`, `<notizen>`, `<diktat>`,
+  `<frage>`), eingeschleuste Tags werden entschärft; mit Dossier identische Cache-Blöcke wie die übrigen Aufgaben.
+- Änderungsblöcke absatzweise: alle Änderungen eines Absatzes = ein Block; über Absatzgrenzen nur, wenn eine
+  Änderung die Grenze selbst überspannt (z. B. ganzer Absatz gelöscht oder > `TextDiff.maxEditDistance`).
