@@ -341,6 +341,8 @@ struct PublishForm: View {
                         pipeline.pushDraft()
                     } label: {
                         Text(draft.wpPostID == nil ? "Als Entwurf senden" : "Entwurf aktualisieren")
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                             .frame(maxWidth: .infinity)
                     }
                 }

@@ -183,7 +183,7 @@ private struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsView()
+            SettingsView().paperFormBackground()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsSettings = false }
@@ -207,7 +207,7 @@ private struct CommentsSheet: View {
 
     var body: some View {
         NavigationStack {
-            CommentInboxView()
+            CommentInboxView().paperFormBackground()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsComments = false }
@@ -308,9 +308,9 @@ struct SplitRootView: View {
     private var detailColumn: some View {
         if rootSelection.showsCalendar {
             if isPhoneWide {
-                NavigationStack { EditorialCalendarView(selection: $selectedDraftID) }
+                NavigationStack { EditorialCalendarView(selection: $selectedDraftID).background(Paper.ground) }
             } else {
-                EditorialCalendarView(selection: $selectedDraftID)
+                EditorialCalendarView(selection: $selectedDraftID).background(Paper.ground)
             }
         } else if let draft = selectedDraft {
             if isPhoneWide {
