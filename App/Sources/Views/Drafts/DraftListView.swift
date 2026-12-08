@@ -264,7 +264,9 @@ struct DraftListView: View {
             for draft in candidates {
                 await app.discardPipeline(for: draft.id)
                 guard draft.modelContext != nil, !draft.isDeleted, draft.isUntouchedEmpty else { continue }
+                let draftID = draft.id
                 context.delete(draft)
+                DraftHistoryStore.shared.remove(draftID: draftID)
             }
         }
     }
@@ -279,7 +281,9 @@ struct DraftListView: View {
             for draft in doomed {
                 await app.discardPipeline(for: draft.id)
                 guard draft.modelContext != nil, !draft.isDeleted else { continue }
+                let draftID = draft.id
                 context.delete(draft)
+                DraftHistoryStore.shared.remove(draftID: draftID)
             }
         }
     }

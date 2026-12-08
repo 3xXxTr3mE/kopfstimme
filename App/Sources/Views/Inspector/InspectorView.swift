@@ -56,6 +56,7 @@ struct InspectorView: View {
             seoSection
             distributionSection
             critiqueSection
+            ReadabilitySection(markdown: draft.markdown)
             relatedSection
             Section("Kosten") {
                 LabeledContent("Claude bisher", value: draft.costUSD, format: .currency(code: "USD"))

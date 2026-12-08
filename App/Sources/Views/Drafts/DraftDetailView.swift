@@ -17,6 +17,8 @@ struct DraftDetailView: View {
     @State private var confirmsRewrite = false
     /// Was „Neu schreiben“ im Bestätigungsdialog startet: aus dem Briefing (Los, schreib!) oder aus der Gliederung.
     @State private var rewritesFromOutline = false
+    /// Versionsverlauf (lokal, siehe `DraftHistoryStore`).
+    @State private var showHistory = false
 
     /// Details offen – gemeinsam mit der Wurzel, damit sie das Auf- und Zuklappen des Duo überstehen.
     private var showInspector: Bool {
@@ -54,6 +56,11 @@ struct DraftDetailView: View {
                 ToolbarItem(placement: .primaryAction) {
                     phaseMenu
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Verlauf", systemImage: "clock.arrow.circlepath") { showHistory = true }
+                        .help("Frühere Fassungen vergleichen und wiederherstellen")
+                        .disabled(draft.markdown.nonEmpty == nil && !DraftHistoryStore.shared.hasVersions(for: draft.id))
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showInspector.toggle()
@@ -83,6 +90,10 @@ struct DraftDetailView: View {
                 guard draft.wpPostID != nil, let context = draft.modelContext else { return }
                 await app.syncRemoteStatus(in: context)
             }
+            .sheet(isPresented: $showHistory) {
+                HistoryView(draft: draft, pipeline: pipeline)
+                    .measuresDisplayFold()
+            }
             .alert("Hoppla", isPresented: Binding(
                 get: { pipeline.errorMessage != nil },
                 set: { if !$0 { pipeline.errorMessage = nil } }
@@ -111,7 +122,8 @@ struct DraftDetailView: View {
                 writeDirectly: { requestWrite(pipeline) },
                 canOutlineFirst: !pipeline.isRunning && app.claude != nil && pipeline.isInBriefingStage
                     && draft.topic.nonEmpty != nil,
-                outlineFirst: { pipeline.makeOutline() }
+                outlineFirst: { pipeline.makeOutline() },
+                showHistory: { showHistory = true }
             ))
             .confirmationDialog("Text neu schreiben?", isPresented: $confirmsRewrite, titleVisibility: .visible) {
                 Button("Neu schreiben", role: .destructive) {
@@ -129,6 +141,10 @@ struct DraftDetailView: View {
                 touchTask = Task {
                     guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
                     touch()
+                    // Beim Tippen gelegentlich eine Fassung sichern (gedrosselt, nicht während Claude schreibt).
+                    if !pipeline.isRunning {
+                        DraftHistoryStore.shared.recordTyping(draft.markdown, for: draft.id)
+                    }
                 }
             }
             .onDisappear {

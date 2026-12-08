@@ -45,6 +45,19 @@ Beim ersten Start:
 - **„Idee speichern“** als App Intent (Siri, Kurzbefehle, Spotlight): Text plus optional ein Link, legt eine Idee in der
   Inbox an, ohne die App zu öffnen. Alle Teile des Prozesses nutzen denselben `ModelContainerFactory.shared`.
 
+## Lesbarkeit und Versionsverlauf
+
+- **Lesbarkeit** (Details → „Lesbarkeit“): Amstad-Index mit Ampel, Sätze und Ø-Satzlänge, Absätze; aufklappbar lange
+  Sätze (> 25 Wörter), Füllwörter, nahe Wortwiederholungen und Passiv. Rechnet entprellt im Hintergrund.
+  Kit: `Analysis/TextAnalysis.swift`, App: `App/Sources/Views/Inspector/ReadabilitySection.swift`.
+- **Verlauf** (Symbolleiste „…“ → Verlauf, Mac: Post → Versionsverlauf… ⌥⌘Y): Kopfstimme sichert den Text vor und
+  nach jedem Schreiben, Stil-Check und Umschreiben, vor dem Wiederherstellen und beim Tippen höchstens alle 10 Minuten
+  (ab 15 geänderten Wörtern). Je Fassung farbiger Wort-Vergleich mit dem aktuellen Text, „Wiederherstellen“ sichert
+  vorher den aktuellen Stand, „Rückgängig“ holt ihn zurück. Gespeichert nur auf dem Gerät
+  (`Application Support/History/<Entwurf-ID>.json`, höchstens 50 Fassungen, kein CloudKit-Feld); gelöschte Entwürfe
+  nehmen ihren Verlauf mit. Code: `Analysis/TextDiff.swift`, `App/Sources/Services/DraftHistoryStore.swift`,
+  `App/Sources/Views/Editor/HistoryView.swift`. Im Demo-Modus hat der Beispielentwurf drei Fassungen.
+
 ## Aufbau
 
 | Pfad | Inhalt |
