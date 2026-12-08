@@ -108,7 +108,9 @@ struct EditorView: View {
             if !writing { loadEditorText() }
         }
         .onDisappear { restyleTask?.cancel() }
-        .onChange(of: selection) { selectionTouched = true }
+        // Nur echte Bewegungen zählen: Das Zurücksetzen beim Laden (Übernehmen, Rückgängig, Sync) ergibt wieder
+        // die Standard-Auswahl und lässt den Fokus beim ganzen Text.
+        .onChange(of: selection) { _, new in selectionTouched = new != AttributedTextSelection() }
         .onChange(of: pipeline.pendingSuggestion?.id) { rejectedHunks = [] }
         .onChange(of: pipeline.textQuestions.count) { old, new in
             if new > old { showsCardsInText = true }
@@ -280,7 +282,12 @@ struct EditorView: View {
 
     private func returnToEditor() {
         showsCardsInText = false
-        editorFocused = true
+        // Der Editor kommt erst nach dieser Änderung in den Baum – Fokus danach setzen, sonst greift er ins Leere.
+        Task { @MainActor in
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(60))
+            editorFocused = true
+        }
     }
 
     /// Hinweis über dem gesperrten Text – je nachdem, was gerade sperrt.
@@ -384,6 +391,7 @@ struct EditorView: View {
         styledPlain = visible
         styledText = text
         selection = AttributedTextSelection()
+        selectionTouched = false
     }
 
     /// Der Editor hat sich geändert: Klartext zurückschreiben (Zeichen 1:1), dann nur die Attribute neu setzen.

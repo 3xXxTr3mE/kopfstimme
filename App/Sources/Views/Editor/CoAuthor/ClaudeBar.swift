@@ -63,6 +63,7 @@ struct ClaudeBar: View {
     private var actions: some View {
         let disabled = !isClaudeAvailable || !hasText || pipeline.locksText
         return HStack(spacing: isCompact ? 0 : 2) {
+            HStack(spacing: isCompact ? 0 : 2) {
             barButton("Ordnen", systemImage: "text.line.first.and.arrowtriangle.forward",
                       hint: "Reihenfolge, Absätze, Zwischenüberschriften – deine Worte bleiben") {
                 pipeline.organize(focus())
@@ -81,9 +82,12 @@ struct ClaudeBar: View {
                       hint: "Sprache glätten – Inhalt und Stimme bleiben") {
                 pipeline.polish(focus())
             }
+            }
+            .disabled(disabled)
+            // Eigenständig gesperrt: „Ganz schreiben“ ist gerade bei leerem Text gefragt.
             moreMenu
+                .disabled(pipeline.locksText || (!canWriteWhole && (!isClaudeAvailable || !hasText)))
         }
-        .disabled(disabled)
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .glassEffect(.regular.interactive(), in: .capsule)
@@ -120,6 +124,7 @@ struct ClaudeBar: View {
                     Button(kind.label) { pipeline.rewrite(kind, focus: focus()) }
                 }
             }
+            .disabled(!isClaudeAvailable || !hasText)
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "ellipsis")

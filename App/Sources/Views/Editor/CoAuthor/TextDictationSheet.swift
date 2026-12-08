@@ -7,8 +7,12 @@ import KopfstimmeKit
 struct TextDictationSheet: View {
     /// Antwort auf diese Frage (optional) – steht als Bezugszeile oben.
     let question: TextQuestion?
-    /// Fertig: Das Gesagte (getrimmt, nicht leer).
-    let onFinish: (String) -> Void
+    /// Warum gerade nichts eingebaut werden kann (`nil` = geht) – wird beim Fertigwerden gezeigt.
+    var busyReason: () -> String? = { nil }
+    /// Fertig: Das Gesagte (getrimmt, nicht leer). `false` = nicht übernommen, das Blatt bleibt offen.
+    let onFinish: (String) -> Bool
+    /// Das Blatt verschwindet ohne Fertig/Verwerfen (z. B. beim Auf-/Zuklappen): Gesagtes retten.
+    var onLost: (String) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -16,6 +20,7 @@ struct TextDictationSheet: View {
     @State private var recorder = VoiceRecorder()
     @State private var confirmDiscard = false
     @State private var isClosing = false
+    @State private var blockedNotice: String?
     @ScaledMetric(relativeTo: .largeTitle) private var orbSize: CGFloat = 84
 
     #if DEBUG
@@ -38,7 +43,7 @@ struct TextDictationSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if let question {
-                            Text("Antwort auf: \(question.question)")
+                            Text(verbatim: "Antwort auf: " + question.question)
                                 .font(Paper.body(.subheadline).italic())
                                 .foregroundStyle(Paper.inkSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +78,11 @@ struct TextDictationSheet: View {
                 Task { await recorder.stop() }
             }
         }
-        .onDisappear { recorder.cancel() }
+        .onDisappear {
+            // Ohne Fertig/Verwerfen verschwunden (Ansicht neu aufgebaut): Gesagtes nicht verlieren.
+            if !isClosing, demoText == nil, let text = recorder.transcript.nonEmpty?.trimmed { onLost(text) }
+            recorder.cancel()
+        }
         .confirmationDialog("Diktat verwerfen?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Verwerfen", role: .destructive) { discard() }
             Button("Weiter sprechen", role: .cancel) {}
@@ -162,8 +171,10 @@ struct TextDictationSheet: View {
                 .foregroundStyle(Paper.inkSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
-            if let notice = recorder.notice {
+            if let notice = blockedNotice ?? recorder.notice {
                 Text(notice).font(.caption).foregroundStyle(Paper.removed)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
             }
         }
         .padding(.top, 10)
@@ -176,9 +187,13 @@ struct TextDictationSheet: View {
         if recorder.isRecording { await recorder.stop() }
         let text = transcript.trimmed
         guard !text.isEmpty else { return }
+        // Erst übergeben, dann schließen: Klappt es nicht, bleibt alles hier stehen.
+        guard onFinish(text) else {
+            blockedNotice = "\(busyReason() ?? "Gerade geht das nicht.") Dein Diktat bleibt hier – tipp gleich noch mal auf ✓."
+            return
+        }
         isClosing = true
         recorder.cancel()
-        onFinish(text)
         dismiss()
     }
 
