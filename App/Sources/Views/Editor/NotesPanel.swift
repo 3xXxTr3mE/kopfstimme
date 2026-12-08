@@ -47,7 +47,6 @@ struct NotesPanel: View {
         }
         .background(.background.secondary)
         .animation(reduceMotion ? nil : .snappy, value: isExpanded)
-        .onAppear { draft.adoptThoughtsSeedIfNeeded() }
     }
 
     // MARK: Kopfzeile
@@ -225,18 +224,35 @@ enum NotesPanelState {
         return draft.markdown.nonEmpty == nil && draft.hasNotesMaterial
     }
 
-    static func setting(_ expanded: Bool, for id: UUID, in stored: String) -> String {
-        var map = decode(stored)
-        map[id.uuidString] = expanded
-        // Nicht unbegrenzt wachsen lassen – ältere Einträge sind beliebig verzichtbar.
-        if map.count > limit { map = Dictionary(uniqueKeysWithValues: map.suffix(limit)) }
+    /// Ein Eintrag mit Zeitpunkt – damit beim Kürzen die *ältesten* gehen, nicht zufällige (Dictionary-Reihenfolge).
+    struct Entry: Codable {
+        var expanded: Bool
+        var at: Double
+    }
+
+    static func setting(_ expanded: Bool, for id: UUID, in stored: String, now: Date = .now) -> String {
+        var map = entries(stored)
+        map[id.uuidString] = Entry(expanded: expanded, at: now.timeIntervalSinceReferenceDate)
+        // Nicht unbegrenzt wachsen lassen: die zuletzt geänderten behalten (der gerade gesetzte ist immer dabei).
+        if map.count > limit {
+            let kept = map.sorted { $0.value.at > $1.value.at }.prefix(limit)
+            map = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        }
         guard let data = try? JSONEncoder().encode(map) else { return stored }
         return String(decoding: data, as: UTF8.self)
     }
 
     static func decode(_ stored: String) -> [String: Bool] {
-        guard let data = stored.data(using: .utf8),
-              let map = try? JSONDecoder().decode([String: Bool].self, from: data) else { return [:] }
-        return map
+        entries(stored).mapValues(\.expanded)
+    }
+
+    /// Liest das aktuelle Format und das frühere (`[String: Bool]` ohne Zeitpunkt – gilt dann als alt).
+    static func entries(_ stored: String) -> [String: Entry] {
+        guard let data = stored.data(using: .utf8) else { return [:] }
+        if let map = try? JSONDecoder().decode([String: Entry].self, from: data) { return map }
+        if let old = try? JSONDecoder().decode([String: Bool].self, from: data) {
+            return old.mapValues { Entry(expanded: $0, at: 0) }
+        }
+        return [:]
     }
 }

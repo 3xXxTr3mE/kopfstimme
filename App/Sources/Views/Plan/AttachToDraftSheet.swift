@@ -7,6 +7,7 @@ struct AttachToDraftSheet: View {
     let idea: Draft
     let onAttach: (Draft) -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Draft.updatedAt, order: .reverse) private var allDrafts: [Draft]
 
@@ -14,6 +15,8 @@ struct AttachToDraftSheet: View {
     private var candidates: [Draft] {
         let open = allDrafts.filter { draft in
             draft.id != idea.id && !draft.phase.isLiveOrScheduled && draft.phase != .writing && !draft.isUntouchedEmpty
+                // Nicht in einen Text, an dem Claude gerade arbeitet – dessen Ergebnis überschriebe das Angehängte.
+                && !app.isPipelineRunning(for: draft.id)
         }
         return open.filter { $0.maturity != .note } + open.filter { $0.maturity == .note }
     }
@@ -33,8 +36,16 @@ struct AttachToDraftSheet: View {
                                     onAttach(draft)
                                     dismiss()
                                 } label: {
-                                    TextRow(draft: draft)
-                                        .contentShape(Rectangle())
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        TextRow(draft: draft)
+                                        if draft.wpPostID != nil {
+                                            Label("In WordPress – die Änderung bleibt erst mal nur hier",
+                                                  systemImage: "exclamationmark.triangle")
+                                                .font(.caption)
+                                                .foregroundStyle(.orange)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityHint("Hängt den Text an diesen an")

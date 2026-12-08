@@ -70,6 +70,7 @@ public enum PublishCheck {
                               imageAttachmentIDs: [String], attachmentIDsWithAltText: Set<String>,
                               targetWords: Int?) -> [PublishIssue]
     public static func wordCount(_ text: String) -> Int               // Leerraum-getrennt wie MarkdownTools
+    public static func wordCount(_ text: String, upTo limit: Int) -> Int   // dasselbe, hört bei `limit` auf (Listen)
     public static func readingMinutes(words: Int) -> Int              // Wörter/200 aufgerundet, 0 bei 0
     public static func isCleanSlug(_ slug: String) -> Bool
     public static func imageReferences(in markdown: String) -> [(alt: String, id: String)]
@@ -662,7 +663,8 @@ extension StyleEngine {
 public enum CoAuthorFocus: Sendable, Equatable { case whole; case passage(String); case cursor(Int) }  // cursor = UTF-16-Offset
 public struct CoAuthorContext: Sendable, Equatable {
     var markdown: String; var title: String; var briefing: Briefing?; var focus: CoAuthorFocus
-    init(markdown:title: = "", briefing: = nil, focus: = .whole)
+    var passageOffset: Int?   // bei .passage: UTF-16-Offset des Markierungsbeginns (macht Mehrfach-Vorkommen eindeutig)
+    init(markdown:title: = "", briefing: = nil, focus: = .whole, passageOffset: = nil)
 }
 public struct TextQuestion: Codable, Sendable, Identifiable, Hashable {
     id: UUID; question: String; anchor: String; hint: String?
@@ -674,11 +676,19 @@ extension StyleEngine {
     func polish(_ ctx:, dossier: StyleDossier?) async throws -> String          // Sonnet; kompletter neuer Text
     func continueWriting(_ ctx:, dossier: StyleDossier?, examples: [WPPost]) -> AsyncThrowingStream<StreamEvent, Error>
                                                                                  // Sonnet, gestreamt; NUR die neuen Absätze
-    static func inserting(_ addition: String, into markdown: String, at focus: CoAuthorFocus) -> String
+    static func inserting(_ addition: String, into markdown: String, at focus: CoAuthorFocus,
+                          passageOffset: Int? = nil) -> String
                                                                                  // Ende des Absatzes von Marke/Markierung, sonst Textende
     func askQuestions(_ ctx:, dossier: StyleDossier?) async throws -> [TextQuestion]   // Sonnet, JSON, höchstens 4
     func integrate(_ spoken: String, into ctx:, dossier: StyleDossier?, question: TextQuestion? = nil) async throws -> String
                                                                                  // Sonnet; kompletter neuer Text; leer → .noThoughts
+}
+
+public enum CoAuthorSafety {
+    static func imageReferences(in markdown: String) -> [String]            // IDs aus kopfstimme-image://…, in Reihenfolge
+    static func urls(in text: String) -> [String]                            // http(s)-Adressen ohne Satzzeichen am Ende
+    static func newURLs(in proposed: String, comparedTo sources: [String]) -> [String]   // fremde Adressen; leer = ok
+    static func keepsImages(original: String, proposed: String) -> Bool      // gleiche Fotos (Multimenge)
 }
 
 public struct SuggestionReview: Sendable {
@@ -692,7 +702,15 @@ public struct SuggestionReview: Sendable {
 
 - Alle Aktionen sind Vorschläge: Das Kit ändert nie selbst etwas. Die App zeigt das Ergebnis über `SuggestionReview`.
 - Eine führende `# Titel`-Zeile bleibt bei Ordnen/Polieren/Einbauen unangetastet; `.passage` ersetzt nur die Stelle
-  (nicht gefunden → `KopfstimmeError.passageNotFound`), `.cursor` wirkt bei Ordnen/Polieren wie `.whole`.
+  (nicht gefunden → `KopfstimmeError.passageNotFound`; mehrfach vorhanden und kein passender `passageOffset` →
+  `.ambiguousPassage`), `.cursor` wirkt bei Ordnen/Polieren wie `.whole`. Ein Offset mitten in einem Zeichen
+  (Emoji) wird auf dessen Anfang abgerundet.
+- Sicherheit der Ausgabe: Ordnen/Polieren/Einbauen werfen `.implausibleResult`, wenn ein eigenes Foto
+  (`kopfstimme-image://`) fehlt oder doppelt ist oder ein Link auftaucht, der weder im Text noch in den Notizen,
+  Links oder im Diktat steht. **Weiter** liefert nur einen Stream: Die App prüft den fertigen Text vor dem Anzeigen
+  mit `CoAuthorSafety.newURLs(in:comparedTo:)` (Quellen: Text, Notizen, Links) und verwirft ihn bei Treffern.
+- Einleitungssätze („Hier ist …:“) werden entfernt – außer die Zeile steht wörtlich im Text des Autors.
+  `\r\n`-Zeilenenden werden erkannt; die Einfügemarke ⟦HIER⟧ wird aus Nutzertext entfernt, bevor sie gesetzt wird.
 - Schutz vor Textverlust: abgeschnittene Antworten → `.incomplete`; leere oder zu kurze Antworten
   (Ordnen/Polieren < 40 %, Einbauen < 80 % der Originallänge, ab 80 Zeichen) → `.implausibleResult`.
 - Nutzertext steht im Prompt in Tags (`<text>`, `<passage>`, `<davor>`, `<danach>`, `<notizen>`, `<diktat>`,

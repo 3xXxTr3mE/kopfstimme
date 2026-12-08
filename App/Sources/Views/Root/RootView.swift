@@ -24,6 +24,9 @@ final class RootSelection {
     var showsComments = DemoData.section == "comments"
     /// Der Start-Sprung in den zuletzt bearbeiteten Text ist erledigt (je Fenster nur einmal).
     var didOpenOnLaunch = false
+    /// Gesetzt, wenn die Split-Ansicht verschwindet (Duo zugeklappt): Die Stapel-Liste öffnet den offenen Text
+    /// dann genau einmal wieder und setzt das Flag zurück.
+    var reopensTextInStack = false
 
     /// Zeigt die Einstellungen und schließt dabei offene Details. Auf dem Mac stattdessen `SettingsLink`
     /// bzw. `SettingsJumpButton` nehmen.
@@ -155,6 +158,9 @@ struct RootView: View {
         .sheet(isPresented: $showOnboarding, onDismiss: {
             // onDismiss kommt erst nach der Animation – dann kann das nächste Sheet sicher hoch.
             quickCapture.releaseCapture()
+            // Onboarding gerade abgeschlossen: gleich ein leeres Blatt zum Losschreiben (beim Kaltstart ohne
+            // Daten legt die Liste selbst keins an).
+            if !consentOnly, app.isOnboarded, DemoData.section == nil { app.requestNewDraft() }
         }) {
             OnboardingView(consentOnly: consentOnly)
                 .interactiveDismissDisabled()
@@ -296,6 +302,13 @@ struct SplitRootView: View {
             // iPad hochkant: `.automatic` zeigt beim Start nur den leeren Platzhalter – ohne offenen Text
             // deshalb die Liste einblenden.
             if !isPhoneWide, selectedDraftID == nil { columnVisibility = .all }
+        }
+        .onDisappear {
+            rootSelection.reopensTextInStack = rootSelection.openDraftID != nil
+        }
+        // Text gelöscht (Detailansicht setzt `openDraftID` zurück): Auswahl mit zurücksetzen.
+        .onChange(of: rootSelection.openDraftID) { _, new in
+            if new == nil, selectedDraftID != nil { selectedDraftID = nil }
         }
         .onChange(of: selectedDraftID) { _, new in
             rootSelection.openDraftID = new

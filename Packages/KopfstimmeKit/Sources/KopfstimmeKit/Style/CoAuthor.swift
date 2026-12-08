@@ -18,12 +18,17 @@ public struct CoAuthorContext: Sendable, Equatable {
     /// Notizen zum Text (das bisherige Briefing) – liest Claude bei jeder Aktion mit.
     public var briefing: Briefing?
     public var focus: CoAuthorFocus
+    /// Bei `.passage`: UTF-16-Offset des Markierungsbeginns im Markdown. Kommt die Stelle mehrfach vor, entscheidet
+    /// er, welche gemeint ist; ohne ihn ist eine mehrfach vorkommende Markierung mehrdeutig (`.ambiguousPassage`).
+    public var passageOffset: Int?
 
-    public init(markdown: String, title: String = "", briefing: Briefing? = nil, focus: CoAuthorFocus = .whole) {
+    public init(markdown: String, title: String = "", briefing: Briefing? = nil, focus: CoAuthorFocus = .whole,
+                passageOffset: Int? = nil) {
         self.markdown = markdown
         self.title = title
         self.briefing = briefing
         self.focus = focus
+        self.passageOffset = passageOffset
     }
 }
 

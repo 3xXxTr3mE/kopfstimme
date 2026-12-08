@@ -212,12 +212,23 @@ extension Draft {
     /// `other` (Cascade) sie auf keinem Gerät mitreißen, egal in welcher Reihenfolge iCloud die Änderungen
     /// einspielt. Nur Anhänge ohne geladene Daten werden umgehängt.
     /// Aufrufer: danach speichern, erst dann `other` löschen und erneut speichern.
+    /// Überschrift für einen angehängten Text: sein Titel, sonst eine führende `# Titel`-Zeile; `nil` ohne beides.
+    nonisolated static func attachedHeading(title: String, markdown: String) -> String? {
+        if let title = title.nonEmpty?.trimmed { return title }
+        guard markdown.hasPrefix("# ") else { return nil }
+        let line = markdown.dropFirst(2).prefix { !$0.isNewline }
+        return String(line).nonEmpty?.trimmed
+    }
+
     func absorb(_ other: Draft) {
         guard other !== self else { return }
-        // Geschriebener Text kommt ans Ende des eigenen Textes (eine Leerzeile dazwischen).
+        // Geschriebener Text kommt ans Ende des eigenen Textes (eine Leerzeile dazwischen) – mit seinem Titel als
+        // Zwischenüberschrift, sonst ginge der beim Löschen des angehängten Textes verloren.
         if let otherText = MarkdownTools.strippingLeadingTitle(other.markdown).nonEmpty?.trimmed {
             let own = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
-            markdown = own.isEmpty ? otherText : own + "\n\n" + otherText
+            let heading = Draft.attachedHeading(title: other.title, markdown: other.markdown)
+            let block = heading.map { "## \($0)\n\n\(otherText)" } ?? otherText
+            markdown = own.isEmpty ? block : own + "\n\n" + block
             phase = Draft.phaseAfterTyping(phase, hasText: true)
         }
         let otherThoughts = other.effectiveThoughts
