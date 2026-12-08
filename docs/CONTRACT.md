@@ -515,3 +515,44 @@ public struct PublishOptions: Sendable, Codable, Equatable { var emailSubscriber
 
 Markdown: Ein https-Link allein in einem Absatz zu einem oEmbed-Anbieter von WordPress (YouTube, Vimeo,
 Spotify, SoundCloud, Flickr, TikTok, Bluesky …) wird zu `core/embed`.
+
+
+## Analyse (`Analysis/TextAnalysis.swift`, `Analysis/TextDiff.swift`)
+
+Reine Funktionen ohne Netz, deutsch ausgelegt.
+
+```swift
+public struct TextAnalysis: Sendable, Hashable {
+    public enum Level: Int, CaseIterable, Comparable { case veryHard, hard, fairlyHard, standard, fairlyEasy, easy, veryEasy
+        public init(score: Double); public var label: String }      // Amstad: <30 … ≥90, label „sehr schwer“ …
+    public struct LongSentence: Identifiable { var index: Int; var text: String; var wordCount: Int }
+    public struct WordFrequency: Identifiable { var word: String; var count: Int }   // word klein geschrieben
+    public static let longSentenceLimit = 25, repetitionWindow = 100, repetitionMinimum = 3
+    public var wordCount, sentenceCount, paragraphCount, syllableCount, readingMinutes: Int
+    public var fleschScore: Double?                 // 180 − ASL − 58,5·ASW, auf 0…100 begrenzt; nil bei leerem Text
+    public var averageSentenceLength: Double
+    public var longSentences: [LongSentence], fillerWords: [WordFrequency], repetitions: [WordFrequency]
+    public var passiveSentences: [String]
+    public var level: Level?, isEmpty: Bool, fillerCount: Int
+    public static func analyze(markdown: String) -> TextAnalysis
+    public static func plainText(fromMarkdown: String) -> String   // ohne Überschriften, Bilder, Code, HTML, URLs
+    public static func sentences(in text: String) -> [String]       // „z. B.“ und „3. Dezember“ trennen nicht
+    public static func syllables(in word: String) -> Int            // Vokalgruppen inkl. äöüy, min. 1
+}
+
+public enum TextDiff {
+    public struct Segment: Hashable { enum Kind { case equal, inserted, removed }; var kind: Kind; var text: String }
+    public struct Summary: Hashable { var insertedWords: Int; var removedWords: Int; var isEmpty: Bool }
+    public static let maxEditDistance = 1500
+    public static func diff(from old: String, to new: String) -> [Segment]
+    public static func summary(of segments: [Segment]) -> Summary
+}
+```
+
+- Lesezeit = `PublishCheck.readingMinutes(words:)`; Absätze = durch Leerzeilen getrennte Blöcke (Überschriften zählen
+  nicht), jeder Listenpunkt ist eine eigene Satz-Einheit.
+- Wiederholung: Inhaltswort (≥ 4 Zeichen, kein Stopp-/Füllwort) mindestens 3× innerhalb von 100 Wörtern.
+- Passiv grob: Form von „werden“ plus Partizip `ge…t`/`ge…en` oder „worden“.
+- Diff wortweise (Myers) über „Wort + folgender Leerraum“; `equal + inserted` ergibt exakt den neuen Text. Je
+  Änderungsblock steht erst alles Entfernte, dann alles Eingefügte. Über `maxEditDistance` wird der geänderte
+  Mittelteil als Ganzes ersetzt.
