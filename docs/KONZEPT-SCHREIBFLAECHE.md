@@ -151,3 +151,30 @@ macOS, iOS Release → Commit, Push, TestFlight iOS + Mac. Nie zur Prüfung einr
 3. **Diktat und Nachfragen** – Mikrofon in der Leiste, Einbauen des Gesprochenen, Fragekarten.
 4. **Prüfen und Veröffentlichen** – die beiden Blätter, Teaser danach, alter Inspector entfällt.
 5. **Formatierter Editor** – Markdown formatiert anzeigen; Rückfall: Umschalter Text/Vorschau.
+
+## Aufgabenplan (ECC)
+
+Größe: *large* (quer durch App und Kit, neue Kit-API). Runden mit parallelen Arbeitskopien, danach Merge, Review,
+Builds, TestFlight.
+
+**Runde 1 (parallel)**
+- **K – Co-Autor-Kern im Kit** (TDD): `CoAuthor`-Aufgaben in `StyleEngine` (Ordnen, Weiter (gestreamt), Polieren,
+  Nachfragen mit wörtlichem Anker, Einbauen von Diktat/Antworten) mit Prompts und JSON-Schema;
+  `SuggestionReview` (Vorschlag in absatzweise Änderungsblöcke zerlegen, beliebige Teilmenge übernehmen:
+  alle = Vorschlag, keine = Original); `TextQuestion.anchorRange(in:)`.
+- **A1 – Navigation und Liste**: `Maturity` im Kit (TDD); Wurzel ohne Tabs (iPhone: Liste → Schreibfläche, Start im
+  zuletzt bearbeiteten Text; iPad/Mac: zwei Spalten); eine Liste „Texte“ mit Reifestufen, Suche, Liste ⇄ Kalender,
+  Kommentar-Hinweis, „+“ (gedrückt: Vorlage), Einstellungen inkl. „Deine Stimme“; jeder Text öffnet im Editor mit
+  „Notizen zum Text“ (Gedanken, Thema, Moment, Stimmung, Länge, Links, Kategorie, Fotos/PDFs, Rückfragen) und
+  „Aus Notizen anfangen“; Mehr-Menü „…“; neue Texte und Schnellerfassung schreiben in `markdown`; Assistent,
+  Gliederungs-Editor, Ideen-Inbox, Plan-Tab und Stil-Bereich entfallen.
+
+**Runde 2 (parallel)**
+- **A2+A3 – Claude-Leiste, Vorschläge, Diktat, Nachfragen** (nutzt K).
+- **A4 – Prüfen und Veröffentlichen** (Blätter aus dem Inspector gelöst; Inspector entfällt).
+
+**Runde 3**
+- **A5 – Formatierter Editor** (Rückfall: Umschalter).
+
+Nach jeder Runde: Swift-Review (+ Security-Review bei Netz/Eingaben), Fixes, Builds iOS/macOS/iOS-Release,
+Commit, Push, TestFlight iOS + Mac.
