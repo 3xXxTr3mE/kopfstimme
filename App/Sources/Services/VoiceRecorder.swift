@@ -45,6 +45,10 @@ final class VoiceRecorder {
 
     /// Alles bisher Gesagte, inklusive des noch unsicheren Endes.
     var transcript: String { voiceJoined([baseText, sessionCommitted, sessionVolatile]) }
+    /// Sicher Erkanntes (ohne das noch unsichere Ende) – für eine gedimmte Darstellung des Rests.
+    var settledTranscript: String { voiceJoined([baseText, sessionCommitted]) }
+    /// Das noch unsichere Ende der Erkennung (kann sich noch ändern).
+    var volatileTranscript: String { sessionVolatile }
 
     var isRecording: Bool { state == .recording }
 

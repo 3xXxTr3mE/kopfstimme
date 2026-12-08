@@ -87,6 +87,38 @@ Einstellungen → „Deine Stimme“.
   nehmen ihren Verlauf mit. Code: `Analysis/TextDiff.swift`, `App/Sources/Services/DraftHistoryStore.swift`,
   `App/Sources/Views/Editor/HistoryView.swift`. Im Demo-Modus hat der Beispielentwurf drei Fassungen.
 
+## Schreibfläche und Claude
+
+Der Text steht auf Papier (Serifenschrift, Lesebreite höchstens 620 pt). Darunter schwebt die Claude-Leiste:
+
+- **Mikrofon**: Sprich in den Text. Claude baut das Gesagte an passender Stelle ein – als Vorschlag. Auf ein leeres
+  Blatt wird das Diktat direkt zum Text, danach bietet die App „Gesagtes ordnen lassen“ an. Der Hinweis im Diktat-Blatt
+  sagt ehrlich, ob die Spracherkennung auf dem Gerät oder über Apple-Server läuft.
+- **Ordnen** (⌘1): Reihenfolge, Absätze, Zwischenüberschriften – deine Formulierungen bleiben.
+- **Weiter** (⌘2): ein, zwei Absätze an der Schreibmarke, als Karte zum Übernehmen, Neu-Erzeugen („Anders“) oder
+  Wegwerfen. Bringt der Vorschlag fremde Links mit oder verändert er Fotos, wird er verworfen.
+- **Fragen** (⌘3): zwei bis vier Fragen dort, wo Erleben oder Details fehlen – als Karten nach dem betreffenden Absatz
+  (ohne gefundene Stelle am Textende). „Erzählen“ öffnet das Diktat, „Tippen“ ein Textfeld; Claude baut die Antwort
+  als Vorschlag ein. „Später“ nimmt die Frage aus dem Text, sie bleibt am Rand. Fragen leben nur in der laufenden
+  Sitzung (kein SwiftData-/CloudKit-Feld).
+- **Polieren** (⌘4): Sprache glätten, Inhalt und Stimme bleiben.
+- **Mehr**: „Ganz schreiben“ (nur solange es noch keinen Text gibt) und Umschreiben (emotionaler, kürzer …) der
+  Markierung bzw. des Absatzes an der Schreibmarke – ebenfalls als Vorschlag.
+
+Eine Markierung gilt als Fokus (mit Offset, damit doppelte Sätze eindeutig sind), sonst die Schreibmarke, sonst der
+ganze Text. Vorschläge ändern nichts von selbst: Die Bleistift-Ansicht zeigt Eingefügtes hinterlegt und Entferntes
+durchgestrichen; ein Tipp auf einen Absatz übernimmt oder verwirft ihn einzeln, die dunkle Kapsel übernimmt den Rest.
+Übernommen wird nur, wenn der Text seit der Anfrage unverändert ist; vorher wird eine Fassung im Versionsverlauf
+gesichert („Vor dem Ordnen“ …). Solange ein Vorschlag offen ist, ist der Text gesperrt.
+
+**Karten im Text:** SwiftUI kann keine Ansichten zwischen die Zeilen eines `TextEditor` setzen. Stehen Karten an,
+zeigt die Schreibfläche den Text deshalb als Absatz-Blöcke mit Karten dazwischen (nur lesen); ein Tipp auf einen
+Absatz oder „Weiterschreiben“ führt zurück in den Editor, die Fragen bleiben über „Fragen (n)“ in der Leiste
+erreichbar. **iPad/Mac („Werkbank“):** Mit offener rechter Spalte stehen Vorschlag, Weiter-Karte und Fragen oben in
+„Claude am Rand“, darunter „Prüfen“; der Text in der Mitte bleibt frei. Auf dem aufgeklappten Duo stehen die Karten
+wie auf dem iPhone im Text. Mac: Menü „Claude“ (⌘1–⌘4); ⌥⌘D spricht bei offenem Text in den Text, sonst
+Schnellerfassung eines neuen Gedankens.
+
 ## Aufbau
 
 | Pfad | Inhalt |
@@ -158,6 +190,10 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoClaude YES` | tut so, als wäre ein Claude-Key eingetragen (nur für Screenshots der Aktionsleiste; Aufrufe schlagen fehl) |
 | `-demoConnected YES` | tut so, als wären Claude-Key und der Beispielblog „kopfnotiz.de“ verbunden: Stil-Dossier, Beispiel-Posts, Kategorien und „Live“-Einträge im Plan kommen aus dem Speicher; Schlüsselbund und Post-Cache bleiben unberührt, beim Start keine Netzaufrufe (für Store-Screenshots; Senden/Schreiben schlagen fehl) |
 | `-demoPreview YES` | mit `-demoOpen`: Editor startet in der Vorschau |
+| `-demoSuggestion organize\|polish` | mit `-demoOpen`: Claudes Vorschlag (Ordnen bzw. Polieren) als Bleistift im Text |
+| `-demoQuestions YES` | mit `-demoOpen`: drei Fragen von Claude als Karten im Text (iPad/Mac mit offener Spalte: am Rand) |
+| `-demoContinue YES` | mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende |
+| `-demoDictation YES` | mit `-demoOpen`: Diktat-Blatt mit Beispieltext ohne Mikrofon (mit `-demoQuestions` als Antwort auf die erste Frage) |
 | `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 

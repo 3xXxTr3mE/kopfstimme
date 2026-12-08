@@ -45,36 +45,34 @@ struct NotesPanel: View {
                 startBanner
             }
         }
-        .background(.background.secondary)
+        .background(isExpanded ? Paper.margin : Paper.ground)
         .animation(reduceMotion ? nil : .snappy, value: isExpanded)
     }
 
     // MARK: Kopfzeile
 
+    /// Kleine graue Zeile „▸ Notizen · nachdenklich · 2 Fotos“ – rechts Stand und Wortzahl.
     private var header: some View {
         Button {
             setExpanded(!isExpanded)
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.caption2.weight(.bold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .accessibilityHidden(true)
-                Text("Notizen zum Text")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if !isExpanded, let summary = summary {
-                    Text(summary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                Text(isExpanded || summary == nil ? "Notizen" : "Notizen · \(summary ?? "")")
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                Spacer(minLength: 8)
+                if !dynamicTypeSize.isAccessibilitySize, let status = statusText {
+                    Text(status)
+                        .lineLimit(1)
+                        .layoutPriority(1)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
+            .font(.footnote)
+            .foregroundStyle(Paper.inkSecondary)
+            .padding(.horizontal, 20)
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -83,6 +81,13 @@ struct NotesPanel: View {
         .accessibilityLabel("Notizen zum Text")
         .accessibilityValue(isExpanded ? "aufgeklappt" : (summary ?? "leer"))
         .accessibilityHint("Gedanken, Thema, Stimmung, Links und Fotos, die Claude mitliest")
+    }
+
+    /// „In Arbeit · 214 W.“
+    private var statusText: String? {
+        let words = MarkdownTools.wordCount(draft.markdown)
+        guard words > 0 else { return nil }
+        return "\(draft.phase.label) · \(words) W."
     }
 
     /// „Thema · Stimmung · 2 Links · 3 Fotos“ – nur, was es gibt.

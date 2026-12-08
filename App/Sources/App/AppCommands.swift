@@ -46,6 +46,21 @@ struct EditorModeActionsKey: FocusedValueKey {
     typealias Value = EditorModeActions
 }
 
+/// Claude als Co-Autor (Menü „Claude“, ⌘1–⌘4) und Diktat in den Text (⌥⌘D) – nur bei offenem Text.
+struct CoAuthorActions {
+    var canAct: Bool
+    var organize: @MainActor () -> Void
+    var continueWriting: @MainActor () -> Void
+    var askQuestions: @MainActor () -> Void
+    var polish: @MainActor () -> Void
+    var canDictate: Bool
+    var dictate: @MainActor () -> Void
+}
+
+struct CoAuthorActionsKey: FocusedValueKey {
+    typealias Value = CoAuthorActions
+}
+
 struct CalendarActionsKey: FocusedValueKey {
     typealias Value = CalendarActions
 }
@@ -61,13 +76,19 @@ extension FocusedValues {
         set { self[EditorModeActionsKey.self] = newValue }
     }
 
+    var coAuthorActions: CoAuthorActions? {
+        get { self[CoAuthorActionsKey.self] }
+        set { self[CoAuthorActionsKey.self] = newValue }
+    }
+
     var calendarActions: CalendarActions? {
         get { self[CalendarActionsKey.self] }
         set { self[CalendarActionsKey.self] = newValue }
     }
 }
 
-/// Menübefehle: Neuer Text (⌘N), Gedanke einsprechen (⌥⌘D), Gedanken sortieren (⇧⌘K), Ganz schreiben (⌘↩),
+/// Menübefehle: Neuer Text (⌘N), Gedanke einsprechen bzw. in den Text sprechen (⌥⌘D), Claude (⌘1–⌘4),
+/// Gedanken sortieren (⇧⌘K), Ganz schreiben (⌘↩),
 /// Veröffentlichen … (⇧⌘P), Schreiben stoppen (⌘.), Status abgleichen (⌘R), Claude am Rand (⌥⌘I),
 /// Text/Vorschau (⌥⌘P), Monat blättern (⌘←/⌘→), Heute (⌘T) – die Plan-Befehle nur bei sichtbarem Kalender.
 struct KopfstimmeCommands: Commands {
@@ -75,6 +96,7 @@ struct KopfstimmeCommands: Commands {
     @FocusedValue(\.draftActions) private var draftActions
     @FocusedValue(\.editorModeActions) private var editorModeActions
     @FocusedValue(\.calendarActions) private var calendarActions
+    @FocusedValue(\.coAuthorActions) private var coAuthorActions
     @Environment(\.openWindow) private var openWindow
 
     private static var hasOpenWindow: Bool {
@@ -97,11 +119,17 @@ struct KopfstimmeCommands: Commands {
                 openWindow(id: KopfstimmeApp.mainWindowID)
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
-            Button("Gedanke einsprechen") {
+            // Kontextabhängig: Bei offenem Text in den Text sprechen, sonst Schnellerfassung (neuer Text).
+            Button(coAuthorActions != nil ? "In den Text sprechen" : "Gedanke einsprechen") {
+                if let coAuthorActions {
+                    if coAuthorActions.canDictate { coAuthorActions.dictate() }
+                    return
+                }
                 if !Self.hasOpenWindow { openWindow(id: KopfstimmeApp.mainWindowID) }
                 // Legt einen neuen Text mit dem Gesagten an (Schnellerfassung, wie Aktionstaste und Siri).
                 QuickCaptureRouter.shared.requestCapture()
             }
+            .disabled(coAuthorActions.map { !$0.canDictate } ?? false)
             .keyboardShortcut("d", modifiers: [.command, .option])
         }
         CommandMenu("Post") {
@@ -152,6 +180,20 @@ struct KopfstimmeCommands: Commands {
             }
             .keyboardShortcut("p", modifiers: [.command, .option])
             .disabled(editorModeActions == nil)
+        }
+        CommandMenu("Claude") {
+            Button("Ordnen") { coAuthorActions?.organize() }
+                .keyboardShortcut("1", modifiers: .command)
+                .disabled(coAuthorActions?.canAct != true)
+            Button("Weiterschreiben") { coAuthorActions?.continueWriting() }
+                .keyboardShortcut("2", modifiers: .command)
+                .disabled(coAuthorActions?.canAct != true)
+            Button("Nachfragen") { coAuthorActions?.askQuestions() }
+                .keyboardShortcut("3", modifiers: .command)
+                .disabled(coAuthorActions?.canAct != true)
+            Button("Polieren") { coAuthorActions?.polish() }
+                .keyboardShortcut("4", modifiers: .command)
+                .disabled(coAuthorActions?.canAct != true)
         }
         CommandMenu("Plan") {
             Button("Vorheriger Monat") {

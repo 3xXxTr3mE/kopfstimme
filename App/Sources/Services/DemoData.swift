@@ -23,6 +23,11 @@ import KopfstimmeKit
 ///   gibt es keine Netzaufrufe (nur für Screenshots – Aktionen wie „Senden“ schlagen fehl).
 /// - `-demoPreview YES` – mit `-demoOpen`: Editor startet in der Vorschau statt im Text.
 /// - `-demoAppearance light|dark` – Hell/Dunkel nur für diese App.
+/// - `-demoSuggestion organize|polish` – mit `-demoOpen`: Claudes Vorschlag (Ordnen bzw. Polieren) als Bleistift im Text.
+/// - `-demoQuestions YES` – mit `-demoOpen`: drei Fragen von Claude als Karten im Text bzw. am Rand.
+/// - `-demoContinue YES` – mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende.
+/// - `-demoDictation YES` – mit `-demoOpen`: Diktat-Blatt mit Beispieltext (ohne Mikrofon), als Antwort auf eine Frage,
+///   wenn zusätzlich `-demoQuestions YES` gesetzt ist.
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
@@ -38,6 +43,14 @@ enum DemoData {
     static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
     static var fakesConnection: Bool { isActive && UserDefaults.standard.bool(forKey: "demoConnected") }
     static var showsPreview: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoPreview") }
+    /// `-demoSuggestion organize|polish`: offener Vorschlag von Claude im geöffneten Text.
+    static var suggestionKind: String? { opensDraft ? UserDefaults.standard.string(forKey: "demoSuggestion") : nil }
+    /// `-demoQuestions YES`: Claudes Fragen als Karten im geöffneten Text.
+    static var showsQuestions: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoQuestions") }
+    /// `-demoContinue YES`: Weiter-Karte am Textende.
+    static var showsContinuation: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoContinue") }
+    /// `-demoDictation YES`: Diktat-Blatt mit Beispieltext offen.
+    static var showsDictation: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoDictation") }
     /// `-demoAppearance light|dark`: Hell/Dunkel nur für die App (Mac-Screenshots, ohne das System umzustellen).
     static var appearance: String? { isActive ? UserDefaults.standard.string(forKey: "demoAppearance") : nil }
     #else
@@ -51,6 +64,7 @@ enum DemoData {
     static let showsThoughtsDump = false
     static let fakesConnection = false
     static let showsPreview = false
+    static let showsDictation = false
     #endif
 
     /// Blog-Funktionen wie bei einem Blog mit Jetpack und „Share on Mastodon“ (nur im Demo-Modus).
