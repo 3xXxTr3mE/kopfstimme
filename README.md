@@ -79,7 +79,7 @@ Beim ersten Start:
 | `App/` | SwiftUI-App (Liquid Glass, SwiftData + iCloud, Schlüsselbund) |
 | `Packages/KopfstimmeKit/` | Kern-Bibliothek: Claude- & WordPress-Client, Markdown→Gutenberg, Stil-Engine |
 | `Design/Icon/` | App-Icon-Ebenen (SVG) und Renderings |
-| `docs/` | API-Vertrag, Konzept-Notizen |
+| `docs/` | API-Vertrag, Konzept ([Schreibfläche mit Co-Autor](docs/KONZEPT-SCHREIBFLAECHE.md)) |
 | `.claude/agents/` | Spezialisierte Claude-Agents für die Weiterentwicklung |
 
 ## Kosten
