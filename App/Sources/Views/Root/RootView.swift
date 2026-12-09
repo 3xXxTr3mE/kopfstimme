@@ -19,7 +19,7 @@ final class RootSelection {
     /// „Veröffentlichen“-Blatt für diesen Text (alle Geräte, präsentiert von der Wurzel).
     var publishDraftID: UUID?
     /// Einstellungen als Blatt (iPhone, iPad, Duo). Auf dem Mac gibt's das Einstellungsfenster (⌘,).
-    var showsSettings = DemoData.section == "settings" || DemoData.section == "voice"
+    var showsSettings = ["settings", "voice", "appearance"].contains(DemoData.section ?? "")
     /// Kommentar-Inbox als Blatt – erreichbar über die Hinweiszeile der Liste.
     var showsComments = DemoData.section == "comments"
     /// Der Start-Sprung in den zuletzt bearbeiteten Text ist erledigt (je Fenster nur einmal).
@@ -114,7 +114,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: Bindable(rootSelection).showsSettings) {
-            SettingsSheet(opensVoice: DemoData.section == "voice")
+            SettingsSheet(opensVoice: DemoData.section == "voice", opensAppearance: DemoData.section == "appearance")
                 .environment(rootSelection)
                 .measuresDisplayFold()
         }
@@ -184,8 +184,10 @@ struct PhoneRootView: View {
 /// Einstellungen als Blatt mit „Fertig“ – „Deine Stimme“ liegt darin als eigene Seite.
 private struct SettingsSheet: View {
     var opensVoice = false
+    var opensAppearance = false
     @Environment(RootSelection.self) private var rootSelection
     @State private var showsVoice = false
+    @State private var showsAppearance = false
 
     var body: some View {
         NavigationStack {
@@ -197,12 +199,13 @@ private struct SettingsSheet: View {
                     }
                 }
                 .navigationDestination(isPresented: $showsVoice) { StyleView() }
+                .navigationDestination(isPresented: $showsAppearance) { AppearanceSettingsView() }
         }
         .task {
-            // Demo `-demoSection voice`: erst nach dem Aufbau des Stapels pushen.
-            guard opensVoice, !showsVoice else { return }
+            // Demo `-demoSection voice|appearance`: erst nach dem Aufbau des Stapels pushen.
+            guard opensVoice || opensAppearance, !showsVoice, !showsAppearance else { return }
             try? await Task.sleep(for: .milliseconds(400))
-            showsVoice = true
+            if opensVoice { showsVoice = true } else { showsAppearance = true }
         }
     }
 }
@@ -289,7 +292,7 @@ struct SplitRootView: View {
         }
         .onAppear {
             #if os(macOS)
-            if DemoData.section == "settings" || DemoData.section == "voice" { openSettings() }
+            if ["settings", "voice", "appearance"].contains(DemoData.section ?? "") { openSettings() }
             #endif
             if let id = rootSelection.openDraftID, drafts.contains(where: { $0.id == id }) {
                 // Nach dem Wechsel aus der Stapel-Ansicht (z. B. Duo aufgeklappt) dort weitermachen.
