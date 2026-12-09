@@ -342,11 +342,13 @@ struct TextListView: View {
         } else {
             ContentUnavailableView {
                 Label("Was geht dir durch den Kopf?", systemImage: "brain.head.profile")
+                    .font(.sans(.title2, weight: .bold))
             } description: {
                 Text("Fang einfach an – tippen oder sprechen. Ordnen und Feinschliff machen wir zusammen.")
+                    .font(.sans(.callout))
             } actions: {
                 Button("Neuer Text") { createText() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.hausschriftProminent)
                 Button("Aus Vorlage …") { picksTemplate = true }
             }
         }
@@ -643,6 +645,9 @@ struct TextRow: View {
     /// Notizen: kompakter, ohne Vorschau.
     var compact = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Ausgewählt in aktiver Liste (Mac: Akzentfläche) – dann Systemfarben statt Tinte, sonst dunkel auf Braun.
+    @Environment(\.backgroundProminence) private var backgroundProminence
+    private var onAccent: Bool { backgroundProminence == .increased }
 
     var body: some View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
@@ -654,7 +659,7 @@ struct TextRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
                     .font(compact ? .sans(.body) : .sans(.headline, weight: .medium))
-                    .foregroundStyle(Paper.ink)
+                    .foregroundStyle(onAccent ? AnyShapeStyle(.primary) : AnyShapeStyle(Paper.ink))
                     .lineLimit(isLarge ? 6 : 2)
                 if !compact, !preview.isEmpty {
                     Text(preview)
@@ -702,7 +707,7 @@ struct TextRow: View {
                     Text(PlanCalendar.shortDay(planned))
                 } icon: {
                     Image(systemName: "calendar")
-                        .foregroundStyle(PlanEntry.Kind.planned.tint)
+                        .foregroundStyle(onAccent ? AnyShapeStyle(.secondary) : AnyShapeStyle(PlanEntry.Kind.planned.tint))
                 }
                 .accessibilityLabel("Vorgemerkt für \(PlanCalendar.dayTitle(planned))")
             }

@@ -105,7 +105,7 @@ struct StyleView: View {
             Label(dossier == nil ? "Stil lernen" : "Stil neu lernen", systemImage: "wand.and.sparkles")
         }
         .labelStyle(.prominent)
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.hausschriftProminent)
         // Global statt lokal: Läuft das Lernen schon (z. B. aus dem Onboarding), bleibt der Knopf aus.
         .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
     }
@@ -140,7 +140,7 @@ struct StyleView: View {
                     Button("Verwerfen") { loadDossier() }
                     Spacer()
                     Button("Speichern") { saveDossier() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.hausschriftProminent)
                 }
             }
         } header: {

@@ -181,12 +181,14 @@ struct ScheduleSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Planen") {
                         if isTooEarly { date = Self.earliest } else { confirm = true }
                     }
                     .disabled(isTooEarly)
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
             .confirmationDialog("Am \(date.formatted(date: .long, time: .shortened)) auf \(blogName) veröffentlichen?",

@@ -53,7 +53,7 @@ private struct FollowUpQuestionRow: View {
             }
             HStack(spacing: 12) {
                 Button("Antworten", action: submit)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.hausschriftBordered)
                     .disabled(answer.trimmed.isEmpty)
                 Button("Verwerfen", role: .destructive, action: onDismiss)
                     .buttonStyle(.borderless)

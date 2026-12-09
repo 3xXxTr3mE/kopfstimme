@@ -20,8 +20,10 @@ struct HistoryView: View {
                 if versions.isEmpty {
                     ContentUnavailableView {
                         Label("Noch kein Verlauf", systemImage: "clock.arrow.circlepath")
+                            .font(.sans(.title2, weight: .bold))
                     } description: {
                         Text("Vor jeder KI-Änderung und beim Schreiben sichert Kopfstimme deinen Text hier – nur auf diesem Gerät.")
+                            .font(.sans(.callout))
                     }
                 } else {
                     list
@@ -42,6 +44,7 @@ struct HistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }
@@ -173,6 +176,7 @@ private struct VersionDetailView: View {
                     confirmsRestore = true
                 }
                 .disabled(!canRestore || version.markdown == current)
+                .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
             }
         }
         .confirmationDialog("Diese Fassung wiederherstellen?", isPresented: $confirmsRestore, titleVisibility: .visible) {

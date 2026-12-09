@@ -171,8 +171,10 @@ struct CoAuthorCardFlow: View {
                             .padding(.top, 4)
                     }
                 }
+                // Gleiche Flucht wie der Text im Editor (TextEditor rückt Zeilen um 5 pt ein) und die Titelzeile darüber.
+                .padding(.horizontal, 5)
                 .frame(maxWidth: 620, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 16)
                 .padding(.top, 16)
                 .padding(.bottom, bottomInset)
                 .frame(maxWidth: .infinity)
@@ -293,6 +295,7 @@ struct TypedAnswerSheet: View {
                     Button("Abbrechen") {
                         if text.nonEmpty == nil { dismiss() } else { confirmsDiscard = true }
                     }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Einbauen") {
@@ -303,6 +306,7 @@ struct TypedAnswerSheet: View {
                         }
                     }
                     .disabled(text.nonEmpty == nil)
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
             .onAppear { focused = true }

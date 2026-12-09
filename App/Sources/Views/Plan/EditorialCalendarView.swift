@@ -353,19 +353,30 @@ struct EditorialCalendarView: View {
         let days = schedule.agenda(days: 30)
         return List {
             ForEach(days) { day in
-                Section(PlanCalendar.dayTitle(day.day)) {
+                Section {
                     ForEach(day.entries) { entry in
                         entryButton(entry)
                     }
+                } header: {
+                    // Eigener Text statt Section-Titel: sonst Systemschrift.
+                    Text(PlanCalendar.dayTitle(day.day))
+                        .font(.sans(.subheadline, weight: .medium))
                 }
             }
         }
+        #if os(macOS)
+        // Papier statt weißer Systemliste – wie die Monatsansicht daneben.
+        .scrollContentBackground(.hidden)
+        .background(Paper.ground)
+        #endif
         .overlay {
             if days.isEmpty {
                 ContentUnavailableView {
                     Label("Die nächsten 30 Tage sind noch leer", systemImage: "calendar")
+                        .font(.sans(.title2, weight: .bold))
                 } description: {
                     Text("Merk dir eine Idee für einen Tag vor oder plan einen Post in WordPress.")
+                        .font(.sans(.callout))
                 }
                 .centeredClearOfFold()
             }

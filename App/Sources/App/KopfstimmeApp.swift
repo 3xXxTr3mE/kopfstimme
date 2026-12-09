@@ -25,6 +25,10 @@ struct KopfstimmeApp: App {
         WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
                 .font(.sans())
+                #if os(macOS)
+                // AppKit-Knöpfe übernehmen die Umgebungsschrift nicht – sonst stünden sie in SF.
+                .buttonStyle(.hausschrift)
+                #endif
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
@@ -59,6 +63,7 @@ struct KopfstimmeApp: App {
             // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
                 .font(.sans())
+                .buttonStyle(.hausschrift)
                 .environment(appModel)
                 .modelContainer(container)
         }

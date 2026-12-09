@@ -15,8 +15,10 @@ struct CommentInboxView: View {
             if !isAvailable {
                 ContentUnavailableView {
                     Label("WordPress nicht verbunden", systemImage: "bubble.left.and.text.bubble.right")
+                        .font(.sans(.title2, weight: .bold))
                 } description: {
                     Text("Verbinde deinen Blog, dann landen neue Kommentare hier – samt Antwortvorschlag in deinem Stil.")
+                        .font(.sans(.callout))
                 } actions: {
                     SettingsJumpButton(title: "Zu den Einstellungen")
                 }
@@ -118,8 +120,10 @@ struct CommentInboxView: View {
             ContentUnavailableView {
                 Label(inbox.lacksPermission ? "Keine Berechtigung" : "Kommentare nicht geladen",
                       systemImage: inbox.lacksPermission ? "lock" : "exclamationmark.triangle")
+                    .font(.sans(.title2, weight: .bold))
             } description: {
                 Text(error)
+                    .font(.sans(.callout))
             } actions: {
                 Button("Nochmal versuchen") { Task { await inbox.reload(using: app) } }
             }

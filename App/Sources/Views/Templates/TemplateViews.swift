@@ -32,6 +32,7 @@ struct TemplatePickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }
@@ -143,6 +144,7 @@ struct TemplateManagerView: View {
                 } label: {
                     Label("Neue Vorlage", systemImage: "plus")
                 }
+                .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
             }
             #if os(iOS)
             if !store.customTemplates.isEmpty {
@@ -272,6 +274,7 @@ struct TemplateEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sichern") {
@@ -287,6 +290,7 @@ struct TemplateEditorView: View {
                         dismiss()
                     }
                     .disabled(!canSave)
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }

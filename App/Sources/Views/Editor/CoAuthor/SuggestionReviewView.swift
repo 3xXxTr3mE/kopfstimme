@@ -21,8 +21,10 @@ struct SuggestionReviewView: View {
                     paragraphView(paragraph)
                 }
             }
+            // Gleiche Flucht wie der Text im Editor (TextEditor rückt Zeilen um 5 pt ein) und die Titelzeile darüber.
+            .padding(.horizontal, 5)
             .frame(maxWidth: 620, alignment: .leading)
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, bottomInset)
             .frame(maxWidth: .infinity)

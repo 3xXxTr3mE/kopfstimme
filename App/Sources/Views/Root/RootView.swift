@@ -193,6 +193,7 @@ private struct SettingsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsSettings = false }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
                 .navigationDestination(isPresented: $showsVoice) { StyleView() }
@@ -217,6 +218,7 @@ private struct CommentsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsComments = false }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
         }
@@ -356,16 +358,24 @@ struct SplitRootView: View {
     private var emptyDetail: some View {
         ContentUnavailableView {
             Label("Kein Text geöffnet", systemImage: "doc.text")
+                .font(.sans(.title2, weight: .bold))
         } description: {
             #if os(macOS)
             Text("Wähl links einen Text aus oder fang mit ⌘N einen neuen an.")
+                .font(.sans(.callout))
             #else
             Text("Wähl einen Text aus oder fang einen neuen an.")
+                .font(.sans(.callout))
             #endif
         } actions: {
             Button("Neuer Text") { app.requestNewDraft() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.hausschriftProminent)
         }
+        #if os(macOS)
+        // Papier wie beim offenen Text – sonst springt die Fläche beim Abwählen auf Weiß.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Paper.ground)
+        #endif
     }
 
     /// iPhone Duo, linke Falzseite: die Liste – oder „Prüfen“ zum offenen Text.
@@ -381,6 +391,7 @@ struct SplitRootView: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Fertig") { rootSelection.showsInspector = false }
+                            .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                         }
                     }
             }

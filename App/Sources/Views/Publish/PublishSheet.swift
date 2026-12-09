@@ -84,6 +84,7 @@ struct PublishForm: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Schließen", action: onClose)
+                .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
@@ -99,6 +100,7 @@ struct PublishForm: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Fertig") { showSettings = false }
+                            .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                         }
                     }
             }
@@ -302,7 +304,7 @@ struct PublishForm: View {
                 } label: {
                     Text("Änderungen übernehmen …").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.hausschriftProminent)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
                 if draft.phase == .scheduled {
@@ -318,7 +320,7 @@ struct PublishForm: View {
                             Text("Jetzt veröffentlichen …").frame(maxWidth: .infinity)
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.hausschriftBordered)
                     .controlSize(.large)
                     .disabled(!canTalkToWordPress)
                 }
@@ -328,7 +330,7 @@ struct PublishForm: View {
                 } label: {
                     Text("Veröffentlichen …").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.hausschriftProminent)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
                 HStack(spacing: 8) {
@@ -346,7 +348,7 @@ struct PublishForm: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.hausschriftBordered)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
             }
