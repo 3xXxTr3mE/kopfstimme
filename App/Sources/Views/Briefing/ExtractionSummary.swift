@@ -11,12 +11,12 @@ struct ExtractionSummary: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text(draft.topic.nonEmpty ?? "Noch kein Thema")
-                    .font(.gotham(.headline))
+                    .font(.sans(.headline))
                     .foregroundStyle(draft.topic.nonEmpty == nil ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text("\(Image(systemName: draft.mood.symbol)) \(facts)")
-                    .font(.gotham(.subheadline))
+                    .font(.sans(.subheadline))
                     .foregroundStyle(.secondary)
 
                 if let moment = draft.personalMoment.nonEmpty {
@@ -26,7 +26,7 @@ struct ExtractionSummary: View {
                             .frame(width: 3)
                             .accessibilityHidden(true)
                         Text("„\(moment.trimmed)“")
-                            .font(.gotham(.callout, italic: true))
+                            .font(.sans(.callout, italic: true))
                             .lineLimit(4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -35,7 +35,7 @@ struct ExtractionSummary: View {
                 }
 
                 Text(counts)
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 2)

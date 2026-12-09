@@ -141,7 +141,7 @@ struct EditorView: View {
             showsPreview = false
         } label: {
             Label("Zurück zum Text", systemImage: "pencil.line")
-                .font(.gotham(.callout, weight: .medium))
+                .font(.sans(.callout, weight: .medium))
                 .padding(.horizontal, 18)
                 .frame(minHeight: 44)
         }
@@ -244,7 +244,7 @@ struct EditorView: View {
                             pipeline.organize(.whole)
                         } label: {
                             Label("Gesagtes ordnen lassen", systemImage: "text.line.first.and.arrowtriangle.forward")
-                                .font(.gotham(.footnote, weight: .semibold))
+                                .font(.sans(.footnote, weight: .semibold))
                         }
                         .buttonStyle(.glass)
                     }
@@ -358,7 +358,7 @@ struct EditorView: View {
             .overlay {
                 if isEditorLocked {
                     Label(lockMessage.text, systemImage: lockMessage.icon)
-                        .font(.gotham(.footnote, weight: .medium))
+                        .font(.sans(.footnote, weight: .medium))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -505,12 +505,12 @@ struct EditorView: View {
                 HStack(spacing: 8) {
                     Label(pipeline.isRedoAvailable ? "Vorige Fassung zurückgeholt" : "Neue Fassung übernommen",
                           systemImage: pipeline.isRedoAvailable ? "arrow.uturn.backward" : "wand.and.sparkles")
-                        .font(.gotham(.footnote))
+                        .font(.sans(.footnote))
                     Button {
                         withAnimation(reduceMotion ? nil : .default) { pipeline.undo() }
                     } label: {
                         Text(pipeline.isRedoAvailable ? "Wiederherstellen" : "Rückgängig")
-                            .font(.gotham(.footnote, weight: .semibold))
+                            .font(.sans(.footnote, weight: .semibold))
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())

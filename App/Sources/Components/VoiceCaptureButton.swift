@@ -81,7 +81,7 @@ struct VoiceCaptureSheet: View {
                 HStack(spacing: 12) {
                     VoiceLevelBars(levels: recorder.levels, isActive: recorder.isRecording)
                     Text(Self.format(recorder.elapsed))
-                        .font(.gotham(.body).monospacedDigit())
+                        .font(.sans(.body).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Aufnahmedauer \(Self.format(recorder.elapsed)) von 10:00")
                 }
@@ -90,7 +90,7 @@ struct VoiceCaptureSheet: View {
 
                 if offersCleanup && app.claude != nil {
                     Toggle("Mit Claude in Stichpunkte verwandeln", isOn: $cleanupEnabled)
-                        .font(.gotham(.subheadline))
+                        .font(.sans(.subheadline))
                         .disabled(isTidying)
                 }
             }
@@ -203,7 +203,7 @@ struct VoiceCaptureSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .font(.gotham(.subheadline))
+        .font(.sans(.subheadline))
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
     }

@@ -43,7 +43,7 @@ enum MarkdownHighlighter {
         for span in spans where span.kind == .quote {
             style(span) { $0.foregroundColor = Paper.accentDeep }
         }
-        // 2. Fett/kursiv kombiniert: Grenzen aller Betonungen sammeln, je Abschnitt den passenden Gotham-Schnitt.
+        // 2. Fett/kursiv kombiniert: Grenzen aller Betonungen sammeln, je Abschnitt den passenden Alegreya-Schnitt.
         var cuts = Set<Int>()
         for span in spans where span.kind == .bold || span.kind == .italic || span.kind == .quote {
             cuts.insert(span.location)
@@ -53,7 +53,7 @@ enum MarkdownHighlighter {
         for (a, b) in zip(points, points.dropFirst()) where b > a {
             let isBold = bold.covers(a, b), isItalic = italic.covers(a, b)
             guard isBold || isItalic, let r = range(a, b - a) else { continue }
-            text[r].font = .gotham(.body, weight: isBold ? .bold : .regular, italic: isItalic)
+            text[r].font = .serif(.body, weight: isBold ? .bold : .regular, italic: isItalic)
         }
         // 3. Links und Code.
         for span in spans {
@@ -72,23 +72,23 @@ enum MarkdownHighlighter {
             switch span.kind {
             case .heading(let level):
                 let font: Font = switch level {
-                case 1: .gotham(.title2, weight: .bold)
-                case 2: .gotham(.title3, weight: .bold)
-                default: .gotham(.headline, weight: .medium)
+                case 1: .serif(.title2, weight: .bold)
+                case 2: .serif(.title3, weight: .bold)
+                default: .serif(.headline, weight: .bold)
                 }
                 style(span) { $0.font = font }
-            case .listMarker: style(span) { $0.foregroundColor = Paper.accent; $0.font = .gotham(.body, weight: .bold) }
+            case .listMarker: style(span) { $0.foregroundColor = Paper.accent; $0.font = .serif(.body, weight: .bold) }
             case .photo: style(span) { $0.foregroundColor = Paper.inkSecondary }
             default: break
             }
         }
         // 5. Markdown-Zeichen nur gedämpft und im leichten Schnitt – gleiche Größe, damit die Zeilenhöhe
-        //    nach der Tipppause nicht springt. In Überschriften und Code bleibt deren Schrift.
+        //    nach der Tipppause nicht springt (Alegreya hat keinen leichten Serifenschnitt, die Farbe dämpft). In Überschriften und Code bleibt deren Schrift.
         for span in spans where span.kind == .syntax {
             let keepsFont = headings.covers(span.location, span.upperBound) || code.covers(span.location, span.upperBound)
             style(span) {
                 $0.foregroundColor = Paper.inkSecondary
-                if !keepsFont { $0.font = .gotham(.body, weight: .light) }
+                if !keepsFont { $0.font = .serif(.body) }
             }
         }
     }

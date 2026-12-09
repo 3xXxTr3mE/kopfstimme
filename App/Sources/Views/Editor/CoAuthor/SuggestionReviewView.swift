@@ -88,7 +88,7 @@ struct SuggestionReviewView: View {
             withAnimation(reduceMotion ? nil : .snappy) { action() }
         } label: {
             Label(title, systemImage: systemImage)
-                .font(.gotham(.subheadline, weight: isOn ? .semibold : .regular))
+                .font(.sans(.subheadline, weight: isOn ? .semibold : .regular))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .foregroundStyle(isOn ? Paper.ground : Paper.accentDeep)
@@ -102,7 +102,7 @@ struct SuggestionReviewView: View {
 
     private static func font(for paragraph: Paragraph) -> Font {
         switch paragraph.headingLevel {
-        case 1?, 2?: .gotham(.title3, weight: .bold)
+        case 1?, 2?: .serif(.title3, weight: .bold)
         case .some: Paper.body(.headline)
         case nil: Paper.body()
         }
@@ -261,13 +261,13 @@ struct SuggestionDecisionCapsule: View {
         let accepted = total - rejected.intersection(Set(suggestion.review.hunks.map(\.id))).count
         HStack(spacing: 8) {
             Text("\(suggestion.kind.label): \(total == 1 ? "1 Änderung" : "\(total) Änderungen")")
-                .font(.gotham(.footnote, weight: .medium))
+                .font(.sans(.footnote, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.leading, 8)
             Button(action: onReject) {
                 Text("Verwerfen")
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(.capsule)
@@ -275,7 +275,7 @@ struct SuggestionDecisionCapsule: View {
             .buttonStyle(.plain)
             Button(action: onAccept) {
                 Text(rejected.isEmpty ? "Alle übernehmen" : "Fertig (\(accepted) von \(total))")
-                    .font(.gotham(.footnote, weight: .semibold))
+                    .font(.sans(.footnote, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .foregroundStyle(Paper.ink)

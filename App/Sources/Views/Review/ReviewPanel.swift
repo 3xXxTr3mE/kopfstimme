@@ -94,13 +94,13 @@ struct ReviewPanel: View {
                 ScoreChips(scores: critique.scores)
                 ForEach(critique.issues, id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.bubble")
-                        .font(.gotham(.footnote))
+                        .font(.sans(.footnote))
                 }
             }
             if pipeline.step == .critiquing {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text(pipeline.progressText).font(.gotham(.footnote)).foregroundStyle(.secondary)
+                    Text(pipeline.progressText).font(.sans(.footnote)).foregroundStyle(.secondary)
                 }
             } else if app.claude == nil {
                 settingsButton("Claude-Key eintragen…", systemImage: "key",
@@ -144,7 +144,7 @@ struct ReviewPanel: View {
                 Button("Aus meinen Korrekturen lernen", systemImage: "graduationcap") { pipeline.learnFromEdits() }
                     .disabled(pipeline.isRunning || draft.markdown.nonEmpty == nil || !draft.hasUserEdits)
                 ForEach(pipeline.lastLearnings, id: \.self) { note in
-                    Label(note, systemImage: "lightbulb").font(.gotham(.footnote))
+                    Label(note, systemImage: "lightbulb").font(.sans(.footnote))
                 }
             } header: {
                 Text("Deine Stimme")
@@ -284,10 +284,10 @@ private struct RelatedPostRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(post.title).font(.gotham(.subheadline)).lineLimit(2)
+                Text(post.title).font(.sans(.subheadline)).lineLimit(2)
                 if let date = post.date {
                     Text(date, format: .dateTime.day().month().year())
-                        .font(.gotham(.caption))
+                        .font(.sans(.caption))
                         .foregroundStyle(.secondary)
                 }
             }

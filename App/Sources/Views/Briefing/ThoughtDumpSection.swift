@@ -43,7 +43,7 @@ struct ThoughtDumpSection: View {
         Section {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: thoughts)
-                    .font(.gotham(.body))
+                    .font(.sans(.body))
                     .scrollContentBackground(.hidden)
                     .focused(isFocused)
                     .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
@@ -59,7 +59,7 @@ struct ThoughtDumpSection: View {
                     .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
                 if thoughts.wrappedValue.isEmpty {
                     Text(Self.placeholder)
-                        .font(.gotham(.body))
+                        .font(.sans(.body))
                         .foregroundStyle(.tertiary)
                         .padding(placeholderInsets)
                         .allowsHitTesting(false)
@@ -80,7 +80,7 @@ struct ThoughtDumpSection: View {
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 if let words = wordCount {
                     Text(words)
-                        .font(.gotham(.footnote).monospacedDigit())
+                        .font(.sans(.footnote).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -125,7 +125,7 @@ struct ThoughtDumpSection: View {
         let text = Text(draft.extraction == nil
                         ? "Soll ich das erst sortieren und kurz nachfragen? „Ganz schreiben“ geht auch direkt."
                         : "Da ist Neues dazugekommen, das noch nicht in den Angaben steht.")
-            .font(.gotham(.callout))
+            .font(.sans(.callout))
             .fixedSize(horizontal: false, vertical: true)
         let button = Button("Sortieren") { pipeline.sortThoughts() }
             .buttonStyle(.bordered)

@@ -28,7 +28,7 @@ struct MoodChips: View {
                 Image(systemName: mood.symbol)
                 Text(mood.label)
             }
-            .font(.gotham(chipStyle, weight: isSelected ? .medium : .regular))
+            .font(.sans(chipStyle, weight: isSelected ? .medium : .regular))
             .lineLimit(1)
             .fixedSize()
         }
@@ -74,12 +74,12 @@ struct StreamingIndicator: View {
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
             Text(text.isEmpty ? "Schreibt gerade…" : text)
-                .font(.gotham(.footnote, weight: .medium))
+                .font(.sans(.footnote, weight: .medium))
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
             if let onStop {
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
-                        .font(.gotham(.footnote))
+                        .font(.sans(.footnote))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -111,7 +111,7 @@ struct AttachmentThumb: View {
                     .scaledToFill()
             } else {
                 Image(systemName: attachment.kind == .pdf ? "doc.richtext" : "photo")
-                    .font(.gotham(.title3))
+                    .font(.sans(.title3))
                     .foregroundStyle(.secondary)
             }
         }

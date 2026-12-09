@@ -10,7 +10,7 @@ Team NDR7H3272X); Store-Texte per fastlane (`fastlane/STORE.md`). Nie automatisc
   Markdown→Gutenberg, Stil-Engine. Öffentliche API ist in `docs/CONTRACT.md` festgelegt.
 - `App/Sources` – SwiftUI-App (Liquid Glass, SwiftData + CloudKit, Keychain).
 - `App/Icon/AppIcon.icon` – App-Icon (Icon Composer), Doku und Konzepte in `Design/Icon`, `make icon` rendert PNGs.
-- Schrift: Gotham (20 Schnitte in `App/Resources/Fonts`, `Components/Gotham.swift`); neue UI mit `.font(.gotham(...))`.
+- Schrift: Alegreya-Familie (SIL OFL, `App/Resources/Fonts` samt `OFL-*.txt`, `Components/Hausschrift.swift`). Regel: eigener Text des Nutzers in der Serife (`.serif(...)`, `Paper.body`, `Paper.title`), Bedienung und Claude in Alegreya Sans (`.sans(...)`, `Paper.claude`). Echte Schnitte über das `weight:`/`italic:`-Argument, nie `.bold()`/`.italic()`. Vorschau (WKWebView) bleibt Systemschrift. Analyse: `Design/Schrift/README.md`.
 
 ## Regeln
 - iPhone Duo: Layouts über `DuoLayout.swift` (Falz messen, nie nach Gerätemodell); Demo-Startargumente siehe README.

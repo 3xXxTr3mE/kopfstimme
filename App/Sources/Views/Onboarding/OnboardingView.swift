@@ -92,7 +92,7 @@ struct OnboardingView: View {
                     .symbolRenderingMode(.hierarchical)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.gotham(.title2, weight: .bold))
+                    .font(.sans(.title2, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)
                 Text(subtitle).foregroundStyle(.secondary)
@@ -120,16 +120,16 @@ struct OnboardingView: View {
                 StyleLearningProgressRow(status: status, progress: app.styleLearningProgress)
             } else if let preview = dossierPreview {
                 Text(preview)
-                    .font(.gotham(.callout))
+                    .font(.sans(.callout))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             } else if let synced = existingDossier {
                 Label {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Dein Stil ist schon da – per iCloud von deinem anderen Gerät.")
-                            .font(.gotham(.callout, weight: .semibold))
+                            .font(.sans(.callout, weight: .semibold))
                         Text("Gelernt am \(synced.updatedAt.formatted(date: .abbreviated, time: .shortened)). Du musst nichts weiter tun.")
-                            .font(.gotham(.footnote))
+                            .font(.sans(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 } icon: {
@@ -137,7 +137,7 @@ struct OnboardingView: View {
                         .foregroundStyle(Color.accentColor)
                 }
                 Text(Self.preview(synced.markdown))
-                    .font(.gotham(.callout))
+                    .font(.sans(.callout))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
@@ -183,9 +183,9 @@ struct OnboardingView: View {
                     Label("Inhalte der Links, die du angibst", systemImage: "link")
                     Label("Deine bisherigen Blogposts – zum Lernen deines Stils", systemImage: "doc.text")
                 }
-                .font(.gotham(.callout))
+                .font(.sans(.callout))
                 Text("Anthropic verarbeitet das nach den eigenen API-Bedingungen. Alles andere bleibt auf deinen Geräten, in deiner iCloud und in deinem WordPress.")
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)

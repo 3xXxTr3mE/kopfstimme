@@ -10,11 +10,11 @@ struct StyleLearningProgressRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(status)
-                    .font(.gotham(.callout))
+                    .font(.sans(.callout))
                 Spacer(minLength: 8)
                 if let progress {
                     Text(progress, format: .percent.precision(.fractionLength(0)))
-                        .font(.gotham(.callout, weight: .medium).monospacedDigit())
+                        .font(.sans(.callout, weight: .medium).monospacedDigit())
                         .contentTransition(.numericText())
                 }
             }
@@ -24,7 +24,7 @@ struct StyleLearningProgressRow: View {
                 ProgressView().controlSize(.small)
             }
             Text("Lass die App offen – der Bildschirm bleibt so lange an.")
-                .font(.gotham(.footnote))
+                .font(.sans(.footnote))
                 .foregroundStyle(.secondary)
         }
         .animation(.easeOut(duration: 0.3), value: progress)

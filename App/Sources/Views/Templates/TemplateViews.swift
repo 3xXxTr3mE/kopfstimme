@@ -59,20 +59,20 @@ struct TemplateRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: template.symbol)
-                .font(.gotham(.title3))
+                .font(.sans(.title3))
                 .foregroundStyle(.tint)
                 .frame(width: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(template.name)
-                    .font(.gotham(.body, weight: .medium))
+                    .font(.sans(.body, weight: .medium))
                 Text(template.topicPlaceholder)
-                    .font(.gotham(.subheadline))
+                    .font(.sans(.subheadline))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text("\(template.mood.label) · \(template.length.label)"
                      + (template.category.map { " · \($0)" } ?? ""))
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -237,7 +237,7 @@ struct TemplateEditorView: View {
                 Section {
                     TextEditor(text: $template.notesScaffold)
                         .frame(minHeight: 120)
-                        .font(.gotham(.body))
+                        .font(.sans(.body))
                 } header: {
                     Text("Stichpunkt-Gerüst")
                 } footer: {

@@ -33,7 +33,7 @@ private struct FollowUpQuestionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(question.text)
-                .font(.gotham(.body, weight: .medium))
+                .font(.sans(.body, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .center, spacing: 8) {
                 TextField("Antwort", text: $answer, prompt: Text("Deine Antwort"), axis: .vertical)

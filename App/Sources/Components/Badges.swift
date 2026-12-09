@@ -33,7 +33,7 @@ struct PhaseBadge: View {
             Text(phase.label)
                 .foregroundStyle(onAccent ? Color.white : Color.primary)
         }
-            .font(.gotham(.caption2, weight: .semibold))
+            .font(.sans(.caption2, weight: .semibold))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 8)
@@ -87,7 +87,7 @@ struct StatusLabel: View {
             Image(systemName: kind.symbol)
                 .foregroundStyle(kind.tint)
         }
-        .font(.gotham(.footnote))
+        .font(.sans(.footnote))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(kind.spokenPrefix): \(text)")
     }
@@ -106,7 +106,7 @@ struct StorageBanner: View {
                 Image(systemName: app.storageMode == .memoryOnly ? "exclamationmark.triangle.fill" : "icloud.slash")
                     .foregroundStyle(app.storageMode == .memoryOnly ? Color.red : Color.orange)
             }
-            .font(.gotham(.footnote))
+            .font(.sans(.footnote))
             .accessibilityElement(children: .combine)
         }
     }
@@ -146,7 +146,7 @@ struct ScoreChips: View {
 
     private func chip(name: String, score: Int) -> some View {
         HStack(spacing: 6) {
-            Text(name).font(.gotham(.caption, weight: .medium))
+            Text(name).font(.sans(.caption, weight: .medium))
             HStack(spacing: 2) {
                 ForEach(1...5, id: \.self) { index in
                     Circle()

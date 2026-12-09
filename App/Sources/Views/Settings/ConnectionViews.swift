@@ -79,7 +79,7 @@ struct ClaudeKeyFields: View {
             Link(destination: url) {
                 Label("Key holen auf platform.claude.com", systemImage: "arrow.up.right.square")
             }
-            .font(.gotham(.footnote))
+            .font(.sans(.footnote))
         }
     }
 
@@ -130,7 +130,7 @@ struct WordPressConnectFields: View {
                 // Erklärung links, Knopf rechts – wie in Systemeinstellungen, statt eines einsamen Knopfs.
                 HStack {
                     Text("Du meldest dich im Browser an und erlaubst Kopfstimme den Zugriff.")
-                        .font(.gotham(.callout))
+                        .font(.sans(.callout))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 12)

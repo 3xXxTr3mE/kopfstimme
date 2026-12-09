@@ -24,7 +24,7 @@ struct PlanDateSheet: View {
             Form {
                 Section {
                     Text(title)
-                        .font(.gotham(.headline))
+                        .font(.sans(.headline))
                         .lineLimit(3)
                 }
                 Section {

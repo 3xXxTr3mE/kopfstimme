@@ -98,15 +98,15 @@ private struct VersionRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(version.label)
-                    .font(.gotham(.body, weight: .medium))
+                    .font(.sans(.body, weight: .medium))
                 Text("\(version.date.formatted(.relative(presentation: .named))) · \(version.wordCount.formatted()) Wörter")
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             if isCurrent {
                 Text("Aktuell")
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
             } else if let summary {
                 HStack(spacing: 6) {
@@ -117,7 +117,7 @@ private struct VersionRow: View {
                         Text("−\(summary.removedWords)").foregroundStyle(.red)
                     }
                 }
-                .font(.gotham(.caption).monospacedDigit())
+                .font(.sans(.caption).monospacedDigit())
                 .accessibilityLabel("\(summary.insertedWords) Wörter kämen zurück, \(summary.removedWords) fielen weg")
             }
         }
@@ -148,7 +148,7 @@ private struct VersionDetailView: View {
 
                 if showsChanges {
                     Text("Grün kommt mit dieser Fassung zurück, Rot fällt weg.")
-                        .font(.gotham(.caption))
+                        .font(.sans(.caption))
                         .foregroundStyle(.secondary)
                     if let segments {
                         Text(Self.attributed(segments))

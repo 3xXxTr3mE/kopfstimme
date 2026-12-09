@@ -237,7 +237,7 @@ struct TextListView: View {
                         TextRow(draft: draft, compact: compact)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.forward")
-                            .font(.gotham(.footnote, weight: .semibold))
+                            .font(.sans(.footnote, weight: .semibold))
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                     }
@@ -292,7 +292,7 @@ struct TextListView: View {
                               systemImage: "bubble.left.and.text.bubble.right")
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
-                            .font(.gotham(.footnote, weight: .semibold))
+                            .font(.sans(.footnote, weight: .semibold))
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(Paper.ground)
@@ -317,13 +317,13 @@ struct TextListView: View {
                         } icon: {
                             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
                         }
-                        .font(.gotham(.footnote))
+                        .font(.sans(.footnote))
                         Spacer(minLength: 0)
                         Button {
                             app.dismissBackgroundIssue()
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.gotham(.footnote, weight: .semibold))
+                                .font(.sans(.footnote, weight: .semibold))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -653,24 +653,24 @@ struct TextRow: View {
         rowLayout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
-                    .font(compact ? .gotham(.body) : .gotham(.headline, weight: .medium))
+                    .font(compact ? .sans(.body) : .sans(.headline, weight: .medium))
                     .foregroundStyle(Paper.ink)
                     .lineLimit(isLarge ? 6 : 2)
                 if !compact, !preview.isEmpty {
                     Text(preview)
-                        .font(.gotham(.subheadline))
+                        .font(.sans(.subheadline))
                         .foregroundStyle(.secondary)
                         .lineLimit(isLarge ? 6 : 2)
                 }
                 metaLine
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
                     .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let chip = scheduleChip {
                 Text(chip)
-                    .font(.gotham(.caption, weight: .medium))
+                    .font(.sans(.caption, weight: .medium))
                     .foregroundStyle(Paper.accentDeep)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)

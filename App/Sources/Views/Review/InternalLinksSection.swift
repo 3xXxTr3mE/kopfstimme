@@ -108,10 +108,10 @@ private struct InternalLinkRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(suggestion.postTitle)
-                    .font(.gotham(.subheadline))
+                    .font(.sans(.subheadline))
                     .lineLimit(2)
                 Text(context)
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
             }

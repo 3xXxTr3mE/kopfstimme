@@ -58,7 +58,7 @@ struct NotesPanel: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.gotham(.caption2, weight: .bold))
+                    .font(.sans(.caption2, weight: .bold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .accessibilityHidden(true)
                 Text(isExpanded || summary == nil ? "Notizen" : "Notizen · \(summary ?? "")")
@@ -70,7 +70,7 @@ struct NotesPanel: View {
                         .layoutPriority(1)
                 }
             }
-            .font(.gotham(.footnote))
+            .font(.sans(.footnote))
             .foregroundStyle(Paper.inkSecondary)
             .padding(.horizontal, 20)
             .frame(minHeight: 44)
@@ -133,7 +133,7 @@ struct NotesPanel: View {
         if let outline = draft.outline {
             Section {
                 Text(Self.outlineText(outline))
-                    .font(.gotham(.callout))
+                    .font(.sans(.callout))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             } header: {
@@ -173,11 +173,11 @@ struct NotesPanel: View {
     private var startBanner: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Aus Notizen anfangen", systemImage: "sparkles")
-                .font(.gotham(.subheadline, weight: .semibold))
+                .font(.sans(.subheadline, weight: .semibold))
             Text(hasClaude
                  ? "Lass Claude deine Gedanken sortieren und nachfragen – oder gleich einen ersten Text schreiben. Du kannst auch einfach selbst loslegen."
                  : "Mit einem Claude-Key sortiert Claude deine Notizen oder schreibt einen ersten Text daraus.")
-                .font(.gotham(.callout))
+                .font(.sans(.callout))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if hasClaude {

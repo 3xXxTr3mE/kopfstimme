@@ -58,9 +58,9 @@ struct PublishForm: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("Prüfen").font(.gotham(.headline))
+                            Text("Prüfen").font(.sans(.headline))
                             Spacer()
-                            Text("Alles ansehen").font(.gotham(.subheadline)).foregroundStyle(Paper.accentDeep)
+                            Text("Alles ansehen").font(.sans(.subheadline)).foregroundStyle(Paper.accentDeep)
                         }
                         ReviewChips(draft: draft)
                     }
@@ -152,7 +152,7 @@ struct PublishForm: View {
                 if isBusy {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(pipeline.progressText).font(.gotham(.footnote)).foregroundStyle(.secondary)
+                        Text(pipeline.progressText).font(.sans(.footnote)).foregroundStyle(.secondary)
                     }
                 }
                 if let message = pipeline.errorMessage {
@@ -190,7 +190,7 @@ struct PublishForm: View {
                              : "Titel · \(draft.titleOptions.count) Vorschläge")
                 HStack(alignment: .firstTextBaseline) {
                     TextField("Titel", text: $draft.title, prompt: Text("Titel des Posts"), axis: .vertical)
-                        .font(.gotham(.title3, weight: .medium))
+                        .font(.sans(.title3, weight: .medium))
                         .labelsHidden()
                     if !draft.titleOptions.isEmpty {
                         Menu {
@@ -239,7 +239,7 @@ struct PublishForm: View {
                 if pipeline.step == .metadata {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(pipeline.progressText).font(.gotham(.footnote)).foregroundStyle(.secondary)
+                        Text(pipeline.progressText).font(.sans(.footnote)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -362,7 +362,7 @@ struct PublishForm: View {
 
     private func fieldCaption(_ title: String) -> some View {
         Text(title)
-            .font(.gotham(.subheadline))
+            .font(.sans(.subheadline))
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -454,9 +454,9 @@ private struct SEODetailView: View {
                     HStack(spacing: 12) {
                         AttachmentThumb(attachment: image, size: 72)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(image.caption.nonEmpty ?? image.filename).font(.gotham(.subheadline)).lineLimit(2)
+                            Text(image.caption.nonEmpty ?? image.filename).font(.sans(.subheadline)).lineLimit(2)
                             Text(image.altText.nonEmpty.map { "Alt-Text: \($0)" } ?? "Noch ohne Alt-Text")
-                                .font(.gotham(.caption))
+                                .font(.sans(.caption))
                                 .foregroundStyle(image.altText.nonEmpty == nil ? Color.orange : Color.secondary)
                                 .lineLimit(3)
                         }
@@ -479,7 +479,7 @@ private struct SEODetailView: View {
 
     private func fieldCaption(_ title: String) -> some View {
         Text(title)
-            .font(.gotham(.subheadline))
+            .font(.sans(.subheadline))
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -506,10 +506,10 @@ private struct SEODetailView: View {
                     .foregroundStyle(.red)
             }
             Text("\(value.count)/\(limit)")
-                .font(.gotham(.caption2, weight: isOver ? .medium : .regular).monospacedDigit())
+                .font(.sans(.caption2, weight: isOver ? .medium : .regular).monospacedDigit())
                 .foregroundStyle(isOver ? Color.primary : Color.secondary)
         }
-        .font(.gotham(.caption2).monospacedDigit())
+        .font(.sans(.caption2).monospacedDigit())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isOver ? "\(value.count) von \(limit) Zeichen – zu lang"
                                    : "\(value.count) von \(limit) Zeichen")

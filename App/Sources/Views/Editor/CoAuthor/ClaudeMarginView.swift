@@ -23,11 +23,11 @@ struct ClaudeMarginView: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Claude am Rand")
-                    .font(Paper.body(.headline))
+                    .font(Paper.claude(.headline))
                     .foregroundStyle(Paper.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text("Fragen und Vorschläge erscheinen hier, wenn du in der Leiste unter dem Text „Weiter“ oder „Fragen“ tippst.")
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -40,7 +40,7 @@ struct ClaudeMarginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Claude am Rand")
-                    .font(Paper.body(.headline))
+                    .font(Paper.claude(.headline))
                     .foregroundStyle(Paper.ink)
                     .accessibilityAddTraits(.isHeader)
 
@@ -48,12 +48,12 @@ struct ClaudeMarginView: View {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
                         Text(pipeline.progressText.nonEmpty ?? "Claude arbeitet…")
-                            .font(.gotham(.subheadline))
+                            .font(.sans(.subheadline))
                             .foregroundStyle(Paper.inkSecondary)
                         Spacer(minLength: 0)
                         Button("Stopp") { Announcer.stop(pipeline) }
                             .buttonStyle(.plain)
-                            .font(.gotham(.subheadline, weight: .semibold))
+                            .font(.sans(.subheadline, weight: .semibold))
                             .foregroundStyle(Paper.accent)
                     }
                     .paperCard(padding: 12)
@@ -64,10 +64,10 @@ struct ClaudeMarginView: View {
                         Text("Vorschlag · \(suggestion.kind.label)").paperLabelStyle()
                         let count = suggestion.review.hunks.count
                         Text(count == 1 ? "1 Änderung im Text markiert." : "\(count) Änderungen im Text markiert.")
-                            .font(.gotham(.subheadline))
+                            .font(.sans(.subheadline))
                             .foregroundStyle(Paper.ink)
                         Text("Tipp eine Änderung an, um sie einzeln zu übernehmen oder zu verwerfen.")
-                            .font(.gotham(.footnote))
+                            .font(.sans(.footnote))
                             .foregroundStyle(Paper.inkSecondary)
                     }
                     .paperCard(padding: 12)

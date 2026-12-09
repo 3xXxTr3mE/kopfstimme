@@ -44,7 +44,7 @@ struct TextDictationSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if let question {
                             Text(verbatim: "Antwort auf: " + question.question)
-                                .font(Paper.body(.subheadline).italic())
+                                .font(Paper.body(.subheadline, italic: true))
                                 .foregroundStyle(Paper.inkSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -103,7 +103,7 @@ struct TextDictationSheet: View {
             .frame(minHeight: 44)
             Spacer()
             Text(TextDictationSheet.format(recorder.elapsed))
-                .font(.gotham(.subheadline).monospacedDigit())
+                .font(.sans(.subheadline).monospacedDigit())
                 .foregroundStyle(Paper.inkSecondary)
                 .accessibilityLabel("Aufnahmedauer \(TextDictationSheet.format(recorder.elapsed))")
         }
@@ -147,7 +147,7 @@ struct TextDictationSheet: View {
                         ProgressView().tint(Paper.ground)
                     } else {
                         Image(systemName: isRecording ? "stop.fill" : "checkmark")
-                            .font(.gotham(.title, weight: .semibold))
+                            .font(.sans(.title, weight: .semibold))
                             .foregroundStyle(Paper.ground)
                     }
                 }
@@ -167,12 +167,12 @@ struct TextDictationSheet: View {
                   ? "Die Spracherkennung läuft auf deinem Gerät."
                   : "Die Spracherkennung läuft über Apple-Server – dein Gerät kann diese Sprache nicht selbst erkennen.",
                   systemImage: recorder.usesOnDeviceRecognition ? "lock.shield" : "network")
-                .font(.gotham(.caption))
+                .font(.sans(.caption))
                 .foregroundStyle(Paper.inkSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             if let notice = blockedNotice ?? recorder.notice {
-                Text(notice).font(.gotham(.caption)).foregroundStyle(Paper.removed)
+                Text(notice).font(.sans(.caption)).foregroundStyle(Paper.removed)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             }

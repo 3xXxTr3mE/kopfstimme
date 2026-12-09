@@ -27,12 +27,16 @@ enum Paper {
     static let removed = dynamic(light: 0xB5523B, dark: 0xE08A72)
 
     // MARK: Schrift
-    /// Hausschrift Gotham (siehe `Gotham.swift`): Fließtext in Book, Titel in Bold.
-    static func body(_ style: Font.TextStyle = .body) -> Font { .gotham(style) }
-    static let title = Font.gotham(.title, weight: .bold)
-    static let largeTitle = Font.gotham(.largeTitle, weight: .bold)
+    /// Hausschrift Alegreya (siehe `Hausschrift.swift`). Dein Text steht in der Serife,
+    /// Claude und die Bedienung sprechen in Alegreya Sans.
+    static func body(_ style: Font.TextStyle = .body, italic: Bool = false) -> Font { .serif(style, italic: italic) }
+    /// Claudes Stimme: Fragen, Randnotizen, Hinweise.
+    static func claude(_ style: Font.TextStyle = .body, italic: Bool = false) -> Font { .sans(style, italic: italic) }
+    /// Titel eines Blatts – Serife wie die Überschrift auf Papier.
+    static let title = Font.serif(.title, weight: .bold)
+    static let largeTitle = Font.serif(.largeTitle, weight: .bold)
     /// Kleine Überschrift über Gruppen und Karten.
-    static let label = Font.gotham(.caption, weight: .medium)
+    static let label = Font.sans(.caption, weight: .medium)
 
     /// Radius von Karten und Zeilen.
     static let cornerRadius: CGFloat = 14

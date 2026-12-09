@@ -209,33 +209,33 @@ struct CommentRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(comment.authorName)
-                    .font(.gotham(.headline))
+                    .font(.sans(.headline))
                     .lineLimit(1)
                 if comment.parentID != nil {
                     Image(systemName: "arrowshape.turn.up.left")
-                        .font(.gotham(.caption))
+                        .font(.sans(.caption))
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Antwort")
                 }
                 Spacer(minLength: 8)
                 if let date = comment.date {
                     Text(date, format: .relative(presentation: .named))
-                        .font(.gotham(.caption))
+                        .font(.sans(.caption))
                         .foregroundStyle(.secondary)
                 }
             }
             if let title = comment.postTitle {
                 Text("zu „\(title)“")
-                    .font(.gotham(.caption))
+                    .font(.sans(.caption))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Text(comment.plainText)
-                .font(.gotham(.subheadline))
+                .font(.sans(.subheadline))
                 .lineLimit(3)
             if comment.status == .hold {
                 Label("Wartet auf Freigabe", systemImage: "clock")
-                    .font(.gotham(.caption, weight: .medium))
+                    .font(.sans(.caption, weight: .medium))
                     .foregroundStyle(.orange)
             }
         }

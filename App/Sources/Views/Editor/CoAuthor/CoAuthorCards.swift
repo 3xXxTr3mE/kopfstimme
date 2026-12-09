@@ -51,13 +51,13 @@ struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Claude fragt").paperLabelStyle()
             Text(question.question)
-                .font(Paper.body().italic())
+                .font(Paper.claude(italic: true))
                 .lineSpacing(4)
                 .foregroundStyle(Paper.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let why = question.hint?.nonEmpty {
                 Text(why)
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
             }
             HStack(spacing: 8) {
@@ -105,7 +105,7 @@ struct CardButton: View {
                     Text(title)
                 }
             }
-            .font(.gotham(.subheadline, weight: isPrimary ? .semibold : .regular))
+            .font(.sans(.subheadline, weight: isPrimary ? .semibold : .regular))
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
@@ -166,7 +166,7 @@ struct CoAuthorCardFlow: View {
                     if pipeline.continuation == nil {
                         Button("Weiterschreiben", systemImage: "pencil", action: onEdit)
                             .buttonStyle(.plain)
-                            .font(.gotham(.subheadline))
+                            .font(.sans(.subheadline))
                             .foregroundStyle(Paper.accent)
                             .padding(.top, 4)
                     }
@@ -207,7 +207,7 @@ private struct BlockText: View {
                 .overlay(RoundedRectangle(cornerRadius: Paper.cornerRadius).strokeBorder(Paper.line))
         } else if let heading = Self.heading(text) {
             Text(heading.text)
-                .font(.gotham(heading.level <= 2 ? .title3 : .headline, weight: .bold))
+                .font(.serif(heading.level <= 2 ? .title3 : .headline, weight: .bold))
                 .foregroundStyle(Paper.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
@@ -264,7 +264,7 @@ struct TypedAnswerSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let question {
                     Text(verbatim: "Antwort auf: " + question.question)
-                        .font(Paper.body(.subheadline).italic())
+                        .font(Paper.claude(.subheadline, italic: true))
                         .foregroundStyle(Paper.inkSecondary)
                 }
                 TextEditor(text: $text)
@@ -276,10 +276,10 @@ struct TypedAnswerSheet: View {
                     .focused($focused)
                     .accessibilityLabel("Deine Antwort")
                 Text("Claude baut das an passender Stelle in deinen Text ein – du siehst vorher, was sich ändert.")
-                    .font(.gotham(.footnote))
+                    .font(.sans(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
                 if let blockedNotice {
-                    Text(blockedNotice).font(.gotham(.footnote)).foregroundStyle(Paper.removed)
+                    Text(blockedNotice).font(.sans(.footnote)).foregroundStyle(Paper.removed)
                 }
             }
             .padding()
