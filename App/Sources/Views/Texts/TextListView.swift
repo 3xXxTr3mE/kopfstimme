@@ -222,6 +222,37 @@ struct TextListView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// iOS: Die Auswahl selbst in Akzentfarbe füllen statt der Systemauswahl. Die wechselte je nach Fokus zwischen Tint
+    /// und Grau, und bei hellen Akzenten (z. B. Graphit dunkel) stand weiße Schrift darauf – so passt `Paper.onAccent`
+    /// immer. Mac: Systemauswahl (folgt aktiver/inaktiver Liste).
+    /// Auswahl selbst in der Theme-Akzentfarbe zeichnen statt der Systemauswahl: Auf iOS wechselte die je nach Fokus
+    /// zwischen Tint und Grau (bei hellen Akzenten mit weißer Schrift), auf dem Mac blieb sie immer im Asset-Braun.
+    /// Dazu passt `Paper.onAccent` als Schrift (`TextRow`).
+    @ViewBuilder
+    private func rowBackground(for draft: Draft, tagged: Bool) -> some View {
+        let base: Color? = highlightedID == draft.id ? Paper.inserted : (usesCards ? Paper.card : nil)
+        ZStack {
+            base ?? .clear
+            if tagged, selection?.wrappedValue == draft.id {
+                Paper.accent
+                    .clipShape(.rect(cornerRadius: Self.selectionRadius, style: .continuous))
+                    .padding(.horizontal, Self.selectionInset)
+                    .padding(.vertical, 2)
+            }
+            #if os(macOS)
+            if tagged { SidebarSelectionHighlightOff() }
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    private static let selectionRadius: CGFloat = 8
+    private static let selectionInset: CGFloat = 10
+    #else
+    private static let selectionRadius: CGFloat = 14
+    private static let selectionInset: CGFloat = 10
+    #endif
+
     @ViewBuilder
     private func row(for draft: Draft, tagged: Bool, compact: Bool) -> some View {
         Group {
@@ -247,7 +278,7 @@ struct TextListView: View {
             }
         }
         .modifier(DraggableUnlessLive(draft: draft))
-        .listRowBackground(highlightedID == draft.id ? Paper.inserted : (usesCards ? Paper.card : nil))
+        .listRowBackground(rowBackground(for: draft, tagged: tagged))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 delete(draft)
@@ -649,18 +680,14 @@ struct TextRow: View {
     /// In der Seitenleiste ausgewählt.
     var isSelected = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Ausgewählte Zeile auf dem Mac: Systemfarben statt Tinte – die passen sich der Auswahlfläche an
-    /// (weiß auf Braun in aktiver Liste, dunkel auf Grau in inaktiver). `backgroundProminence` allein meldet das
-    /// in der Seitenleiste nicht zuverlässig.
-    @Environment(\.backgroundProminence) private var backgroundProminence
-    /// Gilt auf allen Plattformen: Auch auf dem iPad füllt die Auswahl die Zeile mit dem Akzent – dunkle Tinte darauf
-    /// war kaum lesbar.
-    private var onAccent: Bool { isSelected || backgroundProminence == .increased }
+    /// Die Zeile liegt auf der eigenen Akzent-Auswahlfläche der Liste.
+    private var onAccent: Bool { isSelected }
 
-    /// Schrift auf der Auswahlfläche: semantische Systemfarben. Die Auswahl ist je nach Fokus akzentgefüllt (dann
-    /// hell) oder grau (dann dunkel) – `.primary`/`.secondary` folgen dem, eine feste Farbe passte nie zu beiden.
-    private var selectedPrimary: AnyShapeStyle { AnyShapeStyle(.primary) }
-    private var secondaryStyle: AnyShapeStyle { AnyShapeStyle(.secondary) }
+    /// Schrift auf der Auswahlfläche: Die Liste zeichnet die Auswahl selbst in `Paper.accent` (`rowBackground`).
+    private var selectedPrimary: AnyShapeStyle { AnyShapeStyle(Paper.onAccent) }
+    private var secondaryStyle: AnyShapeStyle {
+        onAccent ? AnyShapeStyle(Paper.onAccent.opacity(0.8)) : AnyShapeStyle(.secondary)
+    }
 
     var body: some View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
