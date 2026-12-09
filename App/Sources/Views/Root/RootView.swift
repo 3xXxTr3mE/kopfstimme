@@ -271,6 +271,8 @@ struct SplitRootView: View {
                     }
                 }
                 .environment(\.showsInspectorBesideDraft, true)
+                // Falz-Band zwischen beiden Seiten in Papier statt Systemweiß – sonst stand dort ein heller Streifen.
+                .background(Paper.margin.ignoresSafeArea())
                 .onChange(of: selectedDraftID) { _, new in
                     if new == nil { rootSelection.showsInspector = false }
                 }

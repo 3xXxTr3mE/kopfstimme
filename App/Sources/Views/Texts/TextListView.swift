@@ -653,13 +653,14 @@ struct TextRow: View {
     /// (weiß auf Braun in aktiver Liste, dunkel auf Grau in inaktiver). `backgroundProminence` allein meldet das
     /// in der Seitenleiste nicht zuverlässig.
     @Environment(\.backgroundProminence) private var backgroundProminence
-    private var onAccent: Bool {
-        #if os(macOS)
-        isSelected || backgroundProminence == .increased
-        #else
-        backgroundProminence == .increased
-        #endif
-    }
+    /// Gilt auf allen Plattformen: Auch auf dem iPad füllt die Auswahl die Zeile mit dem Akzent – dunkle Tinte darauf
+    /// war kaum lesbar.
+    private var onAccent: Bool { isSelected || backgroundProminence == .increased }
+
+    /// Schrift auf der Auswahlfläche: semantische Systemfarben. Die Auswahl ist je nach Fokus akzentgefüllt (dann
+    /// hell) oder grau (dann dunkel) – `.primary`/`.secondary` folgen dem, eine feste Farbe passte nie zu beiden.
+    private var selectedPrimary: AnyShapeStyle { AnyShapeStyle(.primary) }
+    private var secondaryStyle: AnyShapeStyle { AnyShapeStyle(.secondary) }
 
     var body: some View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
@@ -671,17 +672,17 @@ struct TextRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.listTitle)
                     .font(compact ? .sans(.body) : .sans(.headline, weight: .medium))
-                    .foregroundStyle(onAccent ? AnyShapeStyle(.primary) : AnyShapeStyle(Paper.ink))
+                    .foregroundStyle(onAccent ? selectedPrimary : AnyShapeStyle(Paper.ink))
                     .lineLimit(isLarge ? 6 : 2)
                 if !compact, !preview.isEmpty {
                     Text(preview)
                         .font(.sans(.subheadline))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(secondaryStyle)
                         .lineLimit(isLarge ? 6 : 2)
                 }
                 metaLine
                     .font(.sans(.caption))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(secondaryStyle)
                     .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
