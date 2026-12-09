@@ -110,10 +110,12 @@ public struct TextAnalysis: Sendable, Hashable {
         let allWords = sentenceWords.flatMap { $0 }
         guard !allWords.isEmpty else { return .empty }
 
-        let syllables = allWords.reduce(0) { $0 + syllables(in: $1) }
+        // Eigener Name: Ein lokales `syllables` überdeckte die Funktion `syllables(in:)` – ältere Compiler
+        // (CI: Xcode 26) brechen daran ab.
+        let syllableCount = allWords.reduce(0) { $0 + syllables(in: $1) }
         let countedSentences = sentenceWords.filter { !$0.isEmpty }.count
         let asl = Double(allWords.count) / Double(max(countedSentences, 1))
-        let asw = Double(syllables) / Double(allWords.count)
+        let asw = Double(syllableCount) / Double(allWords.count)
         let score = min(100, max(0, 180 - asl - 58.5 * asw))
 
         var long: [LongSentence] = []
@@ -129,7 +131,7 @@ public struct TextAnalysis: Sendable, Hashable {
             wordCount: allWords.count,
             sentenceCount: countedSentences,
             paragraphCount: paragraphs.count,
-            syllableCount: syllables,
+            syllableCount: syllableCount,
             readingMinutes: PublishCheck.readingMinutes(words: allWords.count),
             fleschScore: (score * 10).rounded() / 10,
             averageSentenceLength: asl,
