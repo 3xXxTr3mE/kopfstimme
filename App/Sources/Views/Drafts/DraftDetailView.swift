@@ -20,8 +20,21 @@ struct DraftDetailView: View {
     @State private var confirmsRewrite = false
     /// „Löschen“ aus dem Mehr-Menü – erst nachfragen.
     @State private var confirmsDelete = false
-    /// Höhe der Schreibfläche – die aufgeklappten Notizen nehmen höchstens gut die Hälfte davon.
+    /// Höhe für Notizen und Schreibfläche zusammen (siehe `NotesLayout`).
     @State private var availableHeight: CGFloat = 600
+    /// Tippst du gerade in den Notizen oder in der Schreibfläche? Danach teilen sich beide den Platz.
+    /// Wird über `WritingFocusReader` gespiegelt – ein `@FocusedValue` direkt hier würde bei jeder Aktualisierung
+    /// den ganzen Bildschirm samt Formular neu aufbauen (Endlosschleife).
+    @State private var writingFocus: NotesLayout.Focus = .none
+    /// Höhe des ganzen Fensters bzw. Displays (samt Leisten und Tastatur) – danach wählt das Diktat-Blatt seine Höhe.
+    @State private var containerHeight: CGFloat = 900
+    /// Höhe, die für die Schreibfläche übrig bleibt.
+    @State private var editorHeight: CGFloat = 600
+
+    /// Die Notizen haben den Fokus und lassen der Schreibfläche nur einen Streifen.
+    private var editorRecedes: Bool {
+        writingFocus == .notes && editorHeight < NotesLayout.editorReserve + 40
+    }
     /// Social-Teaser (Mastodon, Bluesky, Instagram, Newsletter) als Blatt.
     @State private var showsSocialTeasers = false
     /// Versionsverlauf (lokal, siehe `DraftHistoryStore`).
@@ -88,7 +101,8 @@ struct DraftDetailView: View {
                     .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
             }
             .sheet(item: $dictation) { request in
-                TextDictationSheet(question: request.question, busyReason: { pipeline.busyReason },
+                TextDictationSheet(question: request.question, containerHeight: containerHeight,
+                                   busyReason: { pipeline.busyReason },
                                    onFinish: { spoken in finishDictation(spoken, request: request, pipeline: pipeline) },
                                    onLost: { pipeline.rescueSpoken($0) })
                 .measuresDisplayFold()
@@ -266,7 +280,8 @@ struct DraftDetailView: View {
     private func content(_ pipeline: DraftPipeline) -> some View {
         VStack(spacing: 0) {
             NotesPanel(draft: draft, pipeline: pipeline,
-                       maxExpandedHeight: max(220, availableHeight * 0.55)) { requestWrite(pipeline) }
+                       availableHeight: availableHeight,
+                       focus: writingFocus) { requestWrite(pipeline) }
             EditorView(draft: draft, pipeline: pipeline,
                        cardsInMargin: cardsInMargin,
                        onDictate: { question, focus in dictation = DictationRequest(question: question, focus: focus) },
@@ -276,9 +291,22 @@ struct DraftDetailView: View {
                            && (draft.effectiveThoughts.nonEmpty != nil || draft.topic.nonEmpty != nil),
                        showsPreview: $showsPreview,
                        foldSplitActive: $editorFoldSplit)
+                // Schreiben die Notizen den Platz voll (Fokus in einem Notizfeld), tritt die Schreibfläche
+                // zurück – bis ganz auf null, ohne dass Leiste oder Text über die Notizen ragen.
+                .frame(minHeight: 0)
+                .clipped()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorHeight = $0 }
+                // Nur noch ein Streifen übrig (Notizfeld mit Tastatur): ganz ausblenden statt einer halben Leiste.
+                .opacity(editorRecedes ? 0 : 1)
+                .allowsHitTesting(!editorRecedes)
+                .accessibilityHidden(editorRecedes)
         }
         .background(Paper.ground)
+        .background { WritingFocusReader(focus: $writingFocus) }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { containerHeight = $0 }
     }
 
     /// Rechte Spalte (iPad/Mac, „Werkbank“): oben Claude am Rand (laufende Aktion, Vorschlag, Weiter, Fragen),

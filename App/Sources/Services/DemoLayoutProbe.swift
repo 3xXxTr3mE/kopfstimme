@@ -16,7 +16,8 @@ enum DemoLayoutProbe {
         textView.becomeFirstResponder()
     }
 
-    /// Der größte bearbeitbare `UITextView` – das ist die Schreibfläche, nicht ein Notizfeld.
+    /// Die Schreibfläche („Text des Blogposts“), sonst der größte bearbeitbare `UITextView` – bei aufgeklappten
+    /// Notizen kann das Gedanken-Feld größer sein als die Schreibfläche.
     private static func largestEditable(in view: UIView) -> UITextView? {
         var found: [UITextView] = []
         func walk(_ view: UIView) {
@@ -24,6 +25,17 @@ enum DemoLayoutProbe {
             view.subviews.forEach(walk)
         }
         walk(view)
+        // Notizfelder stehen in Formularzeilen (Zellen) – die Schreibfläche nicht.
+        func isInListCell(_ view: UIView) -> Bool {
+            var parent = view.superview
+            while let current = parent {
+                if current is UICollectionViewCell || current is UITableViewCell { return true }
+                parent = current.superview
+            }
+            return false
+        }
+        if let editor = found.filter({ !isInListCell($0) })
+            .max(by: { $0.bounds.height * $0.bounds.width < $1.bounds.height * $1.bounds.width }) { return editor }
         return found.max { $0.bounds.height * $0.bounds.width < $1.bounds.height * $1.bounds.width }
     }
 }
