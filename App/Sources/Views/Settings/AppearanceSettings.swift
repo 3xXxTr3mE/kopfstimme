@@ -224,6 +224,7 @@ private struct AccentPicker: View {
 private struct AppIconSection: View {
     @State private var current = AppIconChoice(iconName: UIApplication.shared.alternateIconName)
     @State private var failed = false
+    @State private var isChanging = false
     private let columns = [GridItem(.adaptive(minimum: 84), spacing: 14)]
 
     var body: some View {
@@ -283,17 +284,21 @@ private struct AppIconSection: View {
     }
 
     private func select(_ choice: AppIconChoice) {
-        guard choice != current else { return }
-        let previous = current
+        // Ein Wechsel nach dem anderen – sonst überholten sich schnelle Folgetipps, und das Häkchen zeigte ein
+        // anderes Icon als das echte.
+        guard choice != current, !isChanging else { return }
+        isChanging = true
         current = choice
         failed = false
         Task {
             do {
                 try await UIApplication.shared.setAlternateIconName(choice.iconName)
             } catch {
-                current = previous
                 failed = true
             }
+            // Immer den echten Zustand zeigen.
+            current = AppIconChoice(iconName: UIApplication.shared.alternateIconName)
+            isChanging = false
         }
     }
 }

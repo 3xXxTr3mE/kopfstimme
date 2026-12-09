@@ -117,6 +117,9 @@ struct EditorView: View {
         // Der formatierte Text hält die Akzentfarben fest – bei einem Theme-Wechsel nur die Attribute neu setzen
         // (`transform(updating:)` hält Schreibmarke und Auswahl).
         .onChange(of: ThemeStore.shared.revision) {
+            // Während einer markierten Eingabe (IME, Diktat) nicht dazwischenfahren – nachholen, sobald sie endet.
+            // `scheduleRestyle` setzt dann neu, weil sich die Farben geändert haben.
+            if MarkedTextProbe.isComposing { scheduleRestyle(); return }
             styledText.transform(updating: &selection) { MarkdownHighlighter.apply(to: &$0) }
         }
         .onDisappear { restyleTask?.cancel() }
