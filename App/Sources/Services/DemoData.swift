@@ -6,9 +6,9 @@ import KopfstimmeKit
 ///
 /// Startargumente (UserDefaults-Argumentdomäne):
 /// - `-demo YES` – Speicher nur im Arbeitsspeicher mit Beispielentwürfen, Onboarding übersprungen.
-/// - `-demoSection texts|calendar|comments|settings|voice` – Start in der Liste „Texte“ statt im zuletzt bearbeiteten
-///   Text; `calendar`: Redaktionsplan, `comments`: Kommentar-Blatt mit Beispielkommentaren (siehe `DemoComments`),
-///   `settings`: Einstellungen, `voice`: Einstellungen → Deine Stimme.
+/// - `-demoSection texts|calendar|comments|settings|voice|appearance` – Start in der Liste „Texte“ statt im zuletzt
+///   bearbeiteten Text; `calendar`: Redaktionsplan, `comments`: Kommentar-Blatt mit Beispielkommentaren (siehe
+///   `DemoComments`), `settings`: Einstellungen, `voice`: Einstellungen → Deine Stimme, `appearance`: → Darstellung.
 /// - `-demoOpen YES` – öffnet direkt den Beispieltext im Feinschliff.
 /// - `-demoOpenTitle "…"` – mit `-demoOpen`: stattdessen den Text mit diesem Titel bzw. Thema öffnen.
 /// - `-demoReview YES` – mit `-demoOpen`: „Prüfen“ gleich offen (iPhone: Blatt, iPad/Mac: Rand, Duo: linke Seite).
@@ -32,6 +32,8 @@ import KopfstimmeKit
 /// - `-demoFocus YES` – Schreibmarke in der Schreibfläche (iPhone/iPad, siehe `DemoLayoutProbe`).
 /// - `-demoNotesFocus YES` – mit `-demoNotes`/`-demoDump`: Schreibmarke im Gedanken-Feld der Notizen (Platzverteilung
 ///   zwischen Notizen und Schreibfläche bei offener Tastatur prüfen, siehe `NotesLayout`).
+/// - `-demoTheme papier|weiss|stein` – Grund der Darstellung (wird nicht gespeichert).
+/// - `-demoAccent braun|blau|gruen|bordeaux|pflaume|graphit` – Akzentfarbe (wird nicht gespeichert).
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
@@ -58,6 +60,14 @@ enum DemoData {
     static var showsDictation: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoDictation") }
     /// `-demoAppearance light|dark`: Hell/Dunkel nur für die App (Mac-Screenshots, ohne das System umzustellen).
     static var appearance: String? { isActive ? UserDefaults.standard.string(forKey: "demoAppearance") : nil }
+    /// `-demoTheme papier|weiss|stein`: Grund der Darstellung (siehe `ThemeStore`).
+    static var themeGround: ThemeGround? {
+        isActive ? UserDefaults.standard.string(forKey: "demoTheme").flatMap(ThemeGround.init) : nil
+    }
+    /// `-demoAccent braun|blau|gruen|bordeaux|pflaume|graphit`: Akzentfarbe.
+    static var themeAccent: ThemeAccent? {
+        isActive ? UserDefaults.standard.string(forKey: "demoAccent").flatMap(ThemeAccent.init) : nil
+    }
     #else
     static let isActive = false
     static let section: String? = nil
@@ -71,6 +81,8 @@ enum DemoData {
     static let fakesConnection = false
     static let showsPreview = false
     static let showsDictation = false
+    static let themeGround: ThemeGround? = nil
+    static let themeAccent: ThemeAccent? = nil
     #endif
 
     /// Blog-Funktionen wie bei einem Blog mit Jetpack und „Share on Mastodon“ (nur im Demo-Modus).

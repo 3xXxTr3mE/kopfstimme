@@ -10,18 +10,22 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Query private var drafts: [Draft]
     @AppStorage(SettingsKey.styleCheck) private var styleCheck = true
+    #if os(macOS)
+    /// Demo `-demoSection appearance`: gleich im Reiter „Darstellung“ öffnen.
+    @State private var tab = DemoData.section == "appearance" ? "darstellung" : "claude"
+    #endif
 
     var body: some View {
         #if os(macOS)
         // Mac-Konvention: Einstellungsfenster mit Tabs statt eines langen iOS-Formulars.
-        TabView {
-            Tab("Claude", systemImage: "sparkles") {
+        TabView(selection: $tab) {
+            Tab("Claude", systemImage: "sparkles", value: "claude") {
                 settingsForm(height: app.claude == nil ? 400 : 470) {
                     claudeSection
                     modelsSection
                 }
             }
-            Tab("WordPress", systemImage: "globe") {
+            Tab("WordPress", systemImage: "globe", value: "wordpress") {
                 settingsForm(height: app.wordpress == nil ? 280 : 560) {
                     wordpressSection
                     if app.wordpress != nil {
@@ -29,30 +33,35 @@ struct SettingsView: View {
                     }
                 }
             }
-            Tab("Deine Stimme", systemImage: "wand.and.sparkles") {
+            Tab("Deine Stimme", systemImage: "wand.and.sparkles", value: "stimme") {
                 NavigationStack {
                     StyleView()
                 }
                 .frame(width: 600, height: 560)
             }
-            Tab("Schreiben", systemImage: "pencil.and.outline") {
+            Tab("Schreiben", systemImage: "pencil.and.outline", value: "schreiben") {
                 settingsForm(height: 340) {
                     writingSection
                     costSection
                 }
             }
-            Tab("Vorlagen", systemImage: "doc.on.doc") {
+            Tab("Darstellung", systemImage: "paintpalette", value: "darstellung") {
+                settingsForm(height: 470) {
+                    AppearanceSettingsSections()
+                }
+            }
+            Tab("Vorlagen", systemImage: "doc.on.doc", value: "vorlagen") {
                 NavigationStack {
                     TemplateManagerView()
                 }
                 .frame(width: 600, height: 480)
             }
-            Tab("Erinnerungen", systemImage: "bell") {
+            Tab("Erinnerungen", systemImage: "bell", value: "erinnerungen") {
                 settingsForm(height: 320) {
                     PlanReminderSection()
                 }
             }
-            Tab("Info", systemImage: "info.circle") {
+            Tab("Info", systemImage: "info.circle", value: "info") {
                 settingsForm(height: 220) {
                     aboutSection
                 }
@@ -77,6 +86,20 @@ struct SettingsView: View {
                         }
                     } icon: {
                         Image(systemName: "wand.and.sparkles")
+                    }
+                }
+                NavigationLink {
+                    AppearanceSettingsView()
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Darstellung")
+                            Text("\(ThemeStore.shared.ground.name) · \(ThemeStore.shared.accent.name)")
+                                .font(.sans(.footnote))
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "paintpalette")
                     }
                 }
             }

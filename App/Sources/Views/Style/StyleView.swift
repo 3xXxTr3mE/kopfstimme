@@ -112,7 +112,7 @@ struct StyleView: View {
             Task { await learn() }
         } label: {
             Label(dossier == nil ? "Stil lernen" : "Stil neu lernen", systemImage: "wand.and.sparkles")
-                .foregroundStyle(Color("OnAccent"))
+                .foregroundStyle(Paper.onAccent)
         }
         .labelStyle(.prominent)
         .buttonStyle(.hausschriftProminent)

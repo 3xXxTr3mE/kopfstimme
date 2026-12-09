@@ -31,8 +31,22 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
-      # Liquid-Glass-Icon aus Icon Composer (Xcode 26), als ein Bundle eingebunden
       - path: App/Icon/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - path: App/Icon/AppIconBlau.icon
+        type: file
+        buildPhase: resources
+      - path: App/Icon/AppIconGruen.icon
+        type: file
+        buildPhase: resources
+      - path: App/Icon/AppIconBordeaux.icon
+        type: file
+        buildPhase: resources
+      - path: App/Icon/AppIconGraphit.icon
+        type: file
+        buildPhase: resources
+      - path: App/Icon/AppIconNacht.icon
         type: file
         buildPhase: resources
     dependencies:
@@ -74,6 +88,10 @@ targets:
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": App/Config/Kopfstimme-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": App/Config/Kopfstimme-macOS.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Alternative App-Icons (Einstellungen → Darstellung). Der Mac kann das Icon zur Laufzeit nicht dauerhaft
+        # tauschen – dort nur das Standard-Icon.
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*]": AppIconBlau AppIconGruen AppIconBordeaux AppIconGraphit AppIconNacht
+        "ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS[sdk=iphone*]": NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_HARDENED_RUNTIME: YES

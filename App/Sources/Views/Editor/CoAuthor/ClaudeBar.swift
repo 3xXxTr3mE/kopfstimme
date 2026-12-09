@@ -59,7 +59,7 @@ struct ClaudeBar: View {
             Image(systemName: "mic.fill")
                 .font(.sans(.title3, weight: .semibold))
                 // „OnAccent“: hell weiß, dunkel schwarz – Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,4:1.
-                .foregroundStyle(Color("OnAccent"))
+                .foregroundStyle(Paper.onAccent)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.glassProminent)

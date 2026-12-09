@@ -220,6 +220,8 @@ struct VoiceCaptureSheet: View {
                 } else {
                     Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
                         .font(.system(size: recordSize * 0.4, weight: .semibold))
+                        // Auf hellen Akzenten (Dunkelmodus) wäre Weiß kaum zu sehen – Schrift passend zum Akzent.
+                        .foregroundStyle(recorder.isRecording ? Color.white : Paper.onAccent)
                         .contentTransition(.symbolEffect(.replace))
                 }
             }

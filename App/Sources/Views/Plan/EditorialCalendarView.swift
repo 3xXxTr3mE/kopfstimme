@@ -561,7 +561,7 @@ private struct DayCell: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 // „OnAccent“: hell weiß, dunkel schwarz – Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,7:1.
-                .foregroundStyle(isToday ? Color("OnAccent") : Color.primary)
+                .foregroundStyle(isToday ? Paper.onAccent : Color.primary)
                 .frame(minWidth: 28, minHeight: 28)
                 .background {
                     if isToday {

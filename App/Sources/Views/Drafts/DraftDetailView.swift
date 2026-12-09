@@ -250,7 +250,7 @@ struct DraftDetailView: View {
                     rootSelection.publishDraftID = draft.id
                 } label: {
                     Label("Veröffentlichen", systemImage: "arrow.up")
-                        .foregroundStyle(Color("OnAccent"))
+                        .foregroundStyle(Paper.onAccent)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Paper.accent)
