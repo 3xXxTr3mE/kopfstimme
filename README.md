@@ -194,6 +194,8 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoQuestions YES` | mit `-demoOpen`: drei Fragen von Claude als Karten im Text (iPad/Mac mit offener Spalte: am Rand) |
 | `-demoContinue YES` | mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende |
 | `-demoDictation YES` | mit `-demoOpen`: Diktat-Blatt mit Beispieltext ohne Mikrofon (mit `-demoQuestions` als Antwort auf die erste Frage) |
+| `-demoSheet history\|teaser\|template` | mit `-demoOpen`: Versionsverlauf, Social-Teaser bzw. „Als Vorlage speichern“ gleich offen |
+| `-demoFocus YES` | Schreibmarke in der Schreibfläche (iPhone/iPad; z. B. Platzhalter und Schreibmarke im leeren Text prüfen) |
 | `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
