@@ -140,8 +140,8 @@ struct PlainTextEditor: View {
     var minHeight: CGFloat
     var monospaced = false
 
-    /// Hausschrift wie im Gedanken-Feld; Links bleiben dicktengleich.
-    private var font: Font { monospaced ? .callout.monospaced() : .sans(.body) }
+    /// Dein eigener Text in der Serife wie im Gedanken-Feld; Links bleiben dicktengleich.
+    private var font: Font { monospaced ? .callout.monospaced() : Paper.body() }
 
     var body: some View {
         ZStack(alignment: .topLeading) {

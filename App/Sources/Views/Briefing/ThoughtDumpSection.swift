@@ -10,9 +10,12 @@ struct ThoughtDumpSection: View {
     var canUseClaude: Bool
     var isFocused: FocusState<Bool>.Binding
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Zeilenhöhe des Fließtexts – die Höchsthöhe des Felds ist ein Vielfaches davon, damit unten keine Zeile
-    /// halb angeschnitten stehen bleibt.
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+
+    /// Zeilenhöhe des Felds, aus der tatsächlichen Schrift (Alegreya, mit Dynamic Type skaliert) statt einer festen
+    /// Zahl – die Höchsthöhe des Felds ist ein Vielfaches davon, damit unten keine Zeile halb angeschnitten stehen bleibt.
+    private var lineHeight: CGFloat {
+        Hausschrift.serifLineHeight(.body, dynamicTypeSize: dynamicTypeSize)
+    }
 
     static let placeholder = "Was geht dir durch den Kopf? Tipp, sprich, füg Links ein – unsortiert ist okay."
 
@@ -31,19 +34,22 @@ struct ThoughtDumpSection: View {
     /// In dieser Ansicht schon bearbeitet (dann gilt nur noch `thoughts`).
     @State private var editedHere = false
 
+    /// Mindesthöhe: ganze Zeilen plus Innenabstand – so steht auch hier keine halbe Zeile.
     private var editorHeight: CGFloat {
         #if os(macOS)
-        220
+        let lines: CGFloat = 11
         #else
-        170
+        let lines: CGFloat = dynamicTypeSize.isAccessibilitySize ? 4 : 7
         #endif
+        return (lines * lineHeight).rounded() + 16
     }
 
     var body: some View {
         Section {
             ZStack(alignment: .topLeading) {
+                // Deine Gedanken sind dein Text → Serife (Bedienung und Claude stehen in Alegreya Sans).
                 TextEditor(text: thoughts)
-                    .font(.sans(.body))
+                    .font(Paper.body())
                     .scrollContentBackground(.hidden)
                     .focused(isFocused)
                     .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
@@ -60,7 +66,7 @@ struct ThoughtDumpSection: View {
                     .accessibilityHint("Gedanken, Stichpunkte und Links – gern unsortiert")
                 if thoughts.wrappedValue.isEmpty {
                     Text(Self.placeholder)
-                        .font(.sans(.body))
+                        .font(Paper.body())
                         .foregroundStyle(.tertiary)
                         .padding(placeholderInsets)
                         .allowsHitTesting(false)
