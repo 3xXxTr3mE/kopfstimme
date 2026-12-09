@@ -122,14 +122,18 @@ import UIKit
 extension Hausschrift {
     /// Navigationstitel und Segmentknöpfe von UIKit ebenfalls in der Hausschrift.
     @MainActor static func applyUIKitAppearance() {
-        func font(_ name: String, _ style: UIFont.TextStyle, _ size: CGFloat) -> UIFont {
+        func font(_ name: String, _ style: UIFont.TextStyle, _ size: CGFloat, maximum: CGFloat? = nil) -> UIFont {
             let base = UIFont(name: name, size: size) ?? .preferredFont(forTextStyle: style)
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: base)
+            guard let maximum else { return UIFontMetrics(forTextStyle: style).scaledFont(for: base) }
+            return UIFontMetrics(forTextStyle: style).scaledFont(for: base, maximumPointSize: maximum)
         }
         let nav = UINavigationBar.appearance()
         nav.titleTextAttributes = [.font: font("AlegreyaSans-Bold", .headline, 19)]
         nav.largeTitleTextAttributes = [.font: font("Alegreya-Bold", .largeTitle, 37)]
-        UISegmentedControl.appearance().setTitleTextAttributes([.font: font("AlegreyaSans-Medium", .footnote, 15)], for: .normal)
+        // Segmente stehen oft in der Navigationsleiste (Kommentar-Filter): ungedeckelt liefen sie bei
+        // Bedienungshilfe-Größen seitlich aus dem Bild.
+        UISegmentedControl.appearance().setTitleTextAttributes(
+            [.font: font("AlegreyaSans-Medium", .footnote, 15, maximum: 18)], for: .normal)
     }
 }
 #endif

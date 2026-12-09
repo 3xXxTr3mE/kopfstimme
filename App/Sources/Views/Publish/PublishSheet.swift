@@ -35,6 +35,7 @@ struct PublishForm: View {
     let onClose: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Newsletter/Mastodon für diesen Post (je Gerät, siehe `PublishOptionsStore`).
     @State private var publishOptions = PublishOptions()
     @State private var showSchedule = false
@@ -301,6 +302,7 @@ struct PublishForm: View {
                     confirmUpdateLive = true
                 } label: {
                     Text("Änderungen übernehmen …").frame(maxWidth: .infinity)
+                        .foregroundStyle(Color("OnAccent"))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -326,7 +328,9 @@ struct PublishForm: View {
                 Button {
                     confirmPublishNow = true
                 } label: {
+                    // „OnAccent“: Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,4:1.
                     Text("Veröffentlichen …").frame(maxWidth: .infinity)
+                        .foregroundStyle(Color("OnAccent"))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -335,17 +339,22 @@ struct PublishForm: View {
                     Button {
                         showSchedule = true
                     } label: {
-                        Text("Planen …").frame(maxWidth: .infinity)
+                        Text("Planen …").frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     Button {
                         pipeline.pushDraft()
                     } label: {
+                        // Einzeilig (erst bei Bedienungshilfe-Größen zweizeilig), beide Knöpfe gleich hoch.
                         Text(draft.wpPostID == nil ? "Als Entwurf senden" : "Entwurf aktualisieren")
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.85)
-                            .frame(maxWidth: .infinity)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+                // Nebenknöpfe eine Stufe kleiner als „Veröffentlichen“: „Als Entwurf senden“ passt in Alegreya Sans
+                // sonst nicht in die halbe iPhone-Breite, und beide Beschriftungen bleiben gleich groß.
+                .font(.sans(.callout))
+                .fixedSize(horizontal: false, vertical: true)
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .disabled(!canTalkToWordPress)
