@@ -1,0 +1,112 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.16471,0.14118,0.11765,1.00000",
+      "srgb:0.08235,0.06667,0.05098,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.16471,0.14118,0.11765,1.00000",
+          "srgb:0.08235,0.06667,0.05098,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Welle",
+      "layers": [
+        {
+          "name": "wave",
+          "image-name": "wave.svg",
+          "glass": true,
+          "fill": {
+            "solid": "srgb:0.54118,0.35294,0.16863,1.00000"
+          },
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Kopf",
+      "layers": [
+        {
+          "name": "head",
+          "image-name": "head.svg",
+          "glass": true,
+          "fill": {
+            "solid": "srgb:0.91765,0.85098,0.72157,1.00000"
+          },
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.91765,0.85098,0.72157,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "combined",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
