@@ -353,19 +353,37 @@ struct SplitRootView: View {
         #endif
     }
 
+    /// Leere Detailspalte – auf Papier und in der Hausschrift wie der Rest (sonst weiß in Systemschrift).
     private var emptyDetail: some View {
         ContentUnavailableView {
-            Label("Kein Text geöffnet", systemImage: "doc.text")
+            Label {
+                Text("Kein Text geöffnet").font(.sans(.title2, weight: .bold))
+            } icon: {
+                Image(systemName: "doc.text")
+            }
+            .foregroundStyle(Paper.ink)
         } description: {
-            #if os(macOS)
-            Text("Wähl links einen Text aus oder fang mit ⌘N einen neuen an.")
-            #else
-            Text("Wähl einen Text aus oder fang einen neuen an.")
-            #endif
+            Group {
+                #if os(macOS)
+                Text("Wähl links einen Text aus oder fang mit ⌘N einen neuen an.")
+                #else
+                Text("Wähl einen Text aus oder fang einen neuen an.")
+                #endif
+            }
+            .font(.sans(.body))
+            .foregroundStyle(Paper.inkSecondary)
         } actions: {
-            Button("Neuer Text") { app.requestNewDraft() }
-                .buttonStyle(.borderedProminent)
+            Button {
+                app.requestNewDraft()
+            } label: {
+                // Papierfarbe statt Weiß: Auf dem hellen Braun des Dunkelmodus wäre Weiß kaum lesbar.
+                Text("Neuer Text").font(.sans(.body, weight: .medium)).foregroundStyle(Paper.ground)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Paper.accent)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Paper.ground)
     }
 
     /// iPhone Duo, linke Falzseite: die Liste – oder „Prüfen“ zum offenen Text.

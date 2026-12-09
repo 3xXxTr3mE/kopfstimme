@@ -35,9 +35,13 @@ struct NotesPanel: View {
             header
             if isExpanded {
                 Divider()
-                Form { sections }
+                // Auf Lesebreite wie das Manuskript darunter (Kartenkanten fluchten mit dem Titel) und auf
+                // Papierkarten statt weißer Systemzeilen.
+                Form { sections.paperRow() }
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
+                    .frame(maxWidth: 638) // 620 + Formular-Einzug (iPad ~9 pt je Seite)
+                    .frame(maxWidth: .infinity)
                     .frame(maxHeight: maxExpandedHeight)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -190,8 +194,9 @@ struct NotesPanel: View {
                     .buttonStyle(.bordered)
             }
         }
+        .frame(maxWidth: 620, alignment: .leading)
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder

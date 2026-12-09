@@ -128,7 +128,7 @@ struct TemplateManagerView: View {
                             Button("Kopieren", systemImage: "plus.square.on.square") {
                                 editing = store.makeCopy(of: template)
                             }
-                            .tint(.accentColor)
+                            .tint(Paper.accent)
                         }
                 }
             }
@@ -217,7 +217,7 @@ struct TemplateEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section("Name") {
                     TextField("z. B. Kaffee-Rezension", text: $template.name)
                     Picker("Symbol", selection: $template.symbol) {
@@ -263,8 +263,9 @@ struct TemplateEditorView: View {
                         ForEach(categoryNames, id: \.self) { Text($0).tag(Optional($0)) }
                     }
                 }
-            }
+            }.paperRow() }
             .formStyle(.grouped)
+            .paperFormBackground()
             .navigationTitle(template.name.trimmed.isEmpty ? "Neue Vorlage" : template.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -290,6 +291,7 @@ struct TemplateEditorView: View {
                 }
             }
         }
+        .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 560)
         #endif
