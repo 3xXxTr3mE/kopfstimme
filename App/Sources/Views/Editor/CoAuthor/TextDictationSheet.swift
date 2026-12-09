@@ -7,6 +7,8 @@ import KopfstimmeKit
 struct TextDictationSheet: View {
     /// Antwort auf diese Frage (optional) – steht als Bezugszeile oben.
     let question: TextQuestion?
+    /// Gemessene Höhe des Fensters bzw. Displays, aus dem das Blatt kommt (Außendisplay des iPhone Duo, Querformat …).
+    var containerHeight: CGFloat = 900
     /// Warum gerade nichts eingebaut werden kann (`nil` = geht) – wird beim Fertigwerden gezeigt.
     var busyReason: () -> String? = { nil }
     /// Fertig: Das Gesagte (getrimmt, nicht leer). `false` = nicht übernommen, das Blatt bleibt offen.
@@ -18,18 +20,14 @@ struct TextDictationSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
 
-    /// Halbe Höhe reicht nicht bei Bedienungshilfe-Größen und auf niedrigen Anzeigen (Querformat, Außendisplay des
-    /// iPhone Duo): Neben Frage und Knopf blieb dann kein Platz für das Gesagte.
+    /// Darunter reicht die halbe Höhe nicht: Neben Frage, Pegel und Knopf bliebe für das Gesagte nur eine Zeile.
+    static let fullHeightBelow: CGFloat = 700
+
+    /// Halbe Höhe nur, wo sie reicht – entschieden nach der *gemessenen* Höhe statt nach Size Class (das
+    /// Außendisplay des iPhone Duo meldet keine kompakte Höhe) und bei Bedienungshilfe-Größen immer ganz.
     private var needsFullHeight: Bool {
-        #if os(iOS)
-        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
-        #else
-        dynamicTypeSize.isAccessibilitySize
-        #endif
+        dynamicTypeSize.isAccessibilitySize || containerHeight < Self.fullHeightBelow
     }
     @State private var recorder = VoiceRecorder()
     @State private var confirmDiscard = false
@@ -68,10 +66,19 @@ struct TextDictationSheet: View {
                     .frame(maxWidth: 620, alignment: .leading)
                     .padding(.horizontal, 24)
                     .padding(.top, 8)
+                    .padding(.bottom, 8)
                     .frame(maxWidth: .infinity)
                 }
+                // Läuft mit: Kurzer Text steht oben, langer rollt ans Ende – auch wenn sich die Höhe des Blatts
+                // ändert (Detent, Drehen, Falz) – und wird so nie angeschnitten.
+                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: transcript) { proxy.scrollTo("end", anchor: .bottom) }
+                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             }
+            .frame(minHeight: 0, maxHeight: .infinity)
             controls
         }
         .background(Paper.ground)

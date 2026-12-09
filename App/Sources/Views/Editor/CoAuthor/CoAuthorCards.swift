@@ -144,15 +144,25 @@ struct CoAuthorCardFlow: View {
     let onEdit: () -> Void
     var bottomInset: CGFloat = 140
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Zwischen zwei Absätzen derselbe Abstand wie im Editor (Leerzeile), um Karten herum der Kartenabstand.
+    private static let cardSpacing: CGFloat = 16
+
     var body: some View {
         let blocks = CoAuthorLayout.blocks(of: markdown)
         let placement = CoAuthorLayout.questionPlacement(pipeline.visibleQuestions, in: markdown, blocks: blocks)
         let continuationAnchor = pipeline.continuation.map { $0.anchorBlock(in: blocks) }
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                let paragraphGap = Hausschrift.paragraphGap(dynamicTypeSize: dynamicTypeSize)
+                LazyVStack(alignment: .leading, spacing: Self.cardSpacing) {
                     ForEach(blocks) { block in
+                        // Folgt der Absatz direkt auf einen Absatz (keine Karte dazwischen): Abstand wie im Editor.
+                        let followsText = block.id > 0 && continuationAnchor != .some(block.id - 1)
+                            && (placement[block.id - 1] ?? []).isEmpty
                         BlockText(text: block.text)
+                            .padding(.top, followsText ? max(0, paragraphGap - Self.cardSpacing) : 0)
                             .contentShape(Rectangle())
                             .onTapGesture(perform: onEdit)
                             .accessibilityAddTraits(.isButton)
@@ -180,11 +190,11 @@ struct CoAuthorCardFlow: View {
                             .padding(.top, 4)
                     }
                 }
-                // Gleiche Flucht wie der Text im Editor (TextEditor rückt Zeilen um 5 pt ein) und die Titelzeile darüber.
-                .padding(.horizontal, 5)
+                // Gleiche Flucht wie der Text im Editor (`Hausschrift.editorTextInset`) und die Titelzeile darüber.
+                .padding(.horizontal, Hausschrift.editorTextInset)
                 .frame(maxWidth: 620, alignment: .leading)
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.top, Hausschrift.editorTextTop)
                 .padding(.bottom, bottomInset)
                 .frame(maxWidth: .infinity)
             }
@@ -202,59 +212,25 @@ struct CoAuthorCardFlow: View {
     }
 }
 
-/// Ein Absatz in Papier-Optik: Überschriften etwas größer, Markdown-Zeichen gedimmt.
+/// Ein Absatz genau wie im Editor gesetzt (`MarkdownHighlighter.display`): Markdown-Zeichen gedämpft sichtbar,
+/// fett/kursiv in echten Serifen-Schnitten, Überschriften, Links (nicht antippbar), Code, Fotozeilen gedämpft.
+/// Gleiche Zeilenhöhe und gleicher Zeilenabstand – beim Antippen (zurück in den Editor) springt nichts.
 private struct BlockText: View {
     let text: String
 
     var body: some View {
-        if Self.isPhotoLine(text) {
-            // Eigenes Foto: als Platzhalter statt roher kopfstimme-image://-Zeile.
-            Label("Foto", systemImage: "photo")
-                .font(Paper.label)
-                .foregroundStyle(Paper.inkSecondary)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(Paper.card, in: .rect(cornerRadius: Paper.cornerRadius))
-                .overlay(RoundedRectangle(cornerRadius: Paper.cornerRadius).strokeBorder(Paper.line))
-        } else if let heading = Self.heading(text) {
-            Text(heading.text)
-                .font(.serif(heading.level <= 2 ? .title3 : .headline, weight: .bold))
-                .foregroundStyle(Paper.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-        } else {
-            Text(Self.inline(text))
-                .font(Paper.body())
-                .lineSpacing(6)
-                .foregroundStyle(Paper.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        Text(MarkdownHighlighter.display(text))
+            .font(Paper.body())
+            .lineSpacing(Hausschrift.bodyLineSpacing)
+            .foregroundStyle(Paper.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(Self.isHeading(text) ? .isHeader : [])
     }
 
-    static func heading(_ text: String) -> (level: Int, text: String)? {
-        guard text.hasPrefix("#"), !text.contains("\n") else { return nil }
+    static func isHeading(_ text: String) -> Bool {
+        guard text.hasPrefix("#"), !text.contains("\n") else { return false }
         let level = text.prefix(while: { $0 == "#" }).count
-        let rest = text.dropFirst(level)
-        guard (1...6).contains(level), rest.hasPrefix(" ") else { return nil }
-        return (level, rest.trimmingCharacters(in: .whitespaces))
-    }
-
-    /// Zeile, die nur aus einem eigenen Foto besteht (Bild mit kopfstimme-image-Adresse).
-    static func isPhotoLine(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.hasPrefix("![") && t.hasSuffix(")") && t.contains("](kopfstimme-image://") && !t.contains("\n")
-    }
-
-    /// Fett/kursiv über den Markdown-Parser; im Zweifel Klartext. Links bleiben sichtbar, sind aber nicht
-    /// antippbar – im gesperrten Lesemodus soll nichts eine Seite öffnen.
-    static func inline(_ text: String) -> AttributedString {
-        var result = (try? AttributedString(markdown: text,
-                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
-        for run in result.runs where run.link != nil {
-            result[run.range].link = nil
-        }
-        return result
+        return (1...6).contains(level) && text.dropFirst(level).hasPrefix(" ")
     }
 }
 

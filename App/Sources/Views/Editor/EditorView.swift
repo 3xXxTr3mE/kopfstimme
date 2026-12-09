@@ -49,6 +49,8 @@ struct EditorView: View {
     @State private var showsCardsInText = true
     /// Abgelehnte Änderungsblöcke des offenen Vorschlags.
     @State private var rejectedHunks: Set<Int> = []
+    /// Höhe der Entscheidungskapsel über der Leiste (samt Abstand) – der Vorschlagstext endet darüber.
+    @State private var decisionCapsuleHeight: CGFloat = 62
     @FocusState private var editorFocused: Bool
     private static let restyleDelay: Duration = .milliseconds(350)
 
@@ -212,12 +214,15 @@ struct EditorView: View {
                 if pipeline.isWriting {
                     streamingText
                 } else if let suggestion = pipeline.pendingSuggestion {
-                    SuggestionReviewView(suggestion: suggestion, rejected: $rejectedHunks,
-                                         bottomInset: Self.aiBarHeight + 60)
+                    // Wie der Editor: Der Text endet weich über Leiste und Entscheidungskapsel – die letzte Zeile
+                    // lässt sich bis darüber rollen, statt unter der Leiste zu verschwinden.
+                    SuggestionReviewView(suggestion: suggestion, rejected: $rejectedHunks, bottomInset: 24)
+                        .fadesAboveClaudeBar(height: Self.aiBarHeight + decisionCapsuleHeight)
                 } else if showsCardFlow {
                     CoAuthorCardFlow(markdown: draft.markdown, pipeline: pipeline,
                                      onTell: { onDictate($0, .whole) }, onType: onType,
-                                     onEdit: returnToEditor, bottomInset: Self.aiBarHeight + 24)
+                                     onEdit: returnToEditor, bottomInset: 24)
+                        .fadesAboveClaudeBar(height: Self.aiBarHeight)
                 } else {
                     editor
                 }
@@ -235,6 +240,10 @@ struct EditorView: View {
                         SuggestionDecisionCapsule(suggestion: suggestion, rejected: rejectedHunks,
                                                   onAccept: { pipeline.acceptSuggestion(rejecting: rejectedHunks) },
                                                   onReject: { pipeline.rejectSuggestion() })
+                            // Kapsel samt Abstand zur Leiste – so weit endet der Vorschlagstext darüber.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: {
+                                decisionCapsuleHeight = $0
+                            }
                     } else if let notice = pipeline.notice {
                         ClaudeNoticeCapsule(text: notice) { pipeline.notice = nil }
                     }
@@ -331,22 +340,14 @@ struct EditorView: View {
             paperTextLayout(TextEditor(text: $styledText, selection: $selection))
                 .onChange(of: styledText) { editorTextChanged() }
                 .focused($editorFocused)
+                // Schreibfläche hat den Fokus → die Notizen darüber treten zurück (`NotesLayout`).
+                .focusedValue(\.writingFocus, .editor)
                 // Label direkt am Editor – nicht am Container samt Sperr-Hinweis.
                 .accessibilityLabel("Text des Blogposts")
                 .accessibilityHint(draft.markdown.nonEmpty == nil ? Self.placeholderText : "")
                 .foregroundStyle(Paper.ink)
         }
-            // Weicher Auslauf am unteren Rand statt einer Kante mitten durch die Zeile.
-            .mask {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 28)
-                }
-            }
-            // Eigene Zone für die Claude-Leiste: Der Text endet darüber, statt dauerhaft von ihr verdeckt zu werden.
-            // (Ein Safe-Area-Einschub erreicht den Text-View auf iOS nicht zuverlässig.)
-            .padding(.bottom, Self.aiBarHeight)
+            .fadesAboveClaudeBar(height: Self.aiBarHeight)
             .disabled(isEditorLocked)
             .opacity(isEditorLocked ? 0.6 : 1)
             .overlay {
@@ -538,6 +539,23 @@ struct EditorView: View {
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
         .animation(reduceMotion ? nil : .snappy, value: pipeline.isRunning)
+    }
+}
+
+private extension View {
+    /// Eigene Zone für die Claude-Leiste: Der Text endet darüber mit weichem Auslauf statt einer Kante mitten durch die
+    /// Zeile, statt dauerhaft von der Leiste verdeckt zu werden. Gilt für Editor, Bleistift und Karten gleichermaßen.
+    /// (Ein Safe-Area-Einschub erreicht den Text-View auf iOS nicht zuverlässig.)
+    func fadesAboveClaudeBar(height: CGFloat) -> some View {
+        self
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 28)
+                }
+            }
+            .padding(.bottom, height)
     }
 }
 

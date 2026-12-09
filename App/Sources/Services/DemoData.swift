@@ -30,6 +30,8 @@ import KopfstimmeKit
 ///   wenn zusätzlich `-demoQuestions YES` gesetzt ist.
 /// - `-demoSheet history|teaser|template` – mit `-demoOpen`: Verlauf, Social-Teaser bzw. „Als Vorlage speichern“ offen.
 /// - `-demoFocus YES` – Schreibmarke in der Schreibfläche (iPhone/iPad, siehe `DemoLayoutProbe`).
+/// - `-demoNotesFocus YES` – mit `-demoNotes`/`-demoDump`: Schreibmarke im Gedanken-Feld der Notizen (Platzverteilung
+///   zwischen Notizen und Schreibfläche bei offener Tastatur prüfen, siehe `NotesLayout`).
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
@@ -41,6 +43,7 @@ enum DemoData {
     static var showsReview: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoReview") }
     static var showsPublish: Bool { opensDraft && UserDefaults.standard.bool(forKey: "demoPublish") }
     static var showsNotes: Bool { isActive && UserDefaults.standard.bool(forKey: "demoNotes") }
+    static var focusesNotes: Bool { isActive && UserDefaults.standard.bool(forKey: "demoNotesFocus") }
     static var calendarMode: String? { isActive ? UserDefaults.standard.string(forKey: "demoCalendar") : nil }
     static var showsThoughtsDump: Bool { isActive && UserDefaults.standard.bool(forKey: "demoDump") }
     static var fakesConnection: Bool { isActive && UserDefaults.standard.bool(forKey: "demoConnected") }
@@ -62,6 +65,7 @@ enum DemoData {
     static let showsReview = false
     static let showsPublish = false
     static let showsNotes = false
+    static let focusesNotes = false
     static let calendarMode: String? = nil
     static let showsThoughtsDump = false
     static let fakesConnection = false

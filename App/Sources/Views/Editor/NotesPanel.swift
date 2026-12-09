@@ -8,8 +8,11 @@ import KopfstimmeKit
 struct NotesPanel: View {
     @Bindable var draft: Draft
     let pipeline: DraftPipeline
-    /// Höchsthöhe des aufgeklappten Bereichs – der Text darunter soll sichtbar bleiben.
-    var maxExpandedHeight: CGFloat
+    /// Höhe für Notizen und Schreibfläche zusammen – daraus ergibt sich die Höhe des Notiz-Rollbereichs
+    /// (siehe `NotesLayout`).
+    var availableHeight: CGFloat
+    /// Wo gerade getippt wird: Notizfeld, Schreibfläche oder nirgends.
+    var focus: NotesLayout.Focus = .none
     /// „Ganz schreiben“ – der Aufrufer fragt nach, falls schon Text da ist.
     var onWrite: () -> Void
 
@@ -21,6 +24,8 @@ struct NotesPanel: View {
     @AppStorage("briefingDetailsExpanded") private var detailsExpanded = false
     /// Auf-/Zugeklappt je Text (lokal, kein CloudKit-Feld) – siehe `NotesPanelState`.
     @AppStorage(NotesPanelState.storageKey) private var storedState = ""
+    /// Gemessene Höhe des Formularinhalts (ohne Begrenzung) – `nil`, solange noch nicht gemessen.
+    @State private var formContentHeight: CGFloat?
 
     private var isExpanded: Bool {
         NotesPanelState.isExpanded(draft: draft, stored: storedState)
@@ -33,24 +38,57 @@ struct NotesPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             if isExpanded {
                 Divider()
+                // Eigener Rollbereich mit klarer Höhe (siehe `NotesLayout`): Die Notizen schrumpfen nicht mehr
+                // zwischen Kopfzeile und Schreibfläche zusammen, sondern rollen in sich.
                 // Auf Lesebreite wie das Manuskript darunter (Kartenkanten fluchten mit dem Titel) und auf
                 // Papierkarten statt weißer Systemzeilen.
-                Form { sections.paperRow() }
+                // `focusedValue` je Zeile: Die Zeilen eines Formulars stecken in eigenen Hosts – am Formular selbst
+                // käme der Fokus eines Felds darin nicht an.
+                Form { sections.paperRow().focusedValue(\.writingFocus, .notes) }
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                    } action: { _, height in
+                        if height > 0 { formContentHeight = height }
+                    }
                     .frame(maxWidth: 638) // 620 + Formular-Einzug (iPad ~9 pt je Seite)
                     .frame(maxWidth: .infinity)
-                    .frame(maxHeight: maxExpandedHeight)
+                    .frame(height: formHeight)
+                    .clipped()
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if showsStartBanner {
                 startBanner
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
             }
         }
         .background(isExpanded ? Paper.margin : Paper.ground)
         .animation(reduceMotion ? nil : .snappy, value: isExpanded)
+        .animation(reduceMotion ? nil : .snappy, value: focus)
+        #if DEBUG
+        .task(id: draft.id) {
+            // `-demoNotesFocus YES`: Schreibmarke ins Gedanken-Feld (Layout mit offener Tastatur prüfen).
+            guard DemoData.focusesNotes, isExpanded else { return }
+            try? await Task.sleep(for: .milliseconds(1200))
+            thoughtsFocused = true
+        }
+        #endif
+    }
+
+    @State private var headerHeight: CGFloat = 44
+    @State private var bannerHeight: CGFloat = 0
+
+    /// Höhe des Notiz-Rollbereichs – Regeln in `NotesLayout.formHeight`.
+    private var formHeight: CGFloat {
+        NotesLayout.formHeight(content: formContentHeight,
+                               available: availableHeight,
+                               chrome: headerHeight + 1 + (showsStartBanner ? bannerHeight : 0),
+                               focus: focus,
+                               textIsEmpty: draft.markdown.nonEmpty == nil)
     }
 
     // MARK: Kopfzeile
@@ -170,8 +208,9 @@ struct NotesPanel: View {
         #endif
     }
 
+    /// Nicht, während du in den Notizen tippst – dann gehört der knappe Platz über der Tastatur dem Feld.
     private var showsStartBanner: Bool {
-        draft.markdown.nonEmpty == nil && draft.hasNotesMaterial && pipeline.isInBriefingStage && !pipeline.isRunning
+        focus != .notes && draft.markdown.nonEmpty == nil && draft.hasNotesMaterial && pipeline.isInBriefingStage && !pipeline.isRunning
     }
 
     private var startBanner: some View {
@@ -218,6 +257,84 @@ struct NotesPanel: View {
         }
         .buttonStyle(.hausschriftProminent)
         .help("Claude schreibt aus deinen Notizen einen ersten Text (⌘↩)")
+    }
+}
+
+/// Höhe der aufgeklappten Notizen über der Schreibfläche.
+///
+/// - Ohne Fokus: so hoch wie der Inhalt, höchstens 55 % der verfügbaren Höhe (bei leerem Text 75 %, dann gibt es
+///   unten ohnehin nur den Platzhalter), aber mindestens ~200 pt, sofern darunter noch etwas Schreibfläche bleibt.
+/// - Fokus in einem Notizfeld (Tastatur offen): Die Notizen bekommen den Platz, die Schreibfläche darf bis auf
+///   null zusammenfallen.
+/// - Fokus in der Schreibfläche (iPhone/iPad): umgekehrt – die Notizen treten auf höchstens 30 % zurück, bei wenig
+///   Platz ganz. Auf dem Mac gilt dann die Regel ohne Fokus (keine Bildschirmtastatur).
+enum NotesLayout {
+    enum Focus: Hashable, Sendable {
+        case none, notes, editor
+    }
+
+    /// Mindesthöhe, die bei der Mindesthöhe der Notizen für die Schreibfläche übrig bleiben soll.
+    static let editorReserve: CGFloat = 120
+    /// Untergrenze der Notizen ohne Fokus, sofern Platz ist.
+    static let preferredMinimum: CGFloat = 200
+    /// Darunter blendet sich der Rollbereich bei Fokus in der Schreibfläche ganz aus (ein Streifen hilft niemandem).
+    static let smallestUseful: CGFloat = 72
+
+    /// - Parameters:
+    ///   - content: gemessene Inhaltshöhe des Formulars (`nil` = noch unbekannt → so viel wie erlaubt).
+    ///   - available: Höhe für Notizen und Schreibfläche zusammen.
+    ///   - chrome: Kopfzeile, Trennlinie und ggf. Banner – stehen immer da.
+    static func formHeight(content: CGFloat?, available: CGFloat, chrome: CGFloat,
+                           focus: Focus, textIsEmpty: Bool) -> CGFloat {
+        let room = max(0, available - chrome)
+        var focus = focus
+        #if os(macOS)
+        // Mac: keine Bildschirmtastatur, die Platz frisst – und die Schreibfläche bekommt im leeren Text gleich den
+        // Fokus. Dort würden die Notizen sonst ausgerechnet beim Ausleeren des Kopfs zusammenschrumpfen.
+        if focus == .editor { focus = .none }
+        #endif
+        let cap: CGFloat
+        switch focus {
+        case .notes:
+            cap = room
+        case .editor:
+            let share = max(0, available * 0.3 - chrome)
+            cap = share < smallestUseful ? 0 : share
+        case .none:
+            let share = available * (textIsEmpty ? 0.75 : 0.55) - chrome
+            let floor = min(preferredMinimum, max(0, room - editorReserve))
+            cap = min(room, max(share, floor))
+        }
+        let height = min(content ?? cap, cap)
+        return max(0, height.rounded())
+    }
+}
+
+/// Wo gerade getippt wird – die Notizen setzen `.notes`, die Schreibfläche `.editor` (`focusedValue` gilt auch,
+/// wenn ein Feld *in* diesen Bereichen den Fokus hat).
+struct WritingFocusKey: FocusedValueKey {
+    typealias Value = NotesLayout.Focus
+}
+
+extension FocusedValues {
+    var writingFocus: NotesLayout.Focus? {
+        get { self[WritingFocusKey.self] }
+        set { self[WritingFocusKey.self] = newValue }
+    }
+}
+
+/// Liest `writingFocus` als eigenes, leeres Blatt im Baum und meldet nur echte Wechsel nach oben – so wird bei
+/// Fokus-Aktualisierungen nur diese kleine Ansicht neu berechnet, nicht Notizen und Schreibfläche.
+struct WritingFocusReader: View {
+    @Binding var focus: NotesLayout.Focus
+    @FocusedValue(\.writingFocus) private var current
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: current ?? .none, initial: true) { _, new in
+                if focus != new { focus = new }
+            }
     }
 }
 

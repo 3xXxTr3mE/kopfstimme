@@ -196,6 +196,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoDictation YES` | mit `-demoOpen`: Diktat-Blatt mit Beispieltext ohne Mikrofon (mit `-demoQuestions` als Antwort auf die erste Frage) |
 | `-demoSheet history\|teaser\|template` | mit `-demoOpen`: Versionsverlauf, Social-Teaser bzw. „Als Vorlage speichern“ gleich offen |
 | `-demoFocus YES` | Schreibmarke in der Schreibfläche (iPhone/iPad; z. B. Platzhalter und Schreibmarke im leeren Text prüfen) |
+| `-demoNotesFocus YES` | mit `-demoNotes`/`-demoDump`: Schreibmarke im Gedanken-Feld der Notizen (Platzverteilung Notizen/Schreibfläche bei offener Tastatur) |
 | `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
