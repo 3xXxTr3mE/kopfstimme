@@ -249,8 +249,12 @@ struct DraftDetailView: View {
                 Button {
                     rootSelection.publishDraftID = draft.id
                 } label: {
+                    #if os(iOS)
+                    PublishArrowLabel()
+                    #else
                     Label("Veröffentlichen", systemImage: "arrow.up")
                         .foregroundStyle(Paper.onAccent)
+                    #endif
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Paper.accent)
@@ -422,3 +426,24 @@ struct DraftDetailView: View {
         }
     }
 }
+
+#if os(iOS)
+/// Pfeil des Veröffentlichen-Knopfs in `Paper.onAccent`. iOS färbt Symbole in Symbolleisten-Knöpfen mit
+/// `.glassProminent` immer weiß – `foregroundStyle` und Palette-Darstellung werden übergangen. Bei hellen Akzenten im
+/// Dunkelmodus war das kaum zu sehen. Ein Bild mit fester Farbe (`alwaysOriginal`) färbt die Leiste nicht um.
+private struct PublishArrowLabel: View {
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        let color = UIColor(Color(Paper.onAccent.resolve(in: environment)))
+        let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        let image = UIImage(systemName: "arrow.up", withConfiguration: config)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+        Label {
+            Text("Veröffentlichen")
+        } icon: {
+            if let image { Image(uiImage: image) } else { Image(systemName: "arrow.up") }
+        }
+    }
+}
+#endif

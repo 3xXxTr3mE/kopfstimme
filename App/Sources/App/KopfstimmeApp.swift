@@ -67,6 +67,8 @@ struct KopfstimmeApp: App {
         Settings {
             // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
+                // Wie im Hauptfenster: `-demoAppearance` gilt auch für das Einstellungsfenster.
+                .preferredColorScheme(DemoData.appearance.flatMap { $0 == "dark" ? .dark : $0 == "light" ? .light : nil })
                 .font(.sans())
                 .paperThemed()
                 .buttonStyle(.hausschrift)
