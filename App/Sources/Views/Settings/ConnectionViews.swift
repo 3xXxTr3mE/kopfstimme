@@ -41,7 +41,7 @@ struct ClaudeKeyFields: View {
                 Spacer()
                 if isChecking { ProgressView().controlSize(.small) }
                 saveButton
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.hausschriftProminent)
             }
             #else
             saveButton
@@ -138,7 +138,7 @@ struct WordPressConnectFields: View {
                     Button("Im Browser verbinden") {
                         Task { await connectViaBrowser() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.hausschriftProminent)
                     .disabled(isWorking || site.trimmed.isEmpty)
                 }
                 #else

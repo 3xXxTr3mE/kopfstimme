@@ -140,15 +140,19 @@ struct PlainTextEditor: View {
     var minHeight: CGFloat
     var monospaced = false
 
+    /// Hausschrift wie im Gedanken-Feld; Links bleiben dicktengleich.
+    private var font: Font { monospaced ? .callout.monospaced() : .sans(.body) }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             TextEditor(text: $text)
-                .font(monospaced ? .callout.monospaced() : .sans(.body))
+                .font(font)
                 .scrollContentBackground(.hidden)
+                .autohidingTextEditorScrollers()
                 .frame(minHeight: minHeight)
             if text.isEmpty {
                 Text(placeholder)
-                    .font(monospaced ? .callout.monospaced() : .sans(.body))
+                    .font(font)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 5)
                     #if os(iOS)

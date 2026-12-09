@@ -70,6 +70,11 @@ struct DraftDetailView: View {
     var body: some View {
         let pipeline = app.pipeline(for: draft)
         content(pipeline)
+            #if os(macOS)
+            // Papier auch unter der Titelleiste – sonst steht dort ein weißer bzw. grauer Fensterstreifen.
+            .background(Paper.ground.ignoresSafeArea())
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            #endif
             .navigationTitle(draft.listTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

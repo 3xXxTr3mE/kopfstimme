@@ -30,6 +30,10 @@ struct KopfstimmeApp: App {
                 // Knöpfe und „Heute“ im Kalender standen in Systemblau) – Braun deshalb ausdrücklich setzen.
                 .tint(Paper.accent)
                 #endif
+                #if os(macOS)
+                // AppKit-Knöpfe übernehmen die Umgebungsschrift nicht – sonst stünden sie in SF.
+                .buttonStyle(.hausschrift)
+                #endif
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
@@ -67,6 +71,7 @@ struct KopfstimmeApp: App {
             // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
                 .font(.sans())
+                .buttonStyle(.hausschrift)
                 .environment(appModel)
                 .modelContainer(container)
         }

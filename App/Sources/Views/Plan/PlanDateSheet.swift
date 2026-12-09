@@ -58,12 +58,14 @@ struct PlanDateSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Vormerken") {
                         onConfirm(date)
                         dismiss()
                     }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }

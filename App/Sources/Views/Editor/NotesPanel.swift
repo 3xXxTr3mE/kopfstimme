@@ -191,7 +191,7 @@ struct NotesPanel: View {
                 }
             } else {
                 SettingsJumpButton(title: "Claude-Key eintragen…")
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.hausschriftBordered)
             }
         }
         .frame(maxWidth: 620, alignment: .leading)
@@ -208,14 +208,14 @@ struct NotesPanel: View {
                 Label("Gedanken sortieren", systemImage: "arrow.up.arrow.down")
                     .lineLimit(1)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.hausschriftBordered)
             .help("Macht aus deinen Gedanken Angaben und stellt kurze Rückfragen (⇧⌘K)")
         }
         Button(action: onWrite) {
             Label("Ganz schreiben", systemImage: "wand.and.sparkles")
                 .lineLimit(1)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.hausschriftProminent)
         .help("Claude schreibt aus deinen Notizen einen ersten Text (⌘↩)")
     }
 }

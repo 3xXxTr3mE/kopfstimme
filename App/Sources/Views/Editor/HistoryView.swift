@@ -45,6 +45,7 @@ struct HistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }
@@ -178,6 +179,7 @@ private struct VersionDetailView: View {
                     confirmsRestore = true
                 }
                 .disabled(!canRestore || version.markdown == current)
+                .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
             }
         }
         .confirmationDialog("Diese Fassung wiederherstellen?", isPresented: $confirmsRestore, titleVisibility: .visible) {

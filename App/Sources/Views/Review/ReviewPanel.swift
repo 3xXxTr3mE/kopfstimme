@@ -55,6 +55,7 @@ struct ReviewPanel: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Fertig") { showSettings = false }
+                            .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                         }
                     }
             }
@@ -251,6 +252,7 @@ struct ReviewSheet: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Fertig") { rootSelection.showsInspector = false }
+                            .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                         }
                     }
             }

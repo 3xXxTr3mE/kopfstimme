@@ -40,11 +40,11 @@ struct MoodChips: View {
 
         if isSelected {
             button
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.hausschriftProminent)
                 .tint(Paper.accent)
         } else {
             button
-                .buttonStyle(.bordered)
+                .buttonStyle(.hausschriftBordered)
                 // Nicht gewählte Chips in Primärfarbe – `.secondary` als Tint wäre zu kontrastarm.
                 .tint(.primary)
         }

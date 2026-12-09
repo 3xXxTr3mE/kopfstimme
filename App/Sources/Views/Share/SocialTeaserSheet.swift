@@ -81,6 +81,7 @@ struct SocialTeaserSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 if teasers != nil {
                     ToolbarItem(placement: .primaryAction) {
@@ -89,6 +90,7 @@ struct SocialTeaserSheet: View {
                         }
                             .disabled(isGenerating || !canGenerate)
                             .help("Alle Teaser neu schreiben lassen")
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
             }
@@ -133,7 +135,7 @@ struct SocialTeaserSheet: View {
                 ProgressView("Schreibt Teaser…")
             } else if canGenerate {
                 Button("Teaser schreiben", systemImage: "sparkles") { generate() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.hausschriftProminent)
             }
             if let errorMessage {
                 Text(errorMessage).font(.sans(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)

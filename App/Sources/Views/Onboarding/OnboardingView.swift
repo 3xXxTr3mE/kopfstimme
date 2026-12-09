@@ -56,9 +56,11 @@ struct OnboardingView: View {
                 if step != .consent {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Überspringen") { finish() }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(step == .style ? "Fertig" : "Weiter") { advance() }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
             }
@@ -148,7 +150,7 @@ struct OnboardingView: View {
                 } label: {
                     Label("Trotzdem neu lernen", systemImage: "wand.and.sparkles")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.hausschriftBordered)
                 .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
             } else {
                 Button {
@@ -157,7 +159,7 @@ struct OnboardingView: View {
                     Label(dossierPreview == nil ? "Stil lernen" : "Noch mal lernen", systemImage: "wand.and.sparkles")
                 }
                 .labelStyle(.prominent)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.hausschriftProminent)
                 .disabled(app.isLearningStyle || app.claude == nil || app.wordpress == nil)
             }
             if let styleError {
@@ -200,7 +202,7 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity)
             }
             .labelStyle(.prominent)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.hausschriftProminent)
             .accessibilityHint("Bestätigt, dass Inhalte zum Schreiben an Anthropic gehen")
         } footer: {
             Text("Ohne diese Zustimmung kann Kopfstimme nicht mit Claude schreiben.")

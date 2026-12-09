@@ -47,6 +47,7 @@ struct ThoughtDumpSection: View {
                     .scrollContentBackground(.hidden)
                     .focused(isFocused)
                     .frame(minHeight: editorHeight, maxHeight: editorMaxHeight)
+                    .autohidingTextEditorScrollers()
                     // Weicher Auslauf unten: Scrollt das Feld, steht dort keine halb abgeschnittene Zeile.
                     .mask {
                         VStack(spacing: 0) {
@@ -128,7 +129,7 @@ struct ThoughtDumpSection: View {
             .font(.sans(.callout))
             .fixedSize(horizontal: false, vertical: true)
         let button = Button("Sortieren") { pipeline.sortThoughts() }
-            .buttonStyle(.bordered)
+            .buttonStyle(.hausschriftBordered)
             .lineLimit(1)
             .help("Gedanken neu in die Angaben sortieren (⇧⌘K)")
         if dynamicTypeSize.isAccessibilitySize {

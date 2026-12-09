@@ -193,6 +193,7 @@ private struct SettingsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsSettings = false }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
                 .navigationDestination(isPresented: $showsVoice) { StyleView() }
@@ -217,6 +218,7 @@ private struct CommentsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Fertig") { rootSelection.showsComments = false }
+                        .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                     }
                 }
         }
@@ -379,7 +381,7 @@ struct SplitRootView: View {
                 // Papierfarbe statt Weiß: Auf dem hellen Braun des Dunkelmodus wäre Weiß kaum lesbar.
                 Text("Neuer Text").font(.sans(.body, weight: .medium)).foregroundStyle(Paper.ground)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.hausschriftProminent)
             .tint(Paper.accent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -399,6 +401,7 @@ struct SplitRootView: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Fertig") { rootSelection.showsInspector = false }
+                            .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                         }
                     }
             }

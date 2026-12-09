@@ -115,12 +115,14 @@ struct VoiceCaptureSheet: View {
                     } message: {
                         Text("Das bisher Gesagte ist dann weg.")
                     }
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Übernehmen") {
                         Task { await accept() }
                     }
                     .disabled(!canAccept)
+                    .buttonStyle(.hausschrift) // Blatt-Symbolleisten erben den Stil der Wurzel nicht
                 }
             }
         }
