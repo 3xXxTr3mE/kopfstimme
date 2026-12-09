@@ -140,7 +140,7 @@ struct ThoughtDumpSection: View {
         } else {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "sparkles")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Paper.accent)
                     .accessibilityHidden(true)
                 text.frame(maxWidth: .infinity, alignment: .leading)
                 button

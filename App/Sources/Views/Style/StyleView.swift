@@ -24,14 +24,23 @@ struct StyleView: View {
 
     var body: some View {
         Form {
-            learnSection
-            if let dossier {
-                dossierSection(dossier)
-                learningsSection(dossier)
+            Group {
+                learnSection
+                if let dossier {
+                    dossierSection(dossier)
+                    learningsSection(dossier)
+                }
+                examplesSection
             }
-            examplesSection
+            #if os(iOS)
+            .paperRow()
+            #endif
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        // Wie die Einstellungen darunter: Papier statt kaltem Systemgrau.
+        .paperFormBackground()
+        #endif
         .readableFormWidth(780)
         .navigationTitle("Deine Stimme")
         .onAppear {
@@ -103,6 +112,7 @@ struct StyleView: View {
             Task { await learn() }
         } label: {
             Label(dossier == nil ? "Stil lernen" : "Stil neu lernen", systemImage: "wand.and.sparkles")
+                .foregroundStyle(Color("OnAccent"))
         }
         .labelStyle(.prominent)
         .buttonStyle(.borderedProminent)

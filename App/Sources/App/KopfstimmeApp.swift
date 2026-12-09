@@ -25,6 +25,11 @@ struct KopfstimmeApp: App {
         WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
                 .font(.sans())
+                #if os(iOS)
+                // iOS übernimmt die AccentColor aus dem Asset-Katalog nicht überall (Formular-Knöpfe, Links, Diktat-
+                // Pegel blieben Systemblau) – Tönung deshalb ausdrücklich setzen; sie erreicht auch alle Sheets.
+                .tint(Paper.accent)
+                #endif
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)

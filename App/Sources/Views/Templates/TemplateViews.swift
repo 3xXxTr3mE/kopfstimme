@@ -128,7 +128,7 @@ struct TemplateManagerView: View {
                             Button("Kopieren", systemImage: "plus.square.on.square") {
                                 editing = store.makeCopy(of: template)
                             }
-                            .tint(.accentColor)
+                            .tint(Paper.accent)
                         }
                 }
             }

@@ -345,8 +345,10 @@ struct TextListView: View {
             } description: {
                 Text("Fang einfach an – tippen oder sprechen. Ordnen und Feinschliff machen wir zusammen.")
             } actions: {
-                Button("Neuer Text") { createText() }
-                    .buttonStyle(.borderedProminent)
+                Button { createText() } label: {
+                    Text("Neuer Text").foregroundStyle(Color("OnAccent"))
+                }
+                .buttonStyle(.borderedProminent)
                 Button("Aus Vorlage …") { picksTemplate = true }
             }
         }

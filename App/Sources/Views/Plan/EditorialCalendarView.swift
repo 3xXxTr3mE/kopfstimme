@@ -358,8 +358,11 @@ struct EditorialCalendarView: View {
                         entryButton(entry)
                     }
                 }
+                .paperRow()
             }
         }
+        // Papier wie die Monatsansicht – sonst sprang der Grund beim Umschalten auf kaltes Systemgrau.
+        .paperFormBackground()
         .overlay {
             if days.isEmpty {
                 ContentUnavailableView {
@@ -556,7 +559,7 @@ private struct DayCell: View {
                 .frame(minWidth: 28, minHeight: 28)
                 .background {
                     if isToday {
-                        Circle().fill(Color.accentColor)
+                        Circle().fill(Paper.accent)
                     }
                 }
             HStack(spacing: 3) {
@@ -578,7 +581,7 @@ private struct DayCell: View {
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 // Hohe Zellen (breite Ansicht) bekommen eine zarte Fläche, damit das Raster als Raster lesbar ist.
-                .fill(isSelected ? Color.accentColor.opacity(0.15)
+                .fill(isSelected ? Paper.accent.opacity(0.15)
                       : minHeight > 48 ? Color.secondary.opacity(0.06) : Color.clear)
         }
         .overlay {

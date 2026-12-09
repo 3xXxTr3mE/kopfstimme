@@ -22,7 +22,7 @@ struct ExtractionSummary: View {
                 if let moment = draft.personalMoment.nonEmpty {
                     HStack(alignment: .top, spacing: 10) {
                         RoundedRectangle(cornerRadius: 1.5)
-                            .fill(Color.accentColor.opacity(0.6))
+                            .fill(Paper.accent.opacity(0.6))
                             .frame(width: 3)
                             .accessibilityHidden(true)
                         Text("„\(moment.trimmed)“")

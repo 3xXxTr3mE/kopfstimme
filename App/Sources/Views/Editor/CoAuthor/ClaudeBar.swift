@@ -41,6 +41,9 @@ struct ClaudeBar: View {
             }
         }
         .animation(reduceMotion ? nil : .snappy, value: pipeline.isRunning)
+        // Wie eine Tab-Leiste: Die Leiste hat eine feste Zone über dem Text (`aiBarHeight`) und wächst nicht mit
+        // jeder Schriftgröße – sonst liefen die Beschriftungen ineinander. Große Ansicht per Langdruck.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     // MARK: Teile
@@ -49,6 +52,8 @@ struct ClaudeBar: View {
         Button(action: onDictate) {
             Image(systemName: "mic.fill")
                 .font(.sans(.title3, weight: .semibold))
+                // „OnAccent“: hell weiß, dunkel schwarz – Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,4:1.
+                .foregroundStyle(Color("OnAccent"))
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.glassProminent)
@@ -110,6 +115,9 @@ struct ClaudeBar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Paper.ink)
+        .accessibilityShowsLargeContentViewer {
+            Label(title, systemImage: systemImage)
+        }
         .accessibilityLabel(title)
         .accessibilityHint(hint)
         .help(hint)

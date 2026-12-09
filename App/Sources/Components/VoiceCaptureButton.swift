@@ -225,7 +225,7 @@ struct VoiceCaptureSheet: View {
         }
         .buttonStyle(.glassProminent)
         .buttonBorderShape(.circle)
-        .tint(recorder.isRecording ? .red : .accentColor)
+        .tint(recorder.isRecording ? .red : Paper.accent)
         .disabled(recorder.isBusy || isTidying)
         .accessibilityLabel(recorder.isRecording ? "Aufnahme stoppen" : "Aufnahme starten")
     }
@@ -292,7 +292,7 @@ struct VoiceLevelBars: View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(levels.indices, id: \.self) { index in
                 Capsule()
-                    .fill(isActive ? Color.accentColor : Color.secondary.opacity(0.35))
+                    .fill(isActive ? Paper.accent : Color.secondary.opacity(0.35))
                     // Reduce Motion: ruhige, gleich hohe Balken statt zappelndem Pegel.
                     .frame(width: 3, height: reduceMotion ? (isActive ? 14 : 4) : max(4, CGFloat(levels[index]) * 36))
             }

@@ -209,6 +209,7 @@ struct NotesPanel: View {
         Button(action: onWrite) {
             Label("Ganz schreiben", systemImage: "wand.and.sparkles")
                 .lineLimit(1)
+                .foregroundStyle(Color("OnAccent"))
         }
         .buttonStyle(.borderedProminent)
         .help("Claude schreibt aus deinen Notizen einen ersten Text (⌘↩)")

@@ -94,7 +94,7 @@ private struct VersionRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: version.symbol)
-                .foregroundStyle(version.kind == .ai ? Color.accentColor : .secondary)
+                .foregroundStyle(version.kind == .ai ? Paper.accent : .secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(version.label)

@@ -62,6 +62,8 @@ struct SettingsView: View {
         .frame(width: 600)
         #else
         Form {
+            // Group verteilt den Zeilenhintergrund auf alle Abschnitte – Papierkarten wie in Prüfen/Veröffentlichen.
+            Group {
             Section {
                 NavigationLink {
                     StyleView()
@@ -89,6 +91,8 @@ struct SettingsView: View {
             }
             costSection
             aboutSection
+            }
+            .paperRow()
         }
         .formStyle(.grouped)
         .navigationTitle("Einstellungen")
