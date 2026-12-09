@@ -226,7 +226,7 @@ struct TextListView: View {
     private func row(for draft: Draft, tagged: Bool, compact: Bool) -> some View {
         Group {
             if tagged {
-                TextRow(draft: draft, compact: compact)
+                TextRow(draft: draft, compact: compact, isSelected: selection?.wrappedValue == draft.id)
             } else {
                 // Über `pushedDraft` statt `NavigationLink(value:)`: So weiß die App, welcher Text offen ist,
                 // und öffnet ihn nach dem Auf-/Zuklappen des Duo in der anderen Ansicht wieder.
@@ -644,10 +644,20 @@ struct TextRow: View {
     let draft: Draft
     /// Notizen: kompakter, ohne Vorschau.
     var compact = false
+    /// In der Seitenleiste ausgewählt.
+    var isSelected = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Ausgewählt in aktiver Liste (Mac: Akzentfläche) – dann Systemfarben statt Tinte, sonst dunkel auf Braun.
+    /// Ausgewählte Zeile auf dem Mac: Systemfarben statt Tinte – die passen sich der Auswahlfläche an
+    /// (weiß auf Braun in aktiver Liste, dunkel auf Grau in inaktiver). `backgroundProminence` allein meldet das
+    /// in der Seitenleiste nicht zuverlässig.
     @Environment(\.backgroundProminence) private var backgroundProminence
-    private var onAccent: Bool { backgroundProminence == .increased }
+    private var onAccent: Bool {
+        #if os(macOS)
+        isSelected || backgroundProminence == .increased
+        #else
+        backgroundProminence == .increased
+        #endif
+    }
 
     var body: some View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
