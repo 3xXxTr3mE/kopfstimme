@@ -25,11 +25,8 @@ struct KopfstimmeApp: App {
         WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
                 .font(.sans())
-                #if os(iOS)
-                // Die AccentColor aus dem Asset-Katalog kommt unter iOS 27 nicht an (Schreibmarke, Links,
-                // Knöpfe und „Heute“ im Kalender standen in Systemblau) – Braun deshalb ausdrücklich setzen.
-                .tint(Paper.accent)
-                #endif
+                // Akzent des gewählten Themes als Tint (siehe `ThemeStore`).
+                .paperThemed()
                 #if os(macOS)
                 // AppKit-Knöpfe übernehmen die Umgebungsschrift nicht – sonst stünden sie in SF.
                 .buttonStyle(.hausschrift)
@@ -71,6 +68,7 @@ struct KopfstimmeApp: App {
             // Feste Größe wie bei Mac-Einstellungsfenstern üblich – die Tabs setzt `SettingsView` selbst.
             SettingsView()
                 .font(.sans())
+                .paperThemed()
                 .buttonStyle(.hausschrift)
                 .environment(appModel)
                 .modelContainer(container)

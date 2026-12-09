@@ -114,6 +114,11 @@ struct EditorView: View {
         .onChange(of: pipeline.isWriting) { _, writing in
             if !writing { loadEditorText() }
         }
+        // Der formatierte Text hält die Akzentfarben fest – bei einem Theme-Wechsel nur die Attribute neu setzen
+        // (`transform(updating:)` hält Schreibmarke und Auswahl).
+        .onChange(of: ThemeStore.shared.revision) {
+            styledText.transform(updating: &selection) { MarkdownHighlighter.apply(to: &$0) }
+        }
         .onDisappear { restyleTask?.cancel() }
         // Nur echte Bewegungen zählen: Das Zurücksetzen beim Laden (Übernehmen, Rückgängig, Sync) ergibt wieder
         // die Standard-Auswahl und lässt den Fokus beim ganzen Text.

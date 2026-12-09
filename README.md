@@ -179,7 +179,7 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | Argument | Wirkung |
 | --- | --- |
 | `-demo YES` | Beispieltexte aller Reifestufen im Arbeitsspeicher, Onboarding/Einwilligung übersprungen; startet im zuletzt bearbeiteten Text |
-| `-demoSection texts\|calendar\|comments\|settings\|voice` | Start in der Liste „Texte“ bzw. im Redaktionsplan, Kommentar-Blatt (Beispielkommentare, ohne Netz), Einstellungen oder Einstellungen → Deine Stimme |
+| `-demoSection texts\|calendar\|comments\|settings\|voice\|appearance` | Start in der Liste „Texte“ bzw. im Redaktionsplan, Kommentar-Blatt (Beispielkommentare, ohne Netz), Einstellungen, Einstellungen → Deine Stimme oder Einstellungen → Darstellung (Mac: Reiter „Darstellung“) |
 | `-demoOpen YES` | öffnet den Beispieltext im Feinschliff |
 | `-demoOpenTitle "…"` | mit `-demoOpen`: Text mit diesem Titel bzw. Thema öffnen |
 | `-demoReview YES` | mit `-demoOpen`: „Prüfen“ gleich offen (iPhone Blatt, iPad/Mac Rand, Duo links) |
@@ -198,6 +198,8 @@ Startargumente für Simulator, Screenshots und Layout-Tests:
 | `-demoFocus YES` | Schreibmarke in der Schreibfläche (iPhone/iPad; z. B. Platzhalter und Schreibmarke im leeren Text prüfen) |
 | `-demoNotesFocus YES` | mit `-demoNotes`/`-demoDump`: Schreibmarke im Gedanken-Feld der Notizen (Platzverteilung Notizen/Schreibfläche bei offener Tastatur) |
 | `-demoAppearance light\|dark` | Hell- bzw. Dunkelmodus nur für die App (z. B. Mac-Screenshots, ohne das System umzustellen) |
+| `-demoTheme papier\|weiss\|stein` | Grund der Darstellung (Theme), wird nicht gespeichert |
+| `-demoAccent braun\|blau\|gruen\|bordeaux\|pflaume\|graphit` | Akzentfarbe, wird nicht gespeichert – mit `-demoTheme` jede Kombination prüfen (`Design/Themes`) |
 | `-duoDebug YES` | zeigt den gemessenen Falz an |
 
 ```bash

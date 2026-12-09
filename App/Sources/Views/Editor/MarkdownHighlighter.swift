@@ -4,6 +4,7 @@ import KopfstimmeKit
 /// Formatierte Darstellung für den Editor. Ändert ausschließlich Attribute, nie Zeichen:
 /// Der Text bleibt exakt der Markdown-String, die Bereiche kommen aus `MarkdownSpans` (KopfstimmeKit).
 /// Markdown-Zeichen bleiben sichtbar, nur gedämpft und im leichten Schnitt – so springen Cursor, Auswahl und Zeilenhöhe nie.
+@MainActor
 enum MarkdownHighlighter {
     /// Setzt alle Attribute zurück und vergibt sie aus dem Klartext neu.
     /// Ändert den Text an Ort und Stelle (wichtig für `transform(updating:)`, das so Cursor und Auswahl hält).

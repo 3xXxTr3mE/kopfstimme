@@ -3,28 +3,34 @@ import SwiftUI
 /// Farben und Schriften der Schreibfläche („Papier“, siehe docs/KONZEPT-SCHREIBFLAECHE.md → Design).
 /// Inhalte sind Papier, Liquid Glass bleibt der Steuerungsebene vorbehalten.
 enum Paper {
+    // Farben kommen aus dem aktiven Theme (`ThemeStore`, Grund × Akzent, siehe Theme.swift und Design/Themes).
+    // Wer sie in `body` liest, wird bei einem Theme-Wechsel automatisch neu gezeichnet.
+
     // MARK: Flächen
     /// Grund der Schreibfläche und Liste.
-    static let ground = dynamic(light: 0xF7F3EA, dark: 0x1C1916)
+    @MainActor static var ground: Color { ThemeStore.shared.colors.ground }
     /// Karten, Zeilen, Blätter.
-    static let card = dynamic(light: 0xFFFAF0, dark: 0x26221E)
+    @MainActor static var card: Color { ThemeStore.shared.colors.card }
     /// Seitenleiste/Rand auf iPad und Mac.
-    static let margin = dynamic(light: 0xEFE7D8, dark: 0x211D19)
+    @MainActor static var margin: Color { ThemeStore.shared.colors.margin }
     /// Trennlinien und Kartenränder.
-    static let line = dynamic(light: 0xE6DCCB, dark: 0x3A332C)
+    @MainActor static var line: Color { ThemeStore.shared.colors.line }
 
     // MARK: Text
-    static let ink = dynamic(light: 0x2A2520, dark: 0xEDE6DA)
-    static let inkSecondary = dynamic(light: 0x6F6252, dark: 0xB3A794)
-    /// Akzent (Braun) – identisch mit der AccentColor im Asset-Katalog.
-    static let accent = dynamic(light: 0x8A5A2B, dark: 0xD09B66)
-    static let accentDeep = dynamic(light: 0x5E3C1B, dark: 0xE8BE90)
+    @MainActor static var ink: Color { ThemeStore.shared.colors.ink }
+    @MainActor static var inkSecondary: Color { ThemeStore.shared.colors.inkSecondary }
+    /// Akzentfarbe des Themes (Standard Tintenbraun).
+    @MainActor static var accent: Color { ThemeStore.shared.colors.accent }
+    @MainActor static var accentDeep: Color { ThemeStore.shared.colors.accentDeep }
+    /// Schrift und Symbole auf gefüllten Akzentflächen – je Akzent und Modus Weiß oder Fast-Schwarz,
+    /// was mehr Kontrast bringt (mindestens 4,5:1, geprüft in Design/Themes/gen.py).
+    @MainActor static var onAccent: Color { ThemeStore.shared.colors.onAccent }
 
     // MARK: Vorschläge (Bleistift)
     /// Hinterlegung für eingefügten Text.
-    static let inserted = dynamic(light: 0xEAD9B8, dark: 0x5A4426)
+    @MainActor static var inserted: Color { ThemeStore.shared.colors.inserted }
     /// Farbe für entfernten (durchgestrichenen) Text.
-    static let removed = dynamic(light: 0xB5523B, dark: 0xE08A72)
+    @MainActor static var removed: Color { ThemeStore.shared.colors.removed }
 
     // MARK: Schrift
     /// Hausschrift Alegreya (siehe `Hausschrift.swift`). Dein Text steht in der Serife,
@@ -40,33 +46,7 @@ enum Paper {
 
     /// Radius von Karten und Zeilen.
     static let cornerRadius: CGFloat = 14
-
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        #if os(macOS)
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .init(hex: dark) : .init(hex: light)
-        })
-        #else
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(hex: dark) : .init(hex: light) })
-        #endif
-    }
 }
-
-#if os(macOS)
-private extension NSColor {
-    convenience init(hex: UInt32) {
-        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-}
-#else
-private extension UIColor {
-    convenience init(hex: UInt32) {
-        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-}
-#endif
 
 extension View {
     /// Karten-Look der Schreibfläche: Papierkarte mit feinem Rand.

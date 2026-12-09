@@ -8,19 +8,20 @@ import SwiftUI
 /// den Knopf an den eigentlichen Stil weiter – Aussehen, Rolle, Standardknopf (⏎) und Symbolleisten-Darstellung
 /// bleiben die des Systems. Auf iOS greift die Umgebungsschrift ohnehin; dort ist der Stil wirkungsgleich.
 ///
-/// Auf gefüllten Akzentflächen (`.hausschriftProminent`) steht die Beschriftung in `OnAccent`: weiß im Hellmodus,
-/// schwarz im Dunkelmodus – Weiß auf dem hellen Braun des Dunkelmodus käme nur auf etwa 2,4:1.
+/// Auf gefüllten Akzentflächen (`.hausschriftProminent`) steht die Beschriftung in `Paper.onAccent`: je Akzent und
+/// Modus Weiß oder Fast-Schwarz – Weiß auf den hellen Akzenten des Dunkelmodus käme nur auf etwa 2,4:1.
 struct HausschriftButtonStyle<Base: PrimitiveButtonStyle>: PrimitiveButtonStyle {
     let base: Base
-    var labelColor: Color? = nil
+    /// Beschriftung in `Paper.onAccent` (gefüllte Akzentfläche). Die Farbe liest erst die Ansicht – so folgt sie dem Theme.
+    var onAccent = false
 
     @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
         #if os(macOS)
-        HausschriftButton(configuration: configuration, base: base, labelColor: labelColor)
+        HausschriftButton(configuration: configuration, base: base, onAccent: onAccent)
         #else
-        if labelColor != nil {
-            HausschriftButton(configuration: configuration, base: base, labelColor: labelColor)
+        if onAccent {
+            HausschriftButton(configuration: configuration, base: base, onAccent: onAccent)
         } else {
             base.makeBody(configuration: configuration)
         }
@@ -31,13 +32,13 @@ struct HausschriftButtonStyle<Base: PrimitiveButtonStyle>: PrimitiveButtonStyle 
 private struct HausschriftButton<Base: PrimitiveButtonStyle>: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let base: Base
-    let labelColor: Color?
+    let onAccent: Bool
     @Environment(\.font) private var font
 
     var body: some View {
         Button(role: configuration.role, action: configuration.trigger) {
-            if let labelColor {
-                configuration.label.font(font ?? .sans()).foregroundStyle(labelColor)
+            if onAccent {
+                configuration.label.font(font ?? .sans()).foregroundStyle(Paper.onAccent)
             } else {
                 configuration.label.font(font ?? .sans())
             }
@@ -58,5 +59,5 @@ extension PrimitiveButtonStyle where Self == HausschriftButtonStyle<BorderedButt
 
 extension PrimitiveButtonStyle where Self == HausschriftButtonStyle<BorderedProminentButtonStyle> {
     /// `.borderedProminent` in der Hausschrift.
-    static var hausschriftProminent: Self { .init(base: .borderedProminent, labelColor: Color("OnAccent")) }
+    static var hausschriftProminent: Self { .init(base: .borderedProminent, onAccent: true) }
 }

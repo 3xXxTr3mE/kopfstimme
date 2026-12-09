@@ -14,6 +14,9 @@ enum SettingsKey {
     static let planReminderMinutes = "planReminderMinutes"
     /// Zusätzlich Bescheid geben, wenn ein in WordPress geplanter Post erscheinen sollte.
     static let planPublishReminders = "planPublishRemindersEnabled"
+    /// Darstellung: Grund (`ThemeGround`) und Akzent (`ThemeAccent`), je Gerät.
+    static let themeGround = "themeGround"
+    static let themeAccent = "themeAccent"
 
     static var storedAuthorProfile: AuthorProfile? {
         get {

@@ -142,7 +142,7 @@ struct SuggestionReviewView: View {
 
         /// Absatz wie im Editor gesetzt (Markdown-Zeichen gedämpft, Schnitte, Überschriften, Links, Code), darüber die
         /// Bleistift-Spuren: eingefügt hinterlegt, entfernt durchgestrichen in Rot – die gehen der Editor-Farbe vor.
-        func attributed(rejected: Set<Int>) -> AttributedString {
+        @MainActor func attributed(rejected: Set<Int>) -> AttributedString {
             var plain = ""
             var marks: [(location: Int, length: Int, kind: Mark)] = []
             func add(_ text: String, _ kind: Mark? = nil) {

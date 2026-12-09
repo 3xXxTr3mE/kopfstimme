@@ -348,7 +348,7 @@ struct TextListView: View {
                     .font(.sans(.callout))
             } actions: {
                 Button { createText() } label: {
-                    Text("Neuer Text").foregroundStyle(Color("OnAccent"))
+                    Text("Neuer Text").foregroundStyle(Paper.onAccent)
                 }
                 .buttonStyle(.hausschriftProminent)
                 Button("Aus Vorlage …") { picksTemplate = true }

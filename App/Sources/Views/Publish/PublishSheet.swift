@@ -308,7 +308,7 @@ struct PublishForm: View {
                     confirmUpdateLive = true
                 } label: {
                     Text("Änderungen übernehmen …").frame(maxWidth: .infinity)
-                        .foregroundStyle(Color("OnAccent"))
+                        .foregroundStyle(Paper.onAccent)
                 }
                 .buttonStyle(.hausschriftProminent)
                 .controlSize(.large)
@@ -336,7 +336,7 @@ struct PublishForm: View {
                 } label: {
                     // „OnAccent“: Weiß auf dem hellen Dunkelmodus-Akzent hätte nur ~2,4:1.
                     Text("Veröffentlichen …").frame(maxWidth: .infinity)
-                        .foregroundStyle(Color("OnAccent"))
+                        .foregroundStyle(Paper.onAccent)
                 }
                 .buttonStyle(.hausschriftProminent)
                 .controlSize(.large)
