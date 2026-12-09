@@ -272,8 +272,10 @@ struct EditorView: View {
             Text(title)
                 .font(Paper.title)
                 .foregroundStyle(Paper.ink)
+                // Fluchtet mit dem Text darunter: TextEditor setzt Zeilen 5 pt eingerückt (lineFragmentPadding).
+                .padding(.horizontal, 5)
                 .frame(maxWidth: 620, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
@@ -311,37 +313,29 @@ struct EditorView: View {
     /// Bearbeitbarer Text in Papier-Optik – Serifenschrift, ruhige Zeilenhöhe, Lesebreite max. 620 pt.
     /// Gesperrt, solange Claude an einem Vorschlag arbeitet oder einer offen ist (sonst passte er nicht mehr).
     private var editor: some View {
-        TextEditor(text: $styledText, selection: $selection)
-            .onChange(of: styledText) { editorTextChanged() }
-            .focused($editorFocused)
-            // Label direkt am Editor – nicht am Container samt Sperr-Hinweis.
-            .accessibilityLabel("Text des Blogposts")
-            .font(Paper.body())
-            .foregroundStyle(Paper.ink)
-            .lineSpacing(8)
-            .scrollContentBackground(.hidden)
-            .contentMargins(.top, 12, for: .scrollContent)
-            #if os(macOS)
-            // NSTextView ignoriert den oberen Content-Rand – sonst klebt die erste Zeile an der Symbolleiste.
-            .safeAreaPadding(.top, 16)
-            #endif
-            .contentMargins(.bottom, 24, for: .scrollContent)
-            .frame(maxWidth: 620)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                if draft.markdown.nonEmpty == nil {
-                    Text("Fang einfach an – oder sprich.")
-                        .font(Paper.body())
-                        .foregroundStyle(Paper.inkSecondary.opacity(0.8))
-                        .frame(maxWidth: 620, alignment: .leading)
-                        .padding(.horizontal, 21)
-                        .padding(.top, Self.placeholderTop)
-                        .frame(maxWidth: .infinity)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+        ZStack {
+            // Platzhalter als zweiter, gleich gesetzter TextEditor dahinter: gleiche Einzüge, Zeilenhöhe und Schrift
+            // (auch bei Dynamic Type) – die erste Zeile steht exakt dort, wo die Schreibmarke blinkt und Getipptes
+            // erscheint. Ein Text-Overlay mit festen Abständen lief bei jedem Schrift- oder Größenwechsel auseinander.
+            if draft.markdown.nonEmpty == nil {
+                paperTextLayout(TextEditor(text: .constant(Self.placeholderText)))
+                    .foregroundStyle(Paper.inkSecondary.opacity(0.8))
+                    .scrollDisabled(true)
+                    .scrollIndicators(.never)
+                    // Nie Erstantwortender: sonst landen Tastendrücke im Platzhalter statt im Text.
+                    .disabled(true)
+                    .focusable(false)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
+            paperTextLayout(TextEditor(text: $styledText, selection: $selection))
+                .onChange(of: styledText) { editorTextChanged() }
+                .focused($editorFocused)
+                // Label direkt am Editor – nicht am Container samt Sperr-Hinweis.
+                .accessibilityLabel("Text des Blogposts")
+                .accessibilityHint(draft.markdown.nonEmpty == nil ? Self.placeholderText : "")
+                .foregroundStyle(Paper.ink)
+        }
             // Weicher Auslauf am unteren Rand statt einer Kante mitten durch die Zeile.
             .mask {
                 VStack(spacing: 0) {
@@ -375,11 +369,26 @@ struct EditorView: View {
             }
     }
 
-    #if os(macOS)
-    private static let placeholderTop: CGFloat = 28
-    #else
-    private static let placeholderTop: CGFloat = 20
-    #endif
+    private static let placeholderText = "Fang einfach an – oder sprich."
+
+    /// Papier-Satz eines TextEditors: Serifenschrift, ruhige Zeilenhöhe, Lesebreite max. 620 pt.
+    /// Gilt für den Editor und seinen Platzhalter gleichermaßen, damit beide auf derselben Grundlinie stehen.
+    private func paperTextLayout(_ textEditor: some View) -> some View {
+        textEditor
+            .font(Paper.body())
+            .lineSpacing(8)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, 12, for: .scrollContent)
+            #if os(macOS)
+            // NSTextView ignoriert den oberen Content-Rand – sonst klebt die erste Zeile an der Symbolleiste.
+            .safeAreaPadding(.top, 16)
+            #endif
+            .contentMargins(.bottom, 24, for: .scrollContent)
+            .autohidingTextEditorScrollers()
+            .frame(maxWidth: 620)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 
     /// Markdown ohne ausgeblendete Titelzeile – ungetrimmt, damit Leerzeichen und Umbrüche bleiben, wie getippt.
     private var visibleMarkdown: String {
