@@ -88,7 +88,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: symbol)
                     .font(.system(size: 40, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Paper.accent)
                     .symbolRenderingMode(.hierarchical)
                     .accessibilityHidden(true)
                 Text(title)
@@ -134,7 +134,7 @@ struct OnboardingView: View {
                     }
                 } icon: {
                     Image(systemName: "checkmark.icloud")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Paper.accent)
                 }
                 Text(Self.preview(synced.markdown))
                     .font(.sans(.callout))

@@ -73,6 +73,7 @@ struct SocialTeaserSheet: View {
                     emptyState
                 }
             }
+            .paperFormBackground()
             .navigationTitle("Social-Teaser")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -92,6 +93,7 @@ struct SocialTeaserSheet: View {
                 }
             }
         }
+        .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 600, minHeight: 560, idealHeight: 720)
         #endif
@@ -115,13 +117,17 @@ struct SocialTeaserSheet: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Teaser für deinen Post", systemImage: "megaphone")
+            Label { Text("Teaser für deinen Post").font(.sans(.title2, weight: .bold)) }
+                icon: { Image(systemName: "megaphone") }
         } description: {
-            if canGenerate {
-                Text("Claude schreibt dir kurze Ankündigungen für Mastodon, Bluesky, Instagram und deinen Newsletter – in deinem Stil. Du kannst alles anpassen, bevor du es teilst.")
-            } else {
-                Text("Dafür braucht Kopfstimme deinen Claude-Key. Trag ihn in den Einstellungen ein.")
+            Group {
+                if canGenerate {
+                    Text("Claude schreibt dir kurze Ankündigungen für Mastodon, Bluesky, Instagram und deinen Newsletter – in deinem Stil. Du kannst alles anpassen, bevor du es teilst.")
+                } else {
+                    Text("Dafür braucht Kopfstimme deinen Claude-Key. Trag ihn in den Einstellungen ein.")
+                }
             }
+            .font(.sans(.body))
         } actions: {
             if isGenerating {
                 ProgressView("Schreibt Teaser…")
@@ -138,7 +144,7 @@ struct SocialTeaserSheet: View {
     // MARK: Teaser
 
     private func teaserForm(_ current: SocialTeasers) -> some View {
-        Form {
+        Form { Group {
             if isGenerating {
                 Section {
                     HStack {
@@ -161,7 +167,7 @@ struct SocialTeaserSheet: View {
                     Text("Erzeugt \(generatedAt.formatted(.relative(presentation: .named))). Gespeichert nur auf diesem Gerät.")
                 }
             }
-        }
+        }.paperRow() }
         .formStyle(.grouped)
         .disabled(isGenerating)
     }

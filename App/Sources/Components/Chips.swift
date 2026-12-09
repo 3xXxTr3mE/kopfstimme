@@ -41,7 +41,7 @@ struct MoodChips: View {
         if isSelected {
             button
                 .buttonStyle(.borderedProminent)
-                .tint(.accentColor)
+                .tint(Paper.accent)
         } else {
             button
                 .buttonStyle(.bordered)
@@ -71,7 +71,7 @@ struct StreamingIndicator: View {
         HStack(spacing: 8) {
             Image(systemName: "sparkles")
                 .symbolEffect(.pulse, isActive: !reduceMotion)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Paper.accent)
                 .accessibilityHidden(true)
             Text(text.isEmpty ? "Schreibt gerade…" : text)
                 .font(.sans(.footnote, weight: .medium))

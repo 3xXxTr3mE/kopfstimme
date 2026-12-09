@@ -23,6 +23,10 @@ struct PublishSheet: View {
         .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 600, idealHeight: 720)
+        #else
+        // iPad: Das Standard-Formblatt ließ zwischen Prüf-Chips und den drei Aktionsknöpfen kaum Platz für
+        // die Angaben – als Seite hat das Formular die volle Höhe. (iPhone: unverändert großes Blatt.)
+        .presentationSizing(.page)
         #endif
     }
 }

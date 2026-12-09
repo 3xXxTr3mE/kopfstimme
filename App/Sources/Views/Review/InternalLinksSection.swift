@@ -90,7 +90,7 @@ struct InternalLinksSection: View {
         var result = AttributedString(head)
         var bold = AttributedString(anchor)
         bold.inlinePresentationIntent = .stronglyEmphasized
-        bold.foregroundColor = .accentColor
+        bold.foregroundColor = Paper.accent
         result += bold
         result += AttributedString(String(tail))
         return result

@@ -19,14 +19,17 @@ struct HistoryView: View {
             Group {
                 if versions.isEmpty {
                     ContentUnavailableView {
-                        Label("Noch kein Verlauf", systemImage: "clock.arrow.circlepath")
+                        Label { Text("Noch kein Verlauf").font(.sans(.title2, weight: .bold)) }
+                            icon: { Image(systemName: "clock.arrow.circlepath") }
                     } description: {
                         Text("Vor jeder KI-Änderung und beim Schreiben sichert Kopfstimme deinen Text hier – nur auf diesem Gerät.")
+                            .font(.sans(.body))
                     }
                 } else {
                     list
                 }
             }
+            .paperFormBackground()
             .navigationTitle("Verlauf")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -45,6 +48,7 @@ struct HistoryView: View {
                 }
             }
         }
+        .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 480, idealHeight: 620)
         #endif
@@ -63,6 +67,7 @@ struct HistoryView: View {
             } footer: {
                 Text("Höchstens \(DraftHistoryStore.limit) Fassungen je Entwurf, nur auf diesem Gerät gespeichert.")
             }
+            .paperRow()
         }
     }
 
@@ -94,7 +99,7 @@ private struct VersionRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: version.symbol)
-                .foregroundStyle(version.kind == .ai ? Color.accentColor : .secondary)
+                .foregroundStyle(version.kind == .ai ? Paper.accent : .secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(version.label)

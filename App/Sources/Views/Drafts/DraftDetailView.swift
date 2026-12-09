@@ -95,6 +95,7 @@ struct DraftDetailView: View {
             }
             #if DEBUG
             .task(id: draft.id) { seedCoAuthorDemo(pipeline) }
+            .task(id: draft.id) { await openDemoSheet() }
             #endif
             .onAppear {
                 rootSelection.inspectorDraftID = draft.id
@@ -314,6 +315,19 @@ struct DraftDetailView: View {
               let demo = DemoData.coAuthorDemo(for: draft.markdown) else { return }
         pipeline.seedDemo(suggestion: demo.suggestion, continuation: demo.continuation, questions: demo.questions)
         if DemoData.showsDictation { dictation = DictationRequest(question: demo.questions.first, focus: .whole) }
+    }
+
+    /// `-demoSheet history|teaser|template`: Blatt aus dem Mehr-Menü gleich offen (Layout-Prüfung ohne Tippen).
+    private func openDemoSheet() async {
+        guard DemoData.opensDraft, DemoData.isOpenTarget(draft),
+              let sheet = UserDefaults.standard.string(forKey: "demoSheet") else { return }
+        try? await Task.sleep(for: .milliseconds(500))
+        switch sheet {
+        case "history": showHistory = true
+        case "teaser": showsSocialTeasers = true
+        case "template": savesAsTemplate = true
+        default: break
+        }
     }
     #endif
 

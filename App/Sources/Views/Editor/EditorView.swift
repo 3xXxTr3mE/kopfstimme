@@ -516,7 +516,7 @@ struct EditorView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Paper.accent)
                     .accessibilityHint(pipeline.isRedoAvailable ? "Holt Claudes Fassung zurück"
                                                                 : "Stellt die vorherige Fassung wieder her")
                     .help(pipeline.isRedoAvailable ? "Claudes Fassung zurückholen" : "Vorherige Fassung wiederherstellen")

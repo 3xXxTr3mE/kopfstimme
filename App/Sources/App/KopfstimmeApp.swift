@@ -25,11 +25,19 @@ struct KopfstimmeApp: App {
         WindowGroup(id: KopfstimmeApp.mainWindowID) {
             RootView()
                 .font(.sans())
+                #if os(iOS)
+                // Die AccentColor aus dem Asset-Katalog kommt unter iOS 27 nicht an (Schreibmarke, Links,
+                // Knöpfe und „Heute“ im Kalender standen in Systemblau) – Braun deshalb ausdrücklich setzen.
+                .tint(Paper.accent)
+                #endif
                 .quickCaptureSheet()
                 .environment(appModel)
                 .environment(quickCapture)
                 #if DEBUG
                 .preferredColorScheme(DemoData.appearance.flatMap { $0 == "dark" ? .dark : $0 == "light" ? .light : nil })
+                #endif
+                #if DEBUG && os(iOS)
+                .task { await DemoLayoutProbe.apply() }
                 #endif
         }
         .modelContainer(container)

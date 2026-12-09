@@ -91,6 +91,9 @@ struct ClaudeBar: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .glassEffect(.regular.interactive(), in: .capsule)
+        // Steuerleiste wie System-Leisten: wächst nur bis xxxLarge mit (sonst stießen die Beschriftungen
+        // aneinander und die Leiste lief aus dem Bild); größer zeigt Langdruck den großen Inhalt.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func barButton(_ title: String, systemImage: String, hint: String,
@@ -105,11 +108,15 @@ struct ClaudeBar: View {
                     .lineLimit(1)
                     .fixedSize()
             }
+            .padding(.horizontal, 2)
             .frame(minWidth: isCompact ? 54 : 62, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(Paper.ink)
+        .accessibilityShowsLargeContentViewer {
+            Label(title, systemImage: systemImage)
+        }
         .accessibilityLabel(title)
         .accessibilityHint(hint)
         .help(hint)

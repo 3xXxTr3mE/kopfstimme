@@ -24,14 +24,23 @@ struct StyleView: View {
 
     var body: some View {
         Form {
-            learnSection
-            if let dossier {
-                dossierSection(dossier)
-                learningsSection(dossier)
+            Group {
+                learnSection
+                if let dossier {
+                    dossierSection(dossier)
+                    learningsSection(dossier)
+                }
+                examplesSection
             }
-            examplesSection
+            #if os(iOS)
+            .paperRow()
+            #endif
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        // Wie die Einstellungen davor auf Papier – sonst wechselt der Grund beim Öffnen auf Systemgrau.
+        .paperFormBackground()
+        #endif
         .readableFormWidth(780)
         .navigationTitle("Deine Stimme")
         .onAppear {

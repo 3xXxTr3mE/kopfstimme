@@ -143,12 +143,12 @@ struct PlainTextEditor: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             TextEditor(text: $text)
-                .font(monospaced ? .callout.monospaced() : .body)
+                .font(monospaced ? .callout.monospaced() : .sans(.body))
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: minHeight)
             if text.isEmpty {
                 Text(placeholder)
-                    .font(monospaced ? .callout.monospaced() : .body)
+                    .font(monospaced ? .callout.monospaced() : .sans(.body))
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 5)
                     #if os(iOS)

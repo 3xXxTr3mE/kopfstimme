@@ -28,6 +28,8 @@ import KopfstimmeKit
 /// - `-demoContinue YES` – mit `-demoOpen`: Weiter-Vorschlag als Karte am Textende.
 /// - `-demoDictation YES` – mit `-demoOpen`: Diktat-Blatt mit Beispieltext (ohne Mikrofon), als Antwort auf eine Frage,
 ///   wenn zusätzlich `-demoQuestions YES` gesetzt ist.
+/// - `-demoSheet history|teaser|template` – mit `-demoOpen`: Verlauf, Social-Teaser bzw. „Als Vorlage speichern“ offen.
+/// - `-demoFocus YES` – Schreibmarke in der Schreibfläche (iPhone/iPad, siehe `DemoLayoutProbe`).
 /// - `-duoDebug YES` – zeigt den gemessenen Falz des iPhone Duo an (siehe `DuoLayout.swift`).
 enum DemoData {
     #if DEBUG
