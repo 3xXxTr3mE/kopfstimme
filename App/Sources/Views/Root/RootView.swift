@@ -259,7 +259,7 @@ struct SplitRootView: View {
                 // Wie ein aufgeschlagenes Buch: links Liste (bzw. Details), rechts der Text – die Grenze
                 // liegt genau auf dem Falz. Bewusst ohne NavigationSplitView: Die legt auf iPhone-Hardware
                 // ihre Spalten nicht auf den Falz und überlagert bzw. quetscht den Text.
-                FoldSplitPanes(minimum: 280) {
+                FoldSplitPanes(minimum: 280, firstFill: Paper.margin, secondFill: Paper.ground) {
                     leadingPane
                 } second: {
                     trailingPane
@@ -271,8 +271,6 @@ struct SplitRootView: View {
                     }
                 }
                 .environment(\.showsInspectorBesideDraft, true)
-                // Falz-Band zwischen beiden Seiten in Papier statt Systemweiß – sonst stand dort ein heller Streifen.
-                .background(Paper.margin.ignoresSafeArea())
                 .onChange(of: selectedDraftID) { _, new in
                     if new == nil { rootSelection.showsInspector = false }
                 }

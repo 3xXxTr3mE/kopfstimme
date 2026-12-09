@@ -201,6 +201,10 @@ private struct HingeObserver: ViewModifier {
 struct FoldSplitPanes<First: View, Second: View, Single: View>: View {
     /// Mindestgröße jeder Seite entlang der Falzachse.
     var minimum: CGFloat = 200
+    /// Grundflächen beider Seiten. Sie reichen jeweils bis zur Falzmitte, damit die Farbnaht genau auf dem
+    /// Scharnier liegt – nicht am Rand des gemiedenen Bands (das läge sonst halb auf dem anderen Display).
+    var firstFill: Color? = nil
+    var secondFill: Color? = nil
     @ViewBuilder var first: First
     @ViewBuilder var second: Second
     @ViewBuilder var single: Single
@@ -216,11 +220,13 @@ struct FoldSplitPanes<First: View, Second: View, Single: View>: View {
                         first.frame(width: split.first)
                         second.frame(maxWidth: .infinity)
                     }
+                    .background { fills(split: split, vertical: true) }
                 } else {
                     VStack(spacing: split.gap) {
                         first.frame(height: split.first)
                         second.frame(maxHeight: .infinity)
                     }
+                    .background { fills(split: split, vertical: false) }
                 }
             } else {
                 single
@@ -228,6 +234,19 @@ struct FoldSplitPanes<First: View, Second: View, Single: View>: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onGlobalFrameChange($frame, tracksVerticalPosition: true)
+    }
+
+    @ViewBuilder
+    private func fills(split: (first: CGFloat, gap: CGFloat, second: CGFloat), vertical: Bool) -> some View {
+        if firstFill != nil || secondFill != nil {
+            let seam = split.first + split.gap / 2
+            let layout = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                (firstFill ?? .clear).frame(width: vertical ? seam : nil, height: vertical ? nil : seam)
+                (secondFill ?? .clear)
+            }
+            .ignoresSafeArea()
+        }
     }
 }
 

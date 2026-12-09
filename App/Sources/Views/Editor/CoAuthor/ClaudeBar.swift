@@ -36,7 +36,13 @@ struct ClaudeBar: View {
                     runningBar
                 } else {
                     micButton
-                    actions
+                    // Schmale Seite (z. B. rechte Falzseite des Duo): erst dichter, dann nur Symbole – nie breiter
+                    // als die Seite, sonst schob die Leiste den ganzen Text über den Rand.
+                    ViewThatFits(in: .horizontal) {
+                        actions(dense: isCompact, labels: true)
+                        actions(dense: true, labels: true)
+                        actions(dense: true, labels: false)
+                    }
                 }
             }
         }
@@ -65,32 +71,32 @@ struct ClaudeBar: View {
         .help("Sprechen – Claude baut es in deinen Text ein (⌥⌘D)")
     }
 
-    private var actions: some View {
+    private func actions(dense: Bool, labels: Bool) -> some View {
         let disabled = !isClaudeAvailable || !hasText || pipeline.locksText
-        return HStack(spacing: isCompact ? 0 : 2) {
-            HStack(spacing: isCompact ? 0 : 2) {
-            barButton("Ordnen", systemImage: "text.line.first.and.arrowtriangle.forward",
+        return HStack(spacing: dense ? 0 : 2) {
+            HStack(spacing: dense ? 0 : 2) {
+            barButton(dense: dense, labels: labels, "Ordnen", systemImage: "text.line.first.and.arrowtriangle.forward",
                       hint: "Reihenfolge, Absätze, Zwischenüberschriften – deine Worte bleiben") {
                 pipeline.organize(focus())
             }
-            barButton("Weiter", systemImage: "text.append",
+            barButton(dense: dense, labels: labels, "Weiter", systemImage: "text.append",
                       hint: "Ein, zwei Absätze an der Schreibmarke weiterschreiben") {
                 pipeline.continueWriting(focus())
             }
-            barButton(hiddenQuestionCount > 0 ? "Fragen (\(hiddenQuestionCount))" : "Fragen",
+            barButton(dense: dense, labels: labels, hiddenQuestionCount > 0 ? "Fragen (\(hiddenQuestionCount))" : "Fragen",
                       systemImage: "questionmark.bubble",
                       hint: hiddenQuestionCount > 0 ? "Claudes offene Fragen im Text zeigen"
                                                      : "Claude fragt nach, wo Erleben oder Details fehlen") {
                 if hiddenQuestionCount > 0 { onShowQuestions() } else { pipeline.askQuestions(focus()) }
             }
-            barButton("Polieren", systemImage: "sparkles",
+            barButton(dense: dense, labels: labels, "Polieren", systemImage: "sparkles",
                       hint: "Sprache glätten – Inhalt und Stimme bleiben") {
                 pipeline.polish(focus())
             }
             }
             .disabled(disabled)
             // Eigenständig gesperrt: „Ganz schreiben“ ist gerade bei leerem Text gefragt.
-            moreMenu
+            moreMenu(dense: dense, labels: labels)
                 .disabled(pipeline.locksText || (!canWriteWhole && (!isClaudeAvailable || !hasText)))
         }
         .padding(.horizontal, 6)
@@ -101,20 +107,22 @@ struct ClaudeBar: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func barButton(_ title: String, systemImage: String, hint: String,
+    private func barButton(dense: Bool, labels: Bool, _ title: String, systemImage: String, hint: String,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
                     .font(.sans(.body, weight: .medium))
                     .frame(height: 22)
-                Text(title)
-                    .font(.sans(.caption2, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
+                if labels {
+                    Text(title)
+                        .font(.sans(.caption2, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 2)
-            .frame(minWidth: isCompact ? 54 : 62, minHeight: 44)
+            .frame(minWidth: labels ? (dense ? 54 : 62) : 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -127,7 +135,7 @@ struct ClaudeBar: View {
         .help(hint)
     }
 
-    private var moreMenu: some View {
+    private func moreMenu(dense: Bool, labels: Bool) -> some View {
         Menu {
             Button("Ganz schreiben", systemImage: "wand.and.stars", action: onWriteWhole)
                 .disabled(!canWriteWhole)
@@ -142,9 +150,9 @@ struct ClaudeBar: View {
                 Image(systemName: "ellipsis")
                     .font(.sans(.body, weight: .medium))
                     .frame(height: 22)
-                Text("Mehr").font(.sans(.caption2, weight: .medium))
+                if labels { Text("Mehr").font(.sans(.caption2, weight: .medium)) }
             }
-            .frame(minWidth: isCompact ? 44 : 52, minHeight: 44)
+            .frame(minWidth: labels ? (dense ? 44 : 52) : 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
