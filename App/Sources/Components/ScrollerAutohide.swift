@@ -21,9 +21,8 @@ extension View {
 private struct ScrollerAutohide: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe { Probe() }
 
-    func updateNSView(_ nsView: Probe, context: Context) {
-        nsView.scheduleApply()
-    }
+    // Kein Aufruf aus updateNSView: das liefe bei jedem Tastendruck durch den ganzen Ansichtsbaum.
+    func updateNSView(_ nsView: Probe, context: Context) {}
 
     final class Probe: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -38,8 +37,18 @@ private struct ScrollerAutohide: NSViewRepresentable {
             scheduleApply()
         }
 
+        /// Zuletzt eingestelltes Feld – solange es noch im selben Fenster hängt, ist nichts mehr zu tun.
+        private weak var applied: NSScrollView?
+        private var isScheduled = false
+
         func scheduleApply() {
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            guard !isScheduled else { return }
+            if let applied, applied.window != nil, applied.window === window, applied.autohidesScrollers { return }
+            isScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                self?.isScheduled = false
+                self?.apply()
+            }
         }
 
         private func apply() {
@@ -56,8 +65,9 @@ private struct ScrollerAutohide: NSViewRepresentable {
             visit(root)
             // Das kleinste Feld um die Sonde (bei deckungsgleichen Feldern, etwa einem Platzhalter dahinter, alle).
             guard let smallest = hits.map(\.area).min() else { return }
-            for hit in hits where hit.area <= smallest + 1 && !hit.scroll.autohidesScrollers {
-                hit.scroll.autohidesScrollers = true
+            for hit in hits where hit.area <= smallest + 1 {
+                if !hit.scroll.autohidesScrollers { hit.scroll.autohidesScrollers = true }
+                applied = hit.scroll
             }
         }
     }
