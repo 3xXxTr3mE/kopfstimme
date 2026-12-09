@@ -26,8 +26,12 @@ struct TextDictationSheet: View {
 
     /// Halbe Höhe nur, wo sie reicht – entschieden nach der *gemessenen* Höhe statt nach Size Class (das
     /// Außendisplay des iPhone Duo meldet keine kompakte Höhe) und bei Bedienungshilfe-Größen immer ganz.
+    /// Einmal ganz, immer ganz: Die Wahl wechselt nur von halb nach ganz, nie zurück – sonst spränge das Blatt
+    /// mitten im Diktat, wenn sich die Fensterhöhe ändert (Drehen, Stage Manager, Falz).
+    @State private var fullHeightLatched = false
+
     private var needsFullHeight: Bool {
-        dynamicTypeSize.isAccessibilitySize || containerHeight < Self.fullHeightBelow
+        dynamicTypeSize.isAccessibilitySize || fullHeightLatched || containerHeight < Self.fullHeightBelow
     }
     @State private var recorder = VoiceRecorder()
     @State private var confirmDiscard = false
@@ -83,6 +87,9 @@ struct TextDictationSheet: View {
         }
         .background(Paper.ground)
         .presentationDetents(needsFullHeight ? [.large] : [.medium, .large])
+        .onChange(of: containerHeight, initial: true) { _, height in
+            if height < Self.fullHeightBelow, !fullHeightLatched { fullHeightLatched = true }
+        }
         .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 440, idealHeight: 520)

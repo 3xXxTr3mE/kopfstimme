@@ -31,9 +31,21 @@ struct DraftDetailView: View {
     /// Höhe, die für die Schreibfläche übrig bleibt.
     @State private var editorHeight: CGFloat = 600
 
-    /// Die Notizen haben den Fokus und lassen der Schreibfläche nur einen Streifen.
-    private var editorRecedes: Bool {
-        writingFocus == .notes && editorHeight < NotesLayout.editorReserve + 40
+    /// Die Notizen haben den Fokus und lassen der Schreibfläche nur einen Streifen. Mit Hysterese (siehe
+    /// `updateEditorRecedes`), damit die Fläche an der Schwelle nicht flackert, während Tastatur oder Fenster animieren.
+    @State private var editorRecedes = false
+
+    private func updateEditorRecedes() {
+        let threshold = NotesLayout.editorReserve + 40
+        let recedes: Bool
+        if writingFocus != .notes {
+            recedes = false
+        } else if editorRecedes {
+            recedes = editorHeight < threshold + 40   // erst bei deutlich mehr Platz wieder zeigen
+        } else {
+            recedes = editorHeight < threshold
+        }
+        if recedes != editorRecedes { editorRecedes = recedes }
     }
     /// Social-Teaser (Mastodon, Bluesky, Instagram, Newsletter) als Blatt.
     @State private var showsSocialTeasers = false
@@ -295,7 +307,7 @@ struct DraftDetailView: View {
                 // zurück – bis ganz auf null, ohne dass Leiste oder Text über die Notizen ragen.
                 .frame(minHeight: 0)
                 .clipped()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorHeight = $0; updateEditorRecedes() }
                 // Nur noch ein Streifen übrig (Notizfeld mit Tastatur): ganz ausblenden statt einer halben Leiste.
                 .opacity(editorRecedes ? 0 : 1)
                 .allowsHitTesting(!editorRecedes)
@@ -303,6 +315,7 @@ struct DraftDetailView: View {
         }
         .background(Paper.ground)
         .background { WritingFocusReader(focus: $writingFocus) }
+        .onChange(of: writingFocus) { updateEditorRecedes() }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom

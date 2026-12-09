@@ -51,7 +51,8 @@ struct NotesPanel: View {
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
                     .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                        // Nur die Inhaltshöhe – die Einschübe enthalten auf iOS die Tastatur und ließen die Höhe springen.
+                        geometry.contentSize.height
                     } action: { _, height in
                         if height > 0 { formContentHeight = height }
                     }
@@ -59,6 +60,21 @@ struct NotesPanel: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: formHeight)
                     .clipped()
+                    #if os(iOS)
+                    // Rückweg zur Schreibfläche: Solange ein Notizfeld die Tastatur hat, tritt der Text zurück.
+                    .scrollDismissesKeyboard(.interactively)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button("Zum Text", systemImage: "keyboard.chevron.compact.down") {
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                                to: nil, from: nil, for: nil)
+                            }
+                            .labelStyle(.titleAndIcon)
+                            .font(.sans(.body, weight: .medium))
+                        }
+                    }
+                    #endif
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if showsStartBanner {
@@ -73,7 +89,7 @@ struct NotesPanel: View {
         .task(id: draft.id) {
             // `-demoNotesFocus YES`: Schreibmarke ins Gedanken-Feld (Layout mit offener Tastatur prüfen).
             guard DemoData.focusesNotes, isExpanded else { return }
-            try? await Task.sleep(for: .milliseconds(1200))
+            guard (try? await Task.sleep(for: .milliseconds(1200))) != nil else { return }
             thoughtsFocused = true
         }
         #endif
