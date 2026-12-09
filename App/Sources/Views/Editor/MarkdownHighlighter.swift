@@ -101,6 +101,24 @@ enum MarkdownHighlighter {
         return text
     }
 
+    /// Reine Leseansichten (Bleistift, Karten im Text): genau die Darstellung des Editors – Markdown-Zeichen bleiben
+    /// gedämpft stehen, fett/kursiv in echten Serifen-Schnitten, Überschriften, Links, Code. Grundschrift und -farbe
+    /// setzt die Ansicht (`Paper.body()`, `Paper.ink`), wie beim `TextEditor`.
+    static func display(_ plain: String) -> AttributedString {
+        var text = AttributedString(plain)
+        apply(to: &text)
+        return text
+    }
+
+    /// Bereich in `text` zu einem UTF-16-Bereich von `plain` (die Zeichen von `text`).
+    static func range(in text: AttributedString, plain: String, location: Int, length: Int)
+        -> Range<AttributedString.Index>? {
+        let utf16 = plain.utf16
+        guard let lower = utf16.index(utf16.startIndex, offsetBy: location, limitedBy: utf16.endIndex),
+              let upper = utf16.index(lower, offsetBy: length, limitedBy: utf16.endIndex) else { return nil }
+        return Range(lower..<upper, in: text)
+    }
+
     /// Bereiche einer Art; `covers` prüft per Binärsuche, ob ein Abschnitt ganz in einem davon liegt.
     /// Bereiche einer Art dürfen sich überlappen (verschachtelte Betonung) – deshalb Vereinigung.
     private struct Coverage {

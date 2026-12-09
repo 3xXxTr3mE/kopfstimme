@@ -137,3 +137,77 @@ extension Hausschrift {
     }
 }
 #endif
+
+// MARK: Satzmaße
+
+extension Hausschrift {
+    /// Zeilenabstand deines Texts im Editor – Bleistift- und Kartenansicht setzen denselben, damit beim Wechsel
+    /// nichts springt.
+    static let bodyLineSpacing: CGFloat = 8
+
+    /// Abstand von der Titelzeile bis zur ersten Textzeile in Leseansichten (Bleistift, Karten) – gemessen so, dass
+    /// die erste Zeile dort steht, wo sie im Editor steht (Inhaltsrand plus Innenabstand des Text-Views).
+    static var editorTextTop: CGFloat {
+        #if os(macOS)
+        17
+        #else
+        20
+        #endif
+    }
+
+    /// Seitlicher Einzug der Textzeilen im Editor (`lineFragmentPadding` bzw. auf dem Mac zusätzlich der Innenabstand
+    /// des `NSTextView`) – Leseansichten rücken ihren Text genauso ein.
+    static var editorTextInset: CGFloat {
+        #if os(macOS)
+        12
+        #else
+        5
+        #endif
+    }
+
+    /// Tatsächliche Zeilenhöhe der Serife (Alegreya, `lineHeight` samt Zeilenzwischenraum der Schrift) im Stil `style`,
+    /// skaliert wie `Font.serif(style)` – also mit Dynamic Type (`UIFontMetrics`). Mac: ohne Dynamic Type.
+    @MainActor
+    static func serifLineHeight(_ style: Font.TextStyle = .body, weight: Font.Weight? = nil,
+                                dynamicTypeSize: DynamicTypeSize = .large) -> CGFloat {
+        let name = serifName(for: weight ?? defaultWeight(for: style))
+        let size = size(for: style)
+        #if canImport(UIKit)
+        let base = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let font = UIFontMetrics(forTextStyle: uiTextStyle(style)).scaledFont(for: base, compatibleWith: traits)
+        return font.lineHeight
+        #elseif canImport(AppKit)
+        let font = NSFont(name: name, size: size) ?? .systemFont(ofSize: size)
+        return NSLayoutManager().defaultLineHeight(for: font)
+        #else
+        return size * 1.2
+        #endif
+    }
+
+    /// Abstand zwischen zwei Absätzen, wie ihn der Editor setzt: Absätze trennt dort eine Leerzeile, und nach jeder
+    /// Zeile (auch der leeren) steht der Zeilenabstand. Zwischen zwei `Text`-Absätzen fehlt also eine ganze Zeile
+    /// plus zweimal der Zeilenabstand.
+    @MainActor
+    static func paragraphGap(dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        (serifLineHeight(.body, dynamicTypeSize: dynamicTypeSize) + 2 * bodyLineSpacing).rounded()
+    }
+
+    #if canImport(UIKit)
+    private static func uiTextStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
+    }
+    #endif
+}
