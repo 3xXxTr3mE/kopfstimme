@@ -60,14 +60,12 @@ struct QuestionCard: View {
                     .font(.sans(.footnote))
                     .foregroundStyle(Paper.inkSecondary)
             }
-            HStack(spacing: 8) {
-                CardButton("Erzählen", systemImage: "mic.fill", isPrimary: true) { onTell(question) }
-                CardButton("Tippen", systemImage: "keyboard") { onType(question) }
-                if isDeferred {
-                    CardButton("Zurück in den Text") { pipeline.restoreQuestion(question.id) }
-                } else {
-                    CardButton("Später") { pipeline.deferQuestion(question.id) }
-                }
+            // Schmale Spalte (Claude am Rand auf dem iPad, iPhone mit großer Schrift): erst die Symbole weglassen,
+            // dann untereinander – nie „Erzäh…“.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { actions(withIcons: true) }
+                HStack(spacing: 8) { actions(withIcons: false) }
+                VStack(alignment: .leading, spacing: 8) { actions(withIcons: false) }
             }
             .disabled(pipeline.isRunning || pipeline.locksText)
         }
@@ -78,6 +76,17 @@ struct QuestionCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Frage von Claude: \(question.question)")
         .accessibilityAction(named: "Frage entfernen") { pipeline.removeQuestion(question.id) }
+    }
+
+    @ViewBuilder
+    private func actions(withIcons: Bool) -> some View {
+        CardButton("Erzählen", systemImage: withIcons ? "mic.fill" : nil, isPrimary: true) { onTell(question) }
+        CardButton("Tippen", systemImage: withIcons ? "keyboard" : nil) { onType(question) }
+        if isDeferred {
+            CardButton("Zurück in den Text") { pipeline.restoreQuestion(question.id) }
+        } else {
+            CardButton("Später") { pipeline.deferQuestion(question.id) }
+        }
     }
 }
 
