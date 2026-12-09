@@ -362,13 +362,11 @@ struct EditorialCalendarView: View {
                     Text(PlanCalendar.dayTitle(day.day))
                         .font(.sans(.subheadline, weight: .medium))
                 }
+                .paperRow()
             }
         }
-        #if os(macOS)
-        // Papier statt weißer Systemliste – wie die Monatsansicht daneben.
-        .scrollContentBackground(.hidden)
-        .background(Paper.ground)
-        #endif
+        // Papier wie die Monatsansicht – sonst sprang der Grund beim Umschalten auf kaltes Systemgrau.
+        .paperFormBackground()
         .overlay {
             if days.isEmpty {
                 ContentUnavailableView {

@@ -7,14 +7,23 @@ import SwiftUI
 /// Alegreya Sans. Dieser Stil setzt die Umgebungsschrift (Standard: `.sans()`) an die Beschriftung und reicht
 /// den Knopf an den eigentlichen Stil weiter – Aussehen, Rolle, Standardknopf (⏎) und Symbolleisten-Darstellung
 /// bleiben die des Systems. Auf iOS greift die Umgebungsschrift ohnehin; dort ist der Stil wirkungsgleich.
+///
+/// Auf gefüllten Akzentflächen (`.hausschriftProminent`) steht die Beschriftung in `OnAccent`: weiß im Hellmodus,
+/// schwarz im Dunkelmodus – Weiß auf dem hellen Braun des Dunkelmodus käme nur auf etwa 2,4:1.
 struct HausschriftButtonStyle<Base: PrimitiveButtonStyle>: PrimitiveButtonStyle {
     let base: Base
+    var labelColor: Color? = nil
 
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
         #if os(macOS)
-        HausschriftButton(configuration: configuration, base: base)
+        HausschriftButton(configuration: configuration, base: base, labelColor: labelColor)
         #else
-        base.makeBody(configuration: configuration)
+        if labelColor != nil {
+            HausschriftButton(configuration: configuration, base: base, labelColor: labelColor)
+        } else {
+            base.makeBody(configuration: configuration)
+        }
         #endif
     }
 }
@@ -22,11 +31,16 @@ struct HausschriftButtonStyle<Base: PrimitiveButtonStyle>: PrimitiveButtonStyle 
 private struct HausschriftButton<Base: PrimitiveButtonStyle>: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let base: Base
+    let labelColor: Color?
     @Environment(\.font) private var font
 
     var body: some View {
         Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.font(font ?? .sans())
+            if let labelColor {
+                configuration.label.font(font ?? .sans()).foregroundStyle(labelColor)
+            } else {
+                configuration.label.font(font ?? .sans())
+            }
         }
         .buttonStyle(base)
     }
@@ -44,5 +58,5 @@ extension PrimitiveButtonStyle where Self == HausschriftButtonStyle<BorderedButt
 
 extension PrimitiveButtonStyle where Self == HausschriftButtonStyle<BorderedProminentButtonStyle> {
     /// `.borderedProminent` in der Hausschrift.
-    static var hausschriftProminent: Self { .init(base: .borderedProminent) }
+    static var hausschriftProminent: Self { .init(base: .borderedProminent, labelColor: Color("OnAccent")) }
 }

@@ -258,18 +258,22 @@ struct SuggestionDecisionCapsule: View {
     let onAccept: () -> Void
     let onReject: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let total = suggestion.review.hunks.count
         let accepted = total - rejected.intersection(Set(suggestion.review.hunks.map(\.id))).count
-        HStack(spacing: 8) {
-            Text("\(suggestion.kind.label): \(total == 1 ? "1 Änderung" : "\(total) Änderungen")")
-                .font(.sans(.footnote, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .padding(.leading, 8)
+        let summary = Text("\(suggestion.kind.label): \(total == 1 ? "1 Änderung" : "\(total) Änderungen")")
+            .font(.sans(.footnote, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.leading, 8)
+        let buttons = HStack(spacing: 8) {
             Button(action: onReject) {
                 Text("Verwerfen")
                     .font(.sans(.footnote))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(.capsule)
@@ -278,6 +282,8 @@ struct SuggestionDecisionCapsule: View {
             Button(action: onAccept) {
                 Text(rejected.isEmpty ? "Alle übernehmen" : "Fertig (\(accepted) von \(total))")
                     .font(.sans(.footnote, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .foregroundStyle(Paper.ink)
@@ -286,9 +292,25 @@ struct SuggestionDecisionCapsule: View {
             }
             .buttonStyle(.plain)
         }
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // Große Schrift: Zusammenfassung über den Knöpfen – nebeneinander brachen die Wörter mitten durch.
+                VStack(alignment: .leading, spacing: 4) {
+                    summary.padding(.top, 8)
+                    buttons
+                }
+                .padding(4)
+                .background(Paper.ink, in: .rect(cornerRadius: 26))
+            } else {
+                HStack(spacing: 8) {
+                    summary
+                    buttons
+                }
+                .padding(4)
+                .background(Paper.ink, in: .capsule)
+            }
+        }
         .foregroundStyle(Paper.ground)
-        .padding(4)
-        .background(Paper.ink, in: .capsule)
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .accessibilityElement(children: .contain)
     }

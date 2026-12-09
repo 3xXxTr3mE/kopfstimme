@@ -26,6 +26,7 @@ struct CommentDetailView: View {
 
     var body: some View {
         Form {
+            Group {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
@@ -73,8 +74,12 @@ struct CommentDetailView: View {
                     }
                 }
             }
+            }
+            .paperRow()
         }
         .formStyle(.grouped)
+        // Papier wie die Kommentarliste davor (sonst Systemgrau nach dem Antippen).
+        .paperFormBackground()
         .navigationTitle(comment.authorName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

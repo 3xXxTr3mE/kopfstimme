@@ -92,6 +92,7 @@ struct CommentInboxView: View {
                     }
                 }
             }
+            .paperRow()
             if inbox.hasMore {
                 HStack {
                     Spacer()

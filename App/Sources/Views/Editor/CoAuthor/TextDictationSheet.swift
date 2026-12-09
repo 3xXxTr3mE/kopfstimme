@@ -17,6 +17,20 @@ struct TextDictationSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    /// Halbe Höhe reicht nicht bei Bedienungshilfe-Größen und auf niedrigen Anzeigen (Querformat, Außendisplay des
+    /// iPhone Duo): Neben Frage und Knopf blieb dann kein Platz für das Gesagte.
+    private var needsFullHeight: Bool {
+        #if os(iOS)
+        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+        #else
+        dynamicTypeSize.isAccessibilitySize
+        #endif
+    }
     @State private var recorder = VoiceRecorder()
     @State private var confirmDiscard = false
     @State private var isClosing = false
@@ -61,7 +75,7 @@ struct TextDictationSheet: View {
             controls
         }
         .background(Paper.ground)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(needsFullHeight ? [.large] : [.medium, .large])
         .presentationBackground(Paper.ground)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 440, idealHeight: 520)

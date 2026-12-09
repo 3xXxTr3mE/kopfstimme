@@ -61,8 +61,9 @@ struct SettingsView: View {
         // Höhe je Tab (siehe `settingsForm`) – das Fenster passt sich an, statt leere Fläche zu zeigen.
         .frame(width: 600)
         #else
-        // Papierkarten statt weißer Systemzeilen (Grund setzt `paperFormBackground()` beim Aufrufer).
-        Form { Group {
+        Form {
+            // Group verteilt den Zeilenhintergrund auf alle Abschnitte – Papierkarten wie in Prüfen/Veröffentlichen.
+            Group {
             Section {
                 NavigationLink {
                     StyleView()
@@ -90,7 +91,9 @@ struct SettingsView: View {
             }
             costSection
             aboutSection
-        }.paperRow() }
+            }
+            .paperRow()
+        }
         .formStyle(.grouped)
         .navigationTitle("Einstellungen")
         #endif
