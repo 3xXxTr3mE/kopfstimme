@@ -24,4 +24,4 @@ Team NDR7H3272X); Store-Texte per fastlane (`fastlane/STORE.md`). Nie automatisc
 - Nach Änderungen: CI (`.github/workflows/build.yml`) muss für iOS und macOS grün sein.
 
 ## Agents in diesem Repo
-Siehe `.claude/agents/`: `kit-engineer`, `swiftui-glass`, `style-prompter`, `reviewer`.
+Siehe `.claude/agents/`: `kit-engineer`, `swiftui-glass`, `macos-platform`, `style-prompter`, `flow-tester`, `ui-auditor`, `reviewer`.
